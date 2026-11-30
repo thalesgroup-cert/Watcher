@@ -201,6 +201,23 @@ def _resolve_raw(connector_id: str, field: dict) -> str:
     return value
 
 
+def is_paused(connector_id: str) -> bool:
+    """A paused connector keeps its settings but does nothing until it is resumed."""
+    from .models import ConnectorOverride
+    return ConnectorOverride.objects.filter(connector_id=connector_id, paused=True).exists()
+
+
+def set_paused(connector_id: str, paused: bool) -> None:
+    from .models import ConnectorOverride
+
+    registry = _get_registry()
+    if connector_id not in registry:
+        raise KeyError(f"Connector '{connector_id}' not found")
+    if registry[connector_id]['definition'].get('readonly'):
+        raise PermissionError(f"Connector '{connector_id}' is read-only and cannot be paused")
+    ConnectorOverride.objects.update_or_create(connector_id=connector_id, defaults={'paused': paused})
+
+
 def _compute_status(definition: dict, filled_map: dict) -> str:
     """
     Derive a configured/partial/disabled status from which required fields
@@ -280,6 +297,7 @@ def _build_connector_dict(connector_id: str, reveal: bool = False) -> dict:
         'status': _compute_status(definition, filled_map),
         'health': get_connector_health(connector_id),
         'is_default_llm': is_default_llm,
+        'paused': is_paused(connector_id),
         'fields': fields_out,
     }
 
@@ -431,6 +449,8 @@ def test_connector(connector_id: str, kind: str = 'test') -> dict:
         raise KeyError(f"Connector '{connector_id}' not found")
 
     entry = registry[connector_id]
+    if is_paused(connector_id):
+        return {'success': False, 'message': 'The connector is paused. Resume it to test it.'}
 
     def plain(field_name: str) -> str:
         try:
@@ -467,7 +487,7 @@ def run_weekly_health_checks() -> None:
         result = test_connector(connector_id, kind='health')
         job_count('tested')
 
-        if result.get('success') or connector['status'] != 'configured':
+        if result.get('success') or connector['status'] != 'configured' or connector['paused']:
             continue
         job_count('failed')
 

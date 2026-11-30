@@ -8,6 +8,7 @@ class ConnectorOverride(models.Model):
     overrides = models.JSONField(default=dict, blank=True)
 
     auto_seeded_fields = models.JSONField(default=list, blank=True)
+    paused = models.BooleanField(default=False)
 
     is_default_llm = models.BooleanField(
         default=False, 

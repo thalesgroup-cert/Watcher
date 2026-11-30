@@ -23,13 +23,15 @@ import {
 } from '@mui/material';
 import CheckCircleOutlined from '@mui/icons-material/CheckCircleOutlined';
 import Close from '@mui/icons-material/Close';
+import PauseCircleOutlined from '@mui/icons-material/PauseCircleOutlined';
+import PlayCircleOutlined from '@mui/icons-material/PlayCircleOutlined';
 import ErrorOutlined from '@mui/icons-material/ErrorOutlined';
 import WifiTethering from '@mui/icons-material/WifiTethering';
 import { getErrorMessage } from '../../../api/client';
 import { fonts } from '../../../styles/theme';
 import { SideDrawer } from '../../../ui/SideDrawer';
 import { When } from '../../../ui/When';
-import { useDeliveries, useSetDefaultLlm, useTestConnector } from '../hooks';
+import { useDeliveries, usePauseConnector, useSetDefaultLlm, useTestConnector } from '../hooks';
 import type { Connector, ConnectorField, Delivery, DeliveryKind, TestResult } from '../types';
 import { ConnectorConfigForm } from './ConnectorConfigForm';
 import { ConnectorLogo } from './ConnectorLogo';
@@ -67,6 +69,8 @@ const Fact = ({ label, children }: { label: string; children: React.ReactNode })
 function OverviewTab({ connector }: { connector: Connector }) {
     const test = useTestConnector();
     const setDefault = useSetDefaultLlm();
+    const pause = usePauseConnector();
+    const canPause = !connector.readonly && (connector.status !== 'disabled' || !!connector.paused);
     const [result, setResult] = useState<TestResult | null>(null);
     const { light, label, meaning } = connectorLight(connector);
     const color = useLight(light);
@@ -100,11 +104,24 @@ function OverviewTab({ connector }: { connector: Connector }) {
                         {meaning} {connector.status !== 'disabled' && checkedText(connector)}
                     </Typography>
                 </Box>
+                {canPause && (
+                    <Button
+                        size="small"
+                        variant="outlined"
+                        color={connector.paused ? 'primary' : 'inherit'}
+                        data-testid="pause-connector"
+                        disabled={pause.isPending}
+                        startIcon={connector.paused ? <PlayCircleOutlined fontSize="small" /> : <PauseCircleOutlined fontSize="small" />}
+                        onClick={() => pause.mutate({ id: connector.id, paused: !connector.paused })}
+                    >
+                        {connector.paused ? 'Resume' : 'Pause'}
+                    </Button>
+                )}
                 <Button
                     size="small"
                     variant="outlined"
                     color="success"
-                    disabled={test.isPending}
+                    disabled={test.isPending || !!connector.paused}
                     startIcon={test.isPending ? <CircularProgress size={14} color="inherit" /> : <WifiTethering fontSize="small" />}
                     onClick={runTest}
                 >

@@ -33,6 +33,12 @@ export const testConnector = (id: string) =>
 export const fetchDeliveries = (id: string, kind: string) =>
     api.get<Delivery[]>(`/api/connectors/${id}/deliveries/`, { params: kind ? { kind } : {} }).then((res) => res.data);
 
+export const pauseConnector = (id: string, paused: boolean) =>
+    api.post<Connector>(`/api/connectors/${id}/pause/`, { paused }).then((res) => res.data);
+
+export const switchModuleNotifications = (module: string, enabled: boolean) =>
+    api.post<NotificationType[]>(`/api/connectors/notifications/module/${module}/`, { enabled }).then((res) => res.data);
+
 export const setDefaultLlm = (id: string, isDefault: boolean) =>
     api.post<Connector>(`/api/connectors/${id}/set-default-llm/`, { is_default_llm: isDefault }).then((res) => res.data);
 

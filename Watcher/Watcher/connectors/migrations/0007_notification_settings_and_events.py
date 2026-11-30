@@ -65,6 +65,11 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.AddField(
+            model_name='connectoroverride',
+            name='paused',
+            field=models.BooleanField(default=False),
+        ),
         migrations.CreateModel(
             name='NotificationSetting',
             fields=[

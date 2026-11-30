@@ -37,6 +37,8 @@ export interface Connector {
     status: ConnectorStatus;
     health?: ConnectorHealth | null;
     readonly?: boolean;
+    /** Paused by hand: its settings stay, nothing goes through it until it is resumed. */
+    paused?: boolean;
     /** The AI connector that writes the summaries (one at most); the others are tried when it fails. */
     is_default_llm?: boolean;
     fields: ConnectorField[];
@@ -92,7 +94,7 @@ export interface NotificationChannelSetting {
     default_title: string | null;
     /** What the message can read, with an example value. */
     variables: NotificationVariable[];
-    connector: { id: string; status: ConnectorStatus; health: HealthStatus };
+    connector: { id: string; status: ConnectorStatus; health: HealthStatus; paused?: boolean };
 }
 
 export interface NotificationType {

@@ -60,6 +60,31 @@ export function useSetDefaultLlm() {
     });
 }
 
+export function usePauseConnector() {
+    const replace = useReplaceInCache();
+    return useMutation({
+        mutationFn: ({ id, paused }: { id: string; paused: boolean }) => api.pauseConnector(id, paused),
+        onSuccess: (connector) => {
+            replace(connector);
+            notifySuccess(connector.paused ? `${connector.name} is paused` : `${connector.name} is running again`);
+        },
+        onError: notifyError,
+    });
+}
+
+/** Switches every notification of a module, on every channel. */
+export function useSwitchModule() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: ({ module, enabled }: { module: string; enabled: boolean }) => api.switchModuleNotifications(module, enabled),
+        onSuccess: (updated) =>
+            queryClient.setQueryData<NotificationType[]>(NOTIFICATIONS_KEY, (current) =>
+                current?.map((t) => updated.find((u) => u.id === t.id) ?? t),
+            ),
+        onError: notifyError,
+    });
+}
+
 export function useTestConnector() {
     const replace = useReplaceInCache();
     return useMutation({

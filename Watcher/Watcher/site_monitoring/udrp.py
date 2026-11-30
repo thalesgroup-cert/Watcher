@@ -20,6 +20,8 @@ from django.conf import settings
 from django.db import models
 from django.utils import timezone
 
+from connectors.core import is_paused
+
 logger = logging.getLogger('watcher.common')
 
 WIPO_SEARCH_URL = 'https://www.wipo.int/amc/en/domains/search/domain.jsp'
@@ -406,6 +408,9 @@ def check_udrp_statuses():
       3. On a status change to 'won' or 'lost', fires notifications.
       4. On 'won', queues a PendingAction for user approval before transfer.
     """
+    if is_paused('wipo_udrp'):
+        logger.info("The wipo_udrp connector is paused: nothing to do.")
+        return
     from django.db import close_old_connections
     from site_monitoring.models import Site
 

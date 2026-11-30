@@ -313,3 +313,40 @@ describe('Connectors - every connector on one page', () => {
         cy.get('[data-testid="connector-light"]').should('have.length', 5);
     });
 });
+
+// Pause: the settings stay, nothing goes through the connector until it is resumed.
+describe('Connectors - pause', () => {
+    const USER = { id: 1, username: 'admin', first_name: 'Ada', last_name: 'Admin', email: '', is_superuser: true, is_staff: true, groups: [], permissions: [] };
+    const slack = (paused) => ({
+        id: 'slack', name: 'Slack', category: 'Notifications', description: '', version: '1.0', status: 'configured', paused,
+        health: { status: 'healthy', checked_at: new Date().toISOString(), message: '' }, author: 'Thales CERT',
+        fields: [{ name: 'SLACK_CHANNEL', label: 'Channel ID', type: 'text', value: 'C123', settings_key: 'SLACK_CHANNEL', overridden: false }],
+    });
+    let paused;
+
+    beforeEach(() => {
+        cy.on('uncaught:exception', () => false);
+        paused = false;
+        cy.intercept('GET', '/api/auth/user', { statusCode: 200, body: USER });
+        cy.intercept('GET', '/api/auth/profile', { statusCode: 200, body: { theme: '', preferences: {}, avatar_color: null } });
+        cy.intercept('GET', '/api/connectors/', (req) => req.reply({ statusCode: 200, body: [slack(paused)] }));
+        cy.intercept('POST', '/api/connectors/slack/pause/', (req) => {
+            paused = req.body.paused;
+            req.reply({ statusCode: 200, body: slack(paused) });
+        }).as('pause');
+        cy.visit('/#/connectors', { onBeforeLoad: (win) => win.document.cookie = 'session_active=1' });
+    });
+
+    it('pauses a connector, shows it paused, then resumes it', () => {
+        cy.contains('button', 'Edit', { timeout: 20000 }).first().click();
+        cy.get('[data-testid="pause-connector"]').should('contain', 'Pause').click();
+        cy.wait('@pause').its('request.body').should('deep.equal', { paused: true });
+        cy.get('[data-testid="pause-connector"]').should('contain', 'Resume');
+        cy.contains('button', /^Test$/).should('be.disabled');
+        cy.get('[data-testid="light-paused"]').should('contain', '1');
+        cy.get('[data-testid="pause-connector"]').click();
+        cy.wait('@pause').its('request.body').should('deep.equal', { paused: false });
+        cy.get('[data-testid="pause-connector"]').should('contain', 'Pause');
+        cy.contains('button', /^Test$/).should('not.be.disabled');
+    });
+});

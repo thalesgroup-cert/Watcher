@@ -131,6 +131,25 @@ describe('Connectors - Notifications tab', () => {
     pill('Data leak alert on Slack').should('have.attr', 'aria-checked', 'true');
   });
 
+  it('switches on every notification of a module, then switches them all off', () => {
+    const on = { ...weekly, channels: { slack: { ...weekly.channels.slack, enabled: true } } };
+    cy.intercept('POST', '/api/connectors/notifications/module/threats_watcher/', { statusCode: 200, body: [on] }).as('moduleOn');
+    cy.intercept('POST', '/api/connectors/notifications/module/data_leak/', { statusCode: 200, body: [leak()].map((t) => ({
+      ...t, channels: Object.fromEntries(Object.entries(t.channels).map(([k, v]) => [k, { ...v, enabled: false }])),
+    })) }).as('moduleOff');
+    visitTab();
+    cy.get('[data-testid="module-count-threats_watcher"]', { timeout: 20000 }).should('contain', '0/1 active');
+    cy.get('[data-testid="module-off-threats_watcher"]').should('be.disabled');
+    cy.get('[data-testid="module-on-threats_watcher"]').click();
+    cy.wait('@moduleOn').its('request.body').should('deep.equal', { enabled: true });
+    cy.get('[data-testid="module-count-threats_watcher"]').should('contain', '1/1 active');
+    // The module stays open: the click on its buttons does not fold it
+    cy.contains('tr', 'Weekly threat summary').should('be.visible');
+    cy.get('[data-testid="module-off-data_leak"]').click();
+    cy.wait('@moduleOff').its('request.body').should('deep.equal', { enabled: false });
+    cy.get('[data-testid="module-count-data_leak"]').should('contain', '0/1 active');
+  });
+
   it('warns when a switched-on channel has no working connector', () => {
     visitTab();
     cy.contains('tr', 'Data leak alert', { timeout: 20000 }).find('[aria-label$="is not configured. Set it up on the Connectors tab."]').should('exist');

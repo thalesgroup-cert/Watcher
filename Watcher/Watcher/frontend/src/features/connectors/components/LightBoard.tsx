@@ -33,9 +33,9 @@ function LightCard({ light, count, selected, onToggle }: { light: Light; count: 
  * card is also a filter of the list below: a second click lifts it.
  */
 export function LightBoard({ connectors, active, onPick }: { connectors: Connector[]; active: Light | ''; onPick: (light: Light | '') => void }) {
-    const counts = connectors.reduce<Record<Light, number>>((n, c) => ({ ...n, [connectorLight(c).light]: n[connectorLight(c).light] + 1 }), { ok: 0, problem: 0, unfinished: 0, untested: 0, off: 0 });
+    const counts = connectors.reduce<Record<Light, number>>((n, c) => ({ ...n, [connectorLight(c).light]: n[connectorLight(c).light] + 1 }), { ok: 0, problem: 0, unfinished: 0, untested: 0, paused: 0, off: 0 });
     return (
-        <Box component="section" aria-label="State of the connectors" sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)', xl: 'repeat(5, 1fr)' }, mb: 3 }}>
+        <Box component="section" aria-label="State of the connectors" sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)', xl: 'repeat(6, 1fr)' }, mb: 3 }}>
             {LIGHT_ORDER.map((light) => (
                 <LightCard key={light} light={light} count={counts[light]} selected={active === light} onToggle={() => onPick(active === light ? '' : light)} />
             ))}

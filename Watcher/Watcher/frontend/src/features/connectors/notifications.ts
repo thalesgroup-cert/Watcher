@@ -22,6 +22,7 @@ export const MODULES: { id: string; label: string }[] = [
 /** Why a message sent on this channel would not arrive, or null when its connector looks fine. */
 export function connectorProblem(channel: NotificationChannel, setting: NotificationChannelSetting): string | null {
     const name = CHANNEL_LABELS[channel];
+    if (setting.connector.paused) return `${name} is paused. Resume it on the Connectors tab.`;
     if (setting.connector.status !== 'configured') return `${name} is not configured. Set it up on the Connectors tab.`;
     if (setting.connector.health === 'unhealthy') return `${name} failed its last health check.`;
     return null;

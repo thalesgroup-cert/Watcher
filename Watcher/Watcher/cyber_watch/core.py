@@ -10,7 +10,7 @@ from django.conf import settings
 from django.utils import timezone
 from django.db import close_old_connections
 from django.utils.dateparse import parse_datetime
-from connectors.core import get_cyberwatch_cve_config, get_ransomware_live_config, get_ransomlook_config
+from connectors.core import is_paused, get_cyberwatch_cve_config, get_ransomware_live_config, get_ransomlook_config
 from apscheduler.schedulers.background import BackgroundScheduler
 import tzlocal
 
@@ -298,6 +298,9 @@ def fetch_latest_cves():
 
     :return: None
     """
+    if is_paused('cyberwatch_cve'):
+        logger.info("The cyberwatch_cve connector is paused: nothing to do.")
+        return
     try:
         close_old_connections()
         logger.info("CRON TASK : Fetch latest CVEs from cve.circl.lu")
@@ -534,6 +537,9 @@ def fetch_kev():
     were added, the date they must be fixed by and whether ransomware groups use them. A CVE that left the catalogue is
     unflagged. A CVE seen in the feeds later is flagged at the next pass (once a day).
     """
+    if is_paused('cisa_kev'):
+        logger.info("The cisa_kev connector is paused: nothing to do.")
+        return
     close_old_connections()
     url = get_cyberwatch_cve_config().get('kev_url')
     if not url:
@@ -589,6 +595,9 @@ def fetch_epss():
     days, and its percentile. One request per EPSS_BATCH CVEs. The service limits its requests: on an answer of "too many" the
     pass stops, the next day's pass goes on.
     """
+    if is_paused('first_epss'):
+        logger.info("The first_epss connector is paused: nothing to do.")
+        return
     close_old_connections()
     url = get_cyberwatch_cve_config().get('epss_url')
     if not url:
@@ -626,6 +635,9 @@ def fetch_ransomware_data():
 
     :return: None
     """
+    if is_paused('ransomware_live'):
+        logger.info("The ransomware_live connector is paused: nothing to do.")
+        return
     close_old_connections()
     logger.info("CRON TASK : Fetch ransomware groups and victims from ransomware.live")
     
@@ -734,6 +746,9 @@ def fetch_ransomlook_data():
 
     :return: None
     """
+    if is_paused('ransomlook'):
+        logger.info("The ransomlook connector is paused: nothing to do.")
+        return
     close_old_connections()
     logger.info("CRON TASK : Fetch ransomware data from ransomlook.io")
 

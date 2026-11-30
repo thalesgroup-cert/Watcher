@@ -10,6 +10,7 @@ from .core import (
     get_connector_by_id,
     save_connector_overrides,
     reset_connector_field,
+    set_paused,
     test_connector,
 )
 from .notifications import UNSET, describe, describe_all, get_type, preview, save_setting
@@ -83,6 +84,23 @@ class ConnectorViewSet(viewsets.ViewSet):
         except Exception as exc:
             logger.error("Error testing connector '%s': %s", pk, exc)
             return Response({'success': False, 'message': f"Failed to test connector '{pk}'"})
+
+    @action(detail=True, methods=['post'], url_path='pause')
+    def pause(self, request, pk=None):
+        """POST /api/connectors/{id}/pause/ - {"paused": bool}: stop (or resume) what goes through the connector."""
+        paused = request.data.get('paused')
+        if not isinstance(paused, bool):
+            return Response({'error': "'paused' must be a boolean"}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            set_paused(pk, paused)
+            return Response(get_connector_by_id(pk))
+        except KeyError:
+            return Response({'error': f"Connector '{pk}' not found"}, status=status.HTTP_404_NOT_FOUND)
+        except PermissionError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_403_FORBIDDEN)
+        except Exception as exc:
+            logger.error("Error pausing connector '%s': %s", pk, exc)
+            return Response({'error': f"Failed to pause connector '{pk}'"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     @action(detail=True, methods=['post'], url_path='reset-field')
     def reset_field(self, request, pk=None):
@@ -174,6 +192,27 @@ class NotificationSettingView(APIView):
         except Exception as exc:
             logger.error("Error saving the notification '%s' on '%s': %s", type_id, channel, exc)
             return Response({'error': 'Failed to save the notification'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class NotificationModuleView(APIView):
+    """POST /api/connectors/notifications/module/<module>/ - {"enabled": bool}: every notification of a module, on every channel."""
+    permission_classes = [IsSuperUser]
+
+    def post(self, request, module):
+        enabled = request.data.get('enabled')
+        if not isinstance(enabled, bool):
+            return Response({'error': "'enabled' must be a boolean"}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            types = [t for t in describe_all() if t['module'] == module]
+            if not types:
+                return Response({'error': f"Module '{module}' not found"}, status=status.HTTP_404_NOT_FOUND)
+            for t in types:
+                for channel in t['channels']:
+                    save_setting(t['id'], channel, enabled=enabled)
+            return Response([describe(t['id']) for t in types])
+        except Exception as exc:
+            logger.error("Error switching the notifications of '%s': %s", module, exc)
+            return Response({'error': 'Failed to save the notifications'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 class NotificationPreviewView(APIView):

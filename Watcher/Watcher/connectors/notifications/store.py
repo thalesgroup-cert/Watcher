@@ -1,6 +1,6 @@
 import re
 
-from ..core import get_all_connectors
+from ..core import get_all_connectors, is_paused
 from ..models import NotificationSetting
 from . import template
 from .catalogue import CHANNELS, CHANNEL_CONNECTORS, all_types, get_type, render_text, render_title
@@ -34,7 +34,8 @@ def get_setting(type_id, channel):
 
 
 def is_enabled(type_id, channel):
-    return get_setting(type_id, channel)[0]
+    """On for the notification, and the connector of the channel is not paused."""
+    return get_setting(type_id, channel)[0] and not is_paused(CHANNEL_CONNECTORS[channel])
 
 
 def check_fields(ntype, channel, fields):
@@ -208,6 +209,7 @@ def _describe(ntype, connectors, rows):
                 'id': connector_id,
                 'status': connector.get('status', 'disabled'),
                 'health': (connector.get('health') or {}).get('status', 'unknown'),
+                'paused': connector.get('paused', False),
             },
         }
     return {'id': ntype.id, 'label': ntype.label, 'module': ntype.module, 'channels': channels}

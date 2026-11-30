@@ -1980,3 +1980,54 @@ class ConnectorEventTest(APITestCase):
         self.assertEqual((worked.kind, worked.ok, worked.subject), ('ai', True, 'anthropic/claude-test'))
         self.assertEqual((failed.kind, failed.ok), ('ai', False))
         self.assertIn('AuthenticationError', failed.message)
+
+
+
+class PauseAndModuleSwitchTest(APITestCase):
+    def setUp(self):
+        NotificationSetting.objects.all().delete()
+        self.superuser = User.objects.create_superuser('pause_admin', 'admin@test.com', 'password')
+        _, token = AuthToken.objects.create(self.superuser)
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {token}')
+
+    def test_a_connector_is_paused_and_resumed_without_losing_its_settings(self):
+        save_connector_overrides('slack', {'SLACK_CHANNEL': 'C123'})
+        resp = self.client.post('/api/connectors/slack/pause/', {'paused': True}, format='json')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertTrue(resp.data['paused'])
+        self.assertEqual(core_mod.get_config_value('slack', 'SLACK_CHANNEL'), 'C123')
+        self.assertFalse(self.client.post('/api/connectors/slack/pause/', {'paused': False}, format='json').data['paused'])
+
+    def test_a_paused_connector_sends_no_notification(self):
+        NotificationSetting.objects.create(notification_type='data_leak', channel='slack', enabled=True)
+        self.assertTrue(is_enabled('data_leak', 'slack'))
+        core_mod.set_paused('slack', True)
+        self.assertFalse(is_enabled('data_leak', 'slack'))
+
+    def test_a_paused_connector_is_not_tested(self):
+        core_mod.set_paused('slack', True)
+        result = core_mod.test_connector('slack')
+        self.assertFalse(result['success'])
+        self.assertIn('paused', result['message'])
+
+    def test_the_pause_needs_a_boolean_and_a_connector_that_can_be_paused(self):
+        self.assertEqual(self.client.post('/api/connectors/slack/pause/', {'paused': 'yes'}, format='json').status_code, 400)
+        self.assertEqual(self.client.post('/api/connectors/nope/pause/', {'paused': True}, format='json').status_code, 404)
+        self.assertEqual(self.client.post('/api/connectors/ldap/pause/', {'paused': True}, format='json').status_code, 403)
+
+    def test_a_whole_module_is_switched_on_then_off(self):
+        resp = self.client.post(BASE + 'module/data_leak/', {'enabled': True}, format='json')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertTrue(resp.data)
+        for t in resp.data:
+            self.assertTrue(all(c['enabled'] for c in t['channels'].values()))
+        self.assertFalse(NotificationSetting.objects.filter(notification_type='threats_watcher').exists())
+        resp = self.client.post(BASE + 'module/data_leak/', {'enabled': False}, format='json')
+        for t in resp.data:
+            self.assertFalse(any(c['enabled'] for c in t['channels'].values()))
+
+    def test_the_module_switch_refuses_a_bad_request(self):
+        self.assertEqual(self.client.post(BASE + 'module/nope/', {'enabled': True}, format='json').status_code, 404)
+        self.assertEqual(self.client.post(BASE + 'module/data_leak/', {'enabled': 'on'}, format='json').status_code, 400)
+        self.client.credentials()
+        self.assertEqual(self.client.post(BASE + 'module/data_leak/', {'enabled': True}, format='json').status_code, 401)

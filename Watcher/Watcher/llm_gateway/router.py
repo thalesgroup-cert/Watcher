@@ -39,6 +39,10 @@ class LLMRouter:
 
     def _call_litellm(self, prompt: str, connector_id: str, **kwargs) -> str:
         """Prepares and executes the request to any LLM via LiteLLM."""
+        from connectors.core import is_paused
+        if is_paused(connector_id):
+            raise LLMGatewayError(f"Connector '{connector_id}' is paused.")
+
         config = self._get_llm_config(connector_id)
         
         if not config:

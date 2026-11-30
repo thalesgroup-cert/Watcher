@@ -7,7 +7,7 @@ import SearchRounded from '@mui/icons-material/SearchRounded';
 import WarningAmberOutlined from '@mui/icons-material/WarningAmberOutlined';
 import { getErrorMessage } from '../../../api/client';
 import { useUrlParams } from '../../../lib/useUrlParams';
-import { useNotifications, useUpdateNotification } from '../hooks';
+import { useNotifications, useSwitchModule, useUpdateNotification } from '../hooks';
 import { CHANNELS, CHANNEL_LABELS, MODULES, connectorProblem } from '../notifications';
 import type { NotificationChannel, NotificationChannelSetting, NotificationType } from '../types';
 import { NotificationDrawer } from './NotificationDrawer';
@@ -82,6 +82,7 @@ export function NotificationsTab() {
     const { params, update } = useUrlParams();
     const { data: types = [], isLoading, error } = useNotifications(true);
     const toggle = useUpdateNotification();
+    const switchModule = useSwitchModule();
     const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
     const query = params.get('nq') ?? '';
@@ -113,7 +114,8 @@ export function NotificationsTab() {
             const all = types.filter((t) => t.module === module.id);
             const active = all.filter((t) => CHANNELS.some((c) => t.channels[c]?.enabled)).length;
             const rows = all.filter((t) => (!needle || t.label.toLowerCase().includes(needle)) && (!activeOnly || CHANNELS.some((c) => t.channels[c]?.enabled)));
-            return { module, total: all.length, active, rows };
+            const allOn = all.length > 0 && all.every((t) => CHANNELS.every((c) => !t.channels[c] || t.channels[c].enabled));
+            return { module, total: all.length, active, allOn, rows };
         }).filter((s) => s.total > 0 && (!filtering || s.rows.length > 0));
     }, [types, query, activeOnly, filtering]);
 
@@ -193,7 +195,7 @@ export function NotificationsTab() {
                                 </TableCell>
                             </TableRow>
                         )}
-                        {sections.map(({ module, total, active, rows }) => {
+                        {sections.map(({ module, total, active, allOn, rows }) => {
                             const open = filtering || !collapsed.has(module.id);
                             return [
                                 <TableRow
@@ -209,6 +211,24 @@ export function NotificationsTab() {
                                             <Typography component="span" variant="caption" color="text.secondary" data-testid={`module-count-${module.id}`} sx={{ fontWeight: 500 }}>
                                                 {active}/{total} active
                                             </Typography>
+                                            <Box sx={{ flexGrow: 1 }} />
+                                            <Button
+                                                size="small"
+                                                data-testid={`module-on-${module.id}`}
+                                                disabled={switchModule.isPending || allOn}
+                                                onClick={(e) => { e.stopPropagation(); switchModule.mutate({ module: module.id, enabled: true }); }}
+                                            >
+                                                Enable all
+                                            </Button>
+                                            <Button
+                                                size="small"
+                                                color="inherit"
+                                                data-testid={`module-off-${module.id}`}
+                                                disabled={switchModule.isPending || active === 0}
+                                                onClick={(e) => { e.stopPropagation(); switchModule.mutate({ module: module.id, enabled: false }); }}
+                                            >
+                                                Disable all
+                                            </Button>
                                         </Stack>
                                     </TableCell>
                                 </TableRow>,

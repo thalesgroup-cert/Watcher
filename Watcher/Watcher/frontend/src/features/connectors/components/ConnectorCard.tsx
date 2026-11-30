@@ -113,7 +113,7 @@ export function ConnectorCard({ connector, onEditClick }: ConnectorCardProps) {
                     size="small"
                     variant="outlined"
                     color="success"
-                    disabled={testing}
+                    disabled={testing || !!connector.paused}
                     startIcon={testing ? <CircularProgress size={14} color="inherit" /> : <WifiTethering fontSize="small" />}
                     onClick={handleTest}
                     sx={{ ml: '0 !important' }}

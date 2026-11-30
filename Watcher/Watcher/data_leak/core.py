@@ -9,7 +9,7 @@ from django.utils import timezone
 from datetime import timedelta
 from apscheduler.schedulers.background import BackgroundScheduler
 import tzlocal
-from connectors.core import get_searxng_config
+from connectors.core import get_searxng_config, is_paused
 from django.db.models.functions import Length
 from common.core import send_app_specific_notifications
 from common.core import send_app_specific_notifications_group
@@ -75,6 +75,9 @@ def main_data_leak():
             - read in our list of keywords
             - check_keywords(keywords)
     """
+    if is_paused('searxng'):
+        logger.info("The searxng connector is paused: nothing to do.")
+        return
     close_old_connections()
     logger.info("CRON TASK : Fetch searx & pastebin")
     started = time.monotonic()

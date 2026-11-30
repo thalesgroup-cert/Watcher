@@ -10,7 +10,7 @@ import dns.exception
 import requests
 from django.utils import timezone
 from django.db import close_old_connections, InterfaceError, OperationalError
-from connectors.core import get_certstream_config
+from connectors.core import get_certstream_config, is_paused
 from apscheduler.schedulers.background import BackgroundScheduler
 import tzlocal
 from .models import Alert, DnsMonitored, DnsTwisted, Subscriber, KeywordMonitored
@@ -396,6 +396,16 @@ def certificate_domains(message):
     return list(dict.fromkeys(domain for domain in domains if domain))
 
 
+_paused_check = {'at': 0.0, 'value': False}
+
+
+def certstream_paused():
+    """The pause of the connector, looked up at most every 5 seconds: the stream is one message after another."""
+    if time.monotonic() - _paused_check['at'] > 5:
+        _paused_check.update(at=time.monotonic(), value=is_paused('certstream'))
+    return _paused_check['value']
+
+
 def print_callback(message, context):
     """
     Runs CertStream scan.
@@ -403,6 +413,8 @@ def print_callback(message, context):
     :param message: event from CertStream.
     :param context: parameter from CertStream.
     """
+    if certstream_paused():
+        return
     try:
         domains = certificate_domains(message)
         keywords = get_monitored()[1] if domains else ()
@@ -451,6 +463,9 @@ def main_certificate_transparency():
     """
     Launch CertStream scan using internal certstream-server-go.
     """
+    if is_paused('certstream'):
+        logger.info("The certstream connector is paused: nothing to do.")
+        return
     certstream_url = get_certstream_config()['url']
     logger.info(f"Starting CertStream monitoring on {certstream_url}")
     try:
