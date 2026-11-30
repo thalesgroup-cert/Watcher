@@ -54,6 +54,9 @@ def _citadel_head(title, tag, intro=''):
     return "<h4>" + title + "</h4><p><em>" + tag + " · {sent_at}</em></p>" + ("<p>" + intro + "</p>" if intro else "")
 
 
+NL_ = chr(10)
+
+
 def _field(id, label, key, *, thehive=None, required=False, optional=False):
     """A line shown the same way on Slack and Citadel; `thehive` is its TheHive line (None: not on TheHive)."""
     return Field(id, label, slack=_bullet(label, key), citadel=_item(label, key), thehive=thehive, required=required,
@@ -454,8 +457,9 @@ PAGE_CHANGE = NotificationType(
         _field('page', 'Page', 'page_name', required=True),
         _field('url', 'URL', 'page_url'),
         _field('change', 'Change', 'change_percent'),
-        _field('added', 'Added', 'added_text', optional=True),
-        _field('removed', 'Removed', 'removed_text', optional=True),
+        # Removed lines, then added ones, in a code block
+        Field('diff', 'Changes', slack='*Changes:*' + NL_ + '```' + NL_ + '{diff_text}' + NL_ + '```' + NL_,
+              citadel='<strong>Changes</strong>:<pre><code class="language-diff">{diff_text}</code></pre>', optional=True),
     ),
     layouts={
         'slack': Layout(head=_slack_head(_PAGE_TITLE, _PAGE_TAG), tail=_slack_tail('Open the page in Watcher')),

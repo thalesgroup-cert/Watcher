@@ -8,9 +8,7 @@ from connectors.core import get_citadel_config
 # Configure logger
 logger = logging.getLogger('watcher.common')
 
-# A Matrix server limits how fast a user may post (Synapse: a burst of 10 messages, then one every 5 seconds). The messages
-# of every job go through one lock, a little apart, and a message refused with "Too Many Requests" is sent again once the
-# server says it may (`retry_after_ms`), a few times, instead of being lost.
+# Matrix limits the posting rate: one lock, 0.5 s apart, and a 429 is sent again after `retry_after_ms`
 MIN_INTERVAL = 0.5
 MAX_ATTEMPTS = 5
 MAX_WAIT = 20.0

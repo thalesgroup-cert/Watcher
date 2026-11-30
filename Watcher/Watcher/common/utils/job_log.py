@@ -206,11 +206,8 @@ def note_channel(text):
         capture.note = text
 
 
-# Circuit breaker of the channels
-# A channel that fails several times in a row (Slack unreachable, no mail server…) is skipped for a while instead of being
-# tried, and waited for (5 s per attempt), by every notification of every job. After the cool-down one attempt is let
-# through: if it works the channel is back, if not it is skipped again. The state lives in the memory of the process, which
-# is the only one that sends (one gunicorn worker): a restart tries everything again.
+# Circuit breaker: a channel that fails several times in a row is skipped for a while, then one attempt is let through.
+# The state lives in memory: a restart tries everything again.
 BREAKER_THRESHOLD = 5     # failures in a row before the channel is skipped (settings.NOTIFICATION_BREAKER_THRESHOLD)
 BREAKER_COOLDOWN = 300    # seconds a channel stays skipped (settings.NOTIFICATION_BREAKER_COOLDOWN)
 

@@ -66,22 +66,23 @@ RUN uv pip install --system --no-cache -r requirements.txt
 # PyTorch (CPU pinned)
 RUN uv pip install --system --extra-index-url https://download.pytorch.org/whl/cpu torch==2.13.0 torchvision==0.28.0 torchaudio==2.11.0
 
-# NLTK data
-RUN python - <<EOF
-import nltk
-nltk.download("punkt", download_dir="/usr/local/share/nltk_data")
-nltk.download("stopwords", download_dir="/usr/local/share/nltk_data")
-EOF
-
-# The local models (the entity model of Threats Watcher and the fallback language model) go in the image: Watcher then
-# starts without reaching Hugging Face, and can be told to stay offline (HF_HUB_OFFLINE=1). Only the weights and the
-# tokenizer files are taken. PRELOAD_HF_MODELS=false builds a smaller image that downloads them at the first use.
+# Entity model in the image (PRELOAD_HF_MODELS=false: downloaded at first use). The fallback language model (988 MB)
+# only with PRELOAD_LOCAL_LLM=true; without it the summaries use the first sentences of the articles.
 ARG PRELOAD_HF_MODELS=true
+ARG PRELOAD_LOCAL_LLM=false
 ARG HF_LOCAL_MODEL=Qwen/Qwen2.5-0.5B-Instruct
 ENV HF_HOME=/opt/huggingface
 RUN if [ "$PRELOAD_HF_MODELS" = "true" ]; then \
-        python -c "from huggingface_hub import snapshot_download; p=['*.json','*.safetensors','*.txt','*.model']; snapshot_download('dslim/bert-base-NER', allow_patterns=p); snapshot_download('$HF_LOCAL_MODEL', allow_patterns=p)"; \
+        python -c "from huggingface_hub import snapshot_download; snapshot_download('dslim/bert-base-NER', allow_patterns=['*.json','*.safetensors','*.txt','*.model'])"; \
+        if [ "$PRELOAD_LOCAL_LLM" = "true" ]; then \
+            python -c "from huggingface_hub import snapshot_download; snapshot_download('$HF_LOCAL_MODEL', allow_patterns=['*.json','*.safetensors','*.txt','*.model'])"; \
+        fi; \
     else mkdir -p "$HF_HOME"; fi
+
+# Not needed at run time: package tests (not django/test), torch headers and tests, hf-xet
+RUN find /usr/local/lib/python3.12/site-packages -type d -name tests -prune -exec rm -rf {} + \
+    && rm -rf /usr/local/lib/python3.12/site-packages/torch/test /usr/local/lib/python3.12/site-packages/torch/include \
+    && (uv pip uninstall --system hf-xet || true)
 
 
 #################################################
@@ -106,18 +107,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libmariadb3 \
         libssl3 \
         curl \
-        git \
         ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy Python environment from builder
 COPY --from=backend-builder /usr/local /usr/local
 
-# Copy NLTK data
-COPY --from=backend-builder /usr/local/share/nltk_data /usr/local/share/nltk_data
-
-# Copy the local models (see the backend build)
-ENV HF_HOME=/opt/huggingface
+# Local models, offline (HF_HUB_OFFLINE=0 in the .env if built with PRELOAD_HF_MODELS=false)
+ENV HF_HOME=/opt/huggingface \
+    HF_HUB_OFFLINE=1
 COPY --from=backend-builder /opt/huggingface /opt/huggingface
 
 # Copy application code

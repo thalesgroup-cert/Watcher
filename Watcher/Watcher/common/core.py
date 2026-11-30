@@ -653,9 +653,12 @@ def citadel_content(type_id, ctx):
     A Citadel (Matrix) message: the HTML of the notification, and the same text without markup in `body`, which is what
     a client or a notification preview shows when it does not display HTML.
     """
-    html = render_message(type_id, 'citadel', ctx).replace('\n', '<br>')
-    text = (html.replace('</td><td>', ': ').replace('</tr>', '\n').replace('</h4>', '\n')
-            .replace('</p>', '\n').replace('<br>', '\n'))
+    # Keep the line breaks of a code block
+    parts = re.split(r'(<pre>.*?</pre>)', render_message(type_id, 'citadel', ctx), flags=re.DOTALL)
+    html = ''.join(p if p.startswith('<pre>') else p.replace('\n', '<br>') for p in parts)
+    text = re.sub(r'<pre><code[^>]*>', '\n```\n', html)
+    text = (text.replace('</code></pre>', '\n```\n').replace('</td><td>', ': ').replace('</tr>', '\n')
+            .replace('</h4>', '\n').replace('</p>', '\n').replace('<br>', '\n'))
     return {
         "msgtype": "m.text",
         "format": "org.matrix.custom.html",
@@ -694,9 +697,8 @@ def _deliver(type_id, channel, app_name, send):
 
 def _send_channel(type_id, channel, app_name, send, context=None):
     """
-    Run `send` when the instance has `channel` switched on for this notification (Connectors > Notifications).
-    A failing channel is logged and does not stop the next one. A Slack or Citadel message of a job (`context` given) that
-    can be grouped waits for the end of the job: see `_send_digest`.
+    Run `send` when `channel` is on for this notification. A failure does not stop the next channel.
+    With `context`, a Slack or Citadel message of a job waits for its end (see `_send_digest`).
     """
     try:
         # The gate is inside the try: before the notification tables are migrated the query fails, and that must not

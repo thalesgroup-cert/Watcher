@@ -1,0 +1,4 @@
+# Documentation site (github-pages workflow), not in the image
+zensical==0.1.3
+mkdocstrings-python==2.0.11
+pymdown-extensions==13.1.2

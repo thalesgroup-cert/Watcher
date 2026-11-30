@@ -1496,13 +1496,6 @@ Then, follow the steps below:
   ```bash
   pip install --extra-index-url https://download.pytorch.org/whl/cpu torch==2.13.0 torchvision==0.28.0 torchaudio==2.11.0
   ```
-- **Install NLTK/punkt dependency:** 
-  
-  ```bash
-    python3 ./nltk_dependencies.py
-  ```
-    
-    - If you have a proxy, you can configure it in `nltk_dependencies.py` script.
 - **Install Node.js dependencies:**
     ```bash   
     sudo apt install npm -y

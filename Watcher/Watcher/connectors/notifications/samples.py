@@ -152,6 +152,7 @@ def page_change():
     return {
         'page_name': 'Example researcher blog', 'page_url': 'https://blog.example.org/', 'change_percent': '12.5 %',
         'added_text': '• A new write-up on a loader family', 'removed_text': '• Draft (coming soon)',
+        'diff_text': '- Draft (coming soon)' + chr(10) + '+ A new write-up on a loader family',
         'added_lines': ['A new write-up on a loader family'], 'removed_lines': ['Draft (coming soon)'],
         'more_added': 0, 'more_removed': 0, 'details_url': URL + '#/website_monitoring/',
     }

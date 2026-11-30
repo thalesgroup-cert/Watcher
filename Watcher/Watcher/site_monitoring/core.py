@@ -1400,6 +1400,17 @@ def _page_list(lines, more, escape, bullet, separator):
     return separator.join(items)
 
 
+def _page_diff(summary, escape):
+    """Changed lines as a diff: - removed, + added."""
+    lines = [f"- {escape(line)}" for line in summary['removed']]
+    if summary['more_removed']:
+        lines.append(f"  ... {summary['more_removed']} more removed")
+    lines += [f"+ {escape(line)}" for line in summary['added']]
+    if summary['more_added']:
+        lines.append(f"  ... {summary['more_added']} more added")
+    return '\n'.join(lines)
+
+
 def _page_context(page, version, summary, channel):
     """Values of the message on a channel. `channel`: 'slack', 'citadel' or 'email'."""
     from connectors.notifications import get_type
@@ -1414,6 +1425,7 @@ def _page_context(page, version, summary, channel):
         'change_percent': f"{version.change_ratio:g} %",
         'added_text': _page_list(summary['added'], summary['more_added'], escape, bullet, separator),
         'removed_text': _page_list(summary['removed'], summary['more_removed'], escape, bullet, separator),
+        'diff_text': _page_diff(summary, escape),
         'added_lines': summary['added'], 'removed_lines': summary['removed'],
         'more_added': summary['more_added'], 'more_removed': summary['more_removed'],
         'details_url': getattr(settings, 'WATCHER_URL', '') + get_type(PAGE_NOTIFICATION).url_suffix,
@@ -1432,15 +1444,16 @@ def _send_page_slack(page, version, summary):
 
 
 def _send_page_citadel(page, version, summary):
+    from common.core import citadel_content
     from common.utils.send_citadel_messages import send_citadel_message
     from connectors.core import get_citadel_config
     from connectors.notifications import is_enabled, render_message
 
     if not is_enabled(PAGE_NOTIFICATION, 'citadel'):
         return
-    body = render_message(PAGE_NOTIFICATION, 'citadel', _page_context(page, version, summary, 'citadel'))
+    content = citadel_content(PAGE_NOTIFICATION, _page_context(page, version, summary, 'citadel'))
     send_citadel_message(
-        content={'msgtype': 'm.text', 'body': body, 'format': 'org.matrix.custom.html', 'formatted_body': body},
+        content=content,
         room_id=get_citadel_config()['room_id'],
         app_name='page_monitoring',
     )

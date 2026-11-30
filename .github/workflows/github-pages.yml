@@ -22,7 +22,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install the documentation tools
-        run: pip install $(grep -iE '^(zensical|mkdocstrings-python|pymdown-extensions)==' Watcher/requirements.txt)
+        run: pip install -r Watcher/requirements-docs.txt
 
       - name: Build the site
         working-directory: Watcher/docs

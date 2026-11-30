@@ -1,10 +1,4 @@
-"""
-One Slack or Citadel message for the many alerts of a single job run.
-
-A job that finds a dozen suspicious domains used to post a dozen messages. From `NOTIFICATION_DIGEST_THRESHOLD` alerts of the
-same notification in one run (0 turns this off), the chat gets one message that lists them, `MAX_LINES` at most. Below the
-threshold the messages go out one by one, as before. TheHive and the e-mail are not grouped.
-"""
+"""One Slack or Citadel message for many alerts of one job run (from `NOTIFICATION_DIGEST_THRESHOLD`, 0 = off)."""
 from html import escape
 
 from django.conf import settings

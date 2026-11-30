@@ -19,7 +19,6 @@ beautifulsoup4==4.15.0
 docutils==0.23
 
 # Natural Language Processing and Similarity Checking
-nltk==3.10.4
 python-tlsh==4.5.0
 
 # Networking and DNS Utilities
@@ -52,8 +51,3 @@ requests==2.34.2
 litellm==1.111.0
 openai==3.59.0
 tiktoken==0.14.0
-
-# Documentation
-zensical==0.1.3
-mkdocstrings-python==2.0.11
-pymdown-extensions==13.1.2

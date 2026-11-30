@@ -1344,6 +1344,29 @@ class NotificationTest(TestCase):
         self.assertIn('… and 2 more', context['added_text'])
         self.assertEqual(context['removed_text'], '• Old line')
 
+    def test_the_changes_are_a_diff_with_a_minus_and_a_plus(self):
+        from site_monitoring.core import _page_context
+        context = _page_context(self.page, self.version, self.summary, 'slack')
+        self.assertEqual(context['diff_text'], '- Old line\n+ New &lt;script&gt;alert(1)&lt;/script&gt; &amp; more\n  ... 2 more added')
+
+    def test_the_diff_is_a_code_block_on_slack_and_on_citadel(self):
+        from common.core import citadel_content
+        from connectors.notifications import render_message
+        from site_monitoring.core import PAGE_NOTIFICATION, _page_context
+        slack = render_message(PAGE_NOTIFICATION, 'slack', _page_context(self.page, self.version, self.summary, 'slack'))
+        self.assertIn('*Changes:*\n```\n- Old line\n+ New', slack)
+        content = citadel_content(PAGE_NOTIFICATION, _page_context(self.page, self.version, self.summary, 'citadel'))
+        self.assertIn('<pre><code class="language-diff">- Old line\n+ New &lt;script&gt;', content['formatted_body'])
+        # The plain text carries no markup
+        self.assertIn('Changes:\n```\n- Old line\n+ New alert(1) & more', content['body'])
+        self.assertIn('```\n\nOpen the page in Watcher', content['body'])
+
+    def test_no_changed_line_leaves_the_block_out(self):
+        from connectors.notifications import render_message
+        from site_monitoring.core import PAGE_NOTIFICATION, _page_context
+        empty = {'added': [], 'removed': [], 'more_added': 0, 'more_removed': 0}
+        self.assertNotIn('Changes', render_message(PAGE_NOTIFICATION, 'slack', _page_context(self.page, self.version, empty, 'slack')))
+
     def test_one_failing_channel_does_not_stop_the_next_ones(self):
         from site_monitoring import core
         sent = []
