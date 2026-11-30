@@ -454,10 +454,8 @@ RETRY_AFTER_MAX = 120
 
 def enrich_batch(limit=ENRICH_PER_CYCLE):
     """
-    A CVE is often published before it is scored, and the list of the latest ones does not come back to it. Ask the source
-    again for a few of the ones still without a score, the longest unasked first, and keep what it now says (the score, the
-    severity, the date, the description). The source is a public service that limits its requests: when it answers "too many"
-    (429) the pass stops, the CVE is left for the next pass, and the time it asks to wait is given back.
+    A CVE is often published before it is scored. Ask the source again for a few unscored ones, the longest unasked first, and
+    keep the score, severity, date and description it now gives. On a 429 the pass stops and gives back the wait it asks.
 
     :return: (CVEs scored, seconds the source asked to wait before the next request, 0 when it did not)
     """
@@ -1018,9 +1016,7 @@ def hit_targets(hits):
     return {h.id: (cves if h.hit_type == 'cve' else victims).get(h.object_id) for h in hits}
 
 
-# Retention
-# The feeds bring a few hundred CVEs and some victims a day and nothing ever took them out: after a year or two a list
-# holds tens of thousands of rows nobody opens. What is older than the retention goes; what still matters stays.
+# Retention: the feeds add a few hundred rows a day, so what is older than the retention goes; what still matters stays.
 PURGE_BATCH = 1000
 
 

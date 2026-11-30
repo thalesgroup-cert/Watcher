@@ -35,11 +35,7 @@ interface SideDrawerProps {
     width?: number;
 }
 
-/**
- * Inspector of one object (its details, its history). On a wide screen it is docked next to the list, which makes room
- * for it: no backdrop, the rows stay clickable, so going from one object to the next is one click. On a narrow screen
- * it is a full-height panel over the page.
- */
+/** Inspector of one object: docked next to the list on a wide screen (no backdrop, the rows stay clickable), a full-height panel on a narrow one. */
 /** Close function of every open inspector, by drawer id: one inspector at a time, the last opened wins. */
 const openInspectors = new Map<string, () => void>();
 

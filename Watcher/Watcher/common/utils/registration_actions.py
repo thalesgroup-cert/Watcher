@@ -1,14 +1,11 @@
 """
-Actions that wait for a person when the registry stops knowing a domain Watcher follows (Pending actions):
+Pending actions for a domain the registry stops knowing, queued after two passes (site_monitoring.core._record_not_registered,
+common.core._record_domain_not_registered):
 
-  - a monitored website whose domain goes from registered to not registered: approving moves its legitimacy to the matching
-    "available/disabled" level (the domain is free to register, and its owner is gone);
-  - a legitimate domain that goes from registered to not registered (a lost domain): approving moves it to Website Monitoring,
-    so that a re-registration by someone else is seen, and removes it from Legitimate Domains.
+  - a monitored website: approving moves its legitimacy to the matching "available/disabled" level;
+  - a legitimate domain: approving moves it to Website Monitoring, so a re-registration by someone else is seen.
 
-Both are queued once the registry said so on two passes of the job (see `site_monitoring.core._record_not_registered` and
-`common.core._record_domain_not_registered`). Between the request and the approval the domain may be registered again: the
-action then does nothing and says so.
+If the domain is registered again before the approval, the action does nothing and says so.
 """
 import logging
 

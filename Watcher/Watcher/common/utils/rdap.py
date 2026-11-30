@@ -1,3 +1,4 @@
+"""Registration data of a domain (expiry, registrar, status) from the RDAP server of its extension."""
 import requests
 import time
 import tldextract
@@ -83,15 +84,10 @@ def rdap_servers_for(domain):
 
 class RDAPDiscovery:
     """
-    RDAP (Registration Data Access Protocol) lookup of one domain, on the server the IANA bootstrap names for its extension.
-
-    After `fetch_rdap_data()`, `status` says what happened, so that the caller can tell a domain that does not exist from a
-    server that did not answer:
-      - 'ok'           the registry answered with the record of the domain;
-      - 'not_found'    the registry answered that the domain does not exist (an answer, not a failure);
-      - 'unsupported'  the extension has no RDAP server;
-      - 'rate_limited' the registry said to slow down, twice;
-      - 'error'        no usable answer (timeout, refused, not JSON).
+    RDAP lookup of one domain, on the server IANA names for its extension. After `fetch_rdap_data()`, `status` tells a
+    domain that does not exist from a server that did not answer:
+      - 'ok' the record; 'not_found' the domain does not exist (an answer, not a failure); 'unsupported' no RDAP server;
+      - 'rate_limited' told to slow down twice; 'error' no usable answer (timeout, refused, not JSON).
     """
 
     def __init__(self, domain):

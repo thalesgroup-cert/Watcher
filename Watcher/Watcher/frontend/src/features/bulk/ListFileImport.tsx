@@ -32,11 +32,7 @@ interface Imported {
     duplicates: number;
 }
 
-/**
- * The zone to drop a .txt or .csv on (or click to choose), the same in every form that adds several items at once, with what
- * was read from the file or why it could not be. The file is read in the browser; the values then go through the module's
- * "one per line" create, in batches.
- */
+/** The zone to drop a .txt or .csv on, the same in every "add several" form. The file is read in the browser; the values go through the "one per line" create. */
 export function ListFileImport({ kind, max, weighs, onValues }: ListFileImportProps) {
     const { one, many, reading, header } = KINDS[kind];
     const [imported, setImported] = useState<Imported | null>(null);

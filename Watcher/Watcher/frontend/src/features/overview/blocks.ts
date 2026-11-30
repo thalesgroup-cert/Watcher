@@ -2,11 +2,7 @@ import { useCallback, useState } from 'react';
 import { useProfile, useUpdateProfile } from '../auth/hooks';
 import { selectIsAuthenticated, useAuthStore } from '../auth/store';
 
-/**
- * The blocks of the home page, in the order they are shown. The person chooses which ones to see; the choice is the list
- * of blocks hidden, kept on the account (profile.preferences.home.hidden) and in the browser, so that a block added by a
- * later release shows up for everyone.
- */
+/** The blocks of the home page, in order. What is kept is the list of hidden ones (account and browser), so a new block shows for everyone. */
 export type HomeBlockId = 'setup' | 'week' | 'brief' | 'attention' | 'modules' | 'feed' | 'vulnerabilities' | 'trending' | 'map';
 
 export interface HomeBlock {

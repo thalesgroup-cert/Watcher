@@ -1,3 +1,4 @@
+"""One router for every AI connector (LiteLLM): the default AI first, then the fallback."""
 import logging
 import time
 

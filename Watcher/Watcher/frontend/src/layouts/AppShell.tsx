@@ -292,11 +292,7 @@ function HelpMenu({ slim, onSearch }: { slim: boolean; onSearch: () => void }) {
 
 const IS_MAC = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform);
 
-/**
- * The way into the global search: an icon when the sidebar is folded, a preview of the search field when it is open.
- * It is one button that changes its look, never two elements swapped: the sidebar opens when the mouse reaches the icon,
- * and a click made at that moment must not fall on an element that has just been replaced.
- */
+/** The way into the search: one button whose look changes with the sidebar (never two swapped elements: a click must not hit a replaced one). */
 function SearchEntry({ slim, onSearch }: { slim: boolean; onSearch: () => void }) {
     const theme = useTheme();
     return (

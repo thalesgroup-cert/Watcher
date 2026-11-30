@@ -5,12 +5,9 @@ import ArrowDropDown from '@mui/icons-material/ArrowDropDown';
 import { Favicon } from '../features/threatsWatcher/components/Favicon';
 
 /**
- * Shows the HTML of an AI summary (weekly report, breaking news, keyword summary) without ever injecting it.
- *
- * The backend writes Bootstrap-styled HTML (see threats_watcher/summary_manager.py) and the Slack, Citadel and e-mail
- * layouts parse that exact markup, so it stays as it is. Here it is parsed into an inert document and rebuilt as React
- * elements from a whitelist: a few tags, `href` on links only, a few style properties, and the Bootstrap classes the
- * summaries use mapped to MUI. Anything else (scripts, event handlers, iframes, images, unknown attributes) is dropped.
+ * Shows the HTML of an AI summary without injecting it. The backend writes Bootstrap HTML that Slack, Citadel and e-mail also
+ * parse, so it stays as is: here it is parsed to an inert document and rebuilt as React elements from a whitelist
+ * (a few tags, `href` on links, a few styles, Bootstrap classes mapped to MUI). Scripts, handlers, iframes and images are dropped.
  */
 
 const TAGS = new Set(['div', 'p', 'span', 'strong', 'b', 'em', 'i', 'small', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);

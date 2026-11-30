@@ -117,9 +117,7 @@ export function ThemeModeProvider({ children }: { children: ReactNode }) {
         applyDisplay(parseDisplay(JSON.parse(profileDisplay)));
     }, [profileDisplay, applyDisplay]);
 
-    // Signing out (or a session that ends) leaves the browser on the default appearance: the theme, the effects and the
-    // display belong to the account, and the next person to sign in here must not inherit them. The account itself keeps
-    // its choices (nothing is saved), and they come back with the profile at the next sign-in.
+    // Signing out leaves the browser on the default appearance: the theme belongs to the account, not to the next person here.
     const wasSignedIn = useRef(signedIn);
     useEffect(() => {
         if (wasSignedIn.current && !signedIn) {

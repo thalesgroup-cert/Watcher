@@ -1,11 +1,9 @@
 """
-Two lines of log that say what happened, instead of one line per item:
+A line of log that says what happened, not one per item:
 
-- `logged_job`: the end of a scheduled job, with what it counted and how long it took. What happens to each domain or
-  keyword is logged at DEBUG; the job reports the totals. The pass is also kept (common.models.JobRun) for the Scheduled jobs
-  page and for the freshness shown in the modules.
-- `reported_notification`: the outcome of one notification on every channel (Slack ok, Citadel refused, e-mail without
-  recipient…), in one line that carries the alert it is about.
+- `logged_job`: the end of a scheduled job, with what it counted and how long it took (each item is at DEBUG). The pass is
+  kept in common.models.JobRun for the Scheduled jobs page.
+- `reported_notification`: the outcome of one notification on every channel, in one line with the alert it is about.
 """
 import functools
 import re

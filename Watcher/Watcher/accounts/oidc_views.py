@@ -12,10 +12,8 @@ logger = logging.getLogger('watcher')
 
 class SSOCallbackView(OIDCAuthenticationCallbackView):
     """
-    Override the OIDC callback to issue a Knox token instead of a
-    Django session, then hand it to the React SPA as an httpOnly cookie:
-    the token is never in the address, in the history or in a log.
-    The SPA sees ?sso=1 and asks who is signed in.
+    The OIDC callback issues a Knox token instead of a session and hands it to the SPA as an httpOnly cookie (never in the
+    address, history or logs); the SPA sees ?sso=1 and asks who is signed in.
     """
 
     def login_success(self):

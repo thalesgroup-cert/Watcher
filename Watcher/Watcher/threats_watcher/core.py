@@ -231,12 +231,10 @@ def load_feeds():
 
 def _update_source_status(url, status_code):
     """
-    Write last_status_code, last_checked and failing_since for a Source row (fire-and-forget); a source that has failed for
-    `source_health.FAILING_DAYS` days in a row is put to a person's decision (Pending actions).
+    Write last_status_code, last_checked and failing_since of a Source; after `source_health.FAILING_DAYS` days of failures it
+    goes to Pending actions.
 
-    :return: the logging function to use for a problem on this feed: a warning when the answer is new, debug when the
-        feed was already answering the same way at the previous check (a feed that blocks Watcher would otherwise be
-        reported at every cycle).
+    :return: the logging function for a problem on this feed: warning when the answer is new, debug when it did not change.
     """
     source_id = sources_by_url.get(url)
     if source_id is None:
@@ -427,13 +425,8 @@ def _limit_model_threads():
 
 def tokenize_count_urls():
     """
-    For each title (≤ 30 days):
-
-        - Runs NER and threat extraction (once per title: the entities of a title already met are kept),
-        - Counts occurrences and aggregates associated URLs.
-
-    The end line of the job tells how many titles were looked at, how many went through the model and how many were
-    already known (titles, titles_analyzed, titles_cached).
+    For each title of the last 30 days: NER and threat extraction (once per title, the entities are kept), then the count
+    of occurrences and the URLs. The job counts titles, titles_analyzed and titles_cached.
     """
     global posts_words, wordurl
     posts_words = {}
@@ -550,10 +543,8 @@ def focus_five_letters():
 
 def focus_on_top(words_occurrence):
     """
-    Focus on top words.
-    Populated the database with only words with a minimum occurrence of "words_occurence" in feeds.
-    Also triggers breaking news when threshold is exceeded.
-    Generates AI summary for newly created or updated words.
+    Keep the words seen at least `words_occurrence` times in the feeds, trigger the breaking news over the threshold, and
+    write the AI summary of the new or updated words.
 
     :param words_occurrence: Word occurence in feeds.
     """
@@ -716,10 +707,8 @@ def reliability_score():
 
 def send_threats_watcher_notifications(content):
     """
-    Send notifications for Threats Watcher events.
-    Detects notification type from content and prepares the context for downstream handlers.
-    Slack, Citadel and TheHive follow the instance settings (Connectors > Notifications); the email goes to the
-    subscribers who ticked E-mail and asked for this kind of notification.
+    Notify the Threats Watcher events: the type comes from the content. Slack, Citadel and TheHive follow the Notifications
+    tab; the e-mail goes to the subscribers who ticked it and asked for this kind.
     """
     subscribers = Subscriber.objects.all()
 

@@ -68,13 +68,7 @@ def cleanup():
 
 @job_log.logged_job("Fetch searx & pastebin", logger)
 def main_data_leak():
-    """
-        Main function:
-
-            - close_old_connections()
-            - read in our list of keywords
-            - check_keywords(keywords)
-    """
+    """Read the keywords and search each of them (the job of the module)."""
     if is_paused('searxng'):
         logger.info("The searxng connector is paused: nothing to do.")
         return

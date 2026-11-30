@@ -30,13 +30,8 @@ def _split(value):
 
 class TimelineEventViewSet(viewsets.ReadOnlyModelViewSet):
     """
-    Timeline events.
-
-    - list: history of one object. Query params: content_type (app_label.model), object_id.
-    - feed: cross-module activity, newest first (cursor pagination). Query params:
-      actor (people | automated | me | all, default people), module (app labels, comma separated),
-      action (comma separated), search (object name).
-    - summary: activity counters for the feed header.
+    Timeline events. list: history of one object (content_type, object_id). feed: activity of every module, newest first
+    (actor people | automated | me | all, module, action, search). summary: counters of the feed header.
     """
     permission_classes = [permissions.IsAuthenticated]
     serializer_class = TimelineEventSerializer

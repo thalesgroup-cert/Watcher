@@ -1,8 +1,4 @@
-/**
- * How much the themes with a backdrop (Clay) move: `full` drifting glows, a spotlight that follows the pointer and a ripple
- * at each click; `calm` the glows only, still; `off` a plain background and solid panels, the lightest on an old machine.
- * The choice is kept in the browser and on the account (profile.preferences.effects).
- */
+/** How much the Clay backdrop moves: `full` glows, spotlight and ripples; `calm` still glows; `off` plain background. Kept in the browser and on the account. */
 export type Effects = 'full' | 'calm' | 'off';
 
 export const EFFECTS: Record<Effects, { label: string; description: string }> = {

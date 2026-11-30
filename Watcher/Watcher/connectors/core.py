@@ -30,12 +30,8 @@ def record_event(connector_id, kind, ok, message='', subject='', duration=None):
     except Exception as exc:
         logger.debug("Could not keep the event of connector '%s': %s", connector_id, exc)
 
-# Module-level cache. Populated lazily on first call to _get_registry().
-# Note: these are process-level globals. In multi-process deployments each
-# worker holds its own copy. _connectors_seeded guards a one-time DB seed
-# per process; a short race window exists between the flag check and the
-# update_or_create call, but update_or_create is atomic on the DB side so
-# the worst outcome is two identical upserts, which is harmless.
+# Process-level cache, filled on the first call to _get_registry(): each worker has its own copy, and a race on the
+# one-time seed only repeats an upsert.
 _REGISTRY = {}
 _connectors_seeded = False
 
@@ -64,10 +60,12 @@ def _get_fernet() -> Fernet:
 
 
 def connector_encrypt(value: str) -> str:
+    """Encrypt a secret with the connectors key (CONNECTORS_ENCRYPTION_KEY)."""
     return _get_fernet().encrypt(value.encode()).decode()
 
 
 def connector_decrypt(value: str) -> str:
+    """The plain text of a value made by connector_encrypt."""
     try:
         return _get_fernet().decrypt(value.encode()).decode()
     except InvalidToken:
@@ -110,12 +108,7 @@ def _get_registry() -> dict:
 
 
 def _ensure_connectors_seeded() -> None:
-    """
-    Backfill DB rows with settings.py/env values for any connector fields not
-    yet present, once per process. This means values added to settings.py
-    after a connector's DB row already exists still get picked up on the next
-    dashboard/API call, without ever overwriting an existing override.
-    """
+    """Once per process, fill the fields a connector row does not have yet from settings.py / env, never overwriting a saved one."""
     global _connectors_seeded
     if _connectors_seeded:
         return
@@ -208,6 +201,7 @@ def is_paused(connector_id: str) -> bool:
 
 
 def set_paused(connector_id: str, paused: bool) -> None:
+    """Pause or resume a connector. KeyError: unknown connector. PermissionError: read-only connector."""
     from .models import ConnectorOverride
 
     registry = _get_registry()
@@ -219,13 +213,7 @@ def set_paused(connector_id: str, paused: bool) -> None:
 
 
 def _compute_status(definition: dict, filled_map: dict) -> str:
-    """
-    Derive a configured/partial/disabled status from which required fields
-    are filled. This reflects configuration completeness only - it says
-    nothing about whether the connector can actually reach the external
-    service; that's what the separate health status (see get_connector_health)
-    is for.
-    """
+    """configured / partial / disabled, from which required fields are filled (not whether the service answers: see get_connector_health)."""
     required = [f['name'] for f in definition.get('fields', []) if f.get('required', False)]
     if not required:
         return 'configured'
@@ -303,11 +291,13 @@ def _build_connector_dict(connector_id: str, reveal: bool = False) -> dict:
 
 
 def get_all_connectors() -> list:
+    """Every connector, by id, with its masked values, its state and its last health check."""
     _ensure_connectors_seeded()
     return [_build_connector_dict(cid) for cid in sorted(_get_registry().keys())]
 
 
 def get_connector_by_id(connector_id: str, reveal: bool = False) -> dict:
+    """One connector; `reveal` decrypts its secrets. KeyError: unknown connector."""
     _ensure_connectors_seeded()
     registry = _get_registry()
     if connector_id not in registry:
@@ -316,10 +306,12 @@ def get_connector_by_id(connector_id: str, reveal: bool = False) -> dict:
 
 
 def connector_exists(connector_id: str) -> bool:
+    """Whether a connector of this id is registered."""
     return connector_id in _get_registry()
 
 
 def get_connector_count() -> int:
+    """How many connectors are registered."""
     return len(_get_registry())
 
 
@@ -352,11 +344,7 @@ def save_connector_overrides(connector_id: str, fields: dict) -> None:
         # Untouched masked placeholder - keep the existing stored value as-is.
         if value == '••••••••':
             continue
-        # Explicit clear - store an empty string rather than dropping the key.
-        # A present-but-empty key means "initialized, deliberately empty" and
-        # must never fall back to settings.py/env again; an absent key means
-        # "never initialized yet", which is the only case that should still
-        # read from settings.py (see _resolve_raw and _ensure_connectors_seeded).
+        # Cleared on purpose: keep the key with an empty value, so it never falls back to settings.py / env again.
         if value in ('', None):
             to_store[name] = ''
             continue
@@ -407,12 +395,7 @@ def reset_connector_field(connector_id: str, field_name: str) -> None:
 
 
 def get_connector_health(connector_id: str) -> dict:
-    """
-    Return the outcome of the most recent connectivity test for a connector:
-    {'status': 'healthy' | 'unhealthy' | 'unknown', 'message': str, 'checked_at': str|None}.
-    'unknown' means it has never been tested yet (neither manually nor by the
-    weekly scheduled job).
-    """
+    """Outcome of the last test: {'status': 'healthy' | 'unhealthy' | 'unknown' (never tested), 'message', 'checked_at'}."""
     from .models import ConnectorHealthCheck
     try:
         hc = ConnectorHealthCheck.objects.get(connector_id=connector_id)
@@ -472,13 +455,7 @@ def test_connector(connector_id: str, kind: str = 'test') -> dict:
 
 @logged_job("Weekly connector health checks", logger)
 def run_weekly_health_checks() -> None:
-    """
-    Scheduled job (auto-run only, never triggered by the manual Test button):
-    test every connector so its health badge stays current. A PendingAction
-    alert is only queued when a connector the user has actually finished
-    configuring (status == 'configured') fails - a failure on a connector
-    nobody has set up yet isn't actionable, so it's tested but not alerted on.
-    """
+    """Test every connector so its badge stays current; only a configured, unpaused one that fails queues a PendingAction."""
     from common.models import PendingAction
 
     registry = _get_registry()
@@ -520,12 +497,7 @@ def run_weekly_health_checks() -> None:
 
 
 def get_config_value(connector_id: str, field_name: str) -> str:
-    """
-    Return the live, decrypted value for one connector field: the DB override if
-    present, else the settings.py/env fallback. This is the single source of truth
-    the rest of the app should use instead of reading settings.<NAME> directly, so
-    that overrides saved via the /connectors page actually take effect app-wide.
-    """
+    """The live, decrypted value of a field: the one saved on the Connectors page, else settings.py / env. Read it here, not from settings."""
     registry = _get_registry()
     if connector_id not in registry:
         raise KeyError(f"Connector '{connector_id}' not found")
@@ -544,6 +516,7 @@ def _as_bool(value: str) -> bool:
 
 
 def get_smtp_config() -> dict:
+    """Settings of the SMTP connector, as saved on the Connectors page or read from the environment."""
     return {
         'host': get_config_value('smtp', 'EMAIL_HOST'),
         'port': int(get_config_value('smtp', 'EMAIL_PORT') or 25),
@@ -556,6 +529,7 @@ def get_smtp_config() -> dict:
 
 
 def get_slack_config() -> dict:
+    """Settings of the Slack connector."""
     return {
         'token': get_config_value('slack', 'SLACK_API_TOKEN'),
         'channel': get_config_value('slack', 'SLACK_CHANNEL'),
@@ -563,6 +537,7 @@ def get_slack_config() -> dict:
 
 
 def get_citadel_config() -> dict:
+    """Settings of the Citadel connector."""
     return {
         'url': get_config_value('citadel', 'CITADEL_URL'),
         'token': get_config_value('citadel', 'CITADEL_API_TOKEN'),
@@ -576,6 +551,7 @@ def _split_tags(value: str) -> list:
 
 
 def get_thehive_config() -> dict:
+    """Settings of the TheHive connector."""
     tags = get_config_value('thehive', 'THE_HIVE_TAGS')
     return {
         'url': get_config_value('thehive', 'THE_HIVE_URL'),
@@ -588,6 +564,7 @@ def get_thehive_config() -> dict:
 
 
 def get_misp_config() -> dict:
+    """Settings of the MISP connector."""
     tags_list = _split_tags(get_config_value('misp', 'MISP_TAGS'))
     return {
         'url': get_config_value('misp', 'MISP_URL'),
@@ -599,14 +576,17 @@ def get_misp_config() -> dict:
 
 
 def get_certstream_config() -> dict:
+    """Settings of the CertStream connector."""
     return {'url': get_config_value('certstream', 'CERT_STREAM_URL')}
 
 
 def get_searxng_config() -> dict:
+    """Settings of the SearXNG connector."""
     return {'url': get_config_value('searxng', 'DATA_LEAK_SEARX_URL')}
 
 
 def get_cyberwatch_cve_config() -> dict:
+    """Addresses of the CVE feed, the CISA catalogue and the EPSS scores; an empty one switches its feed off."""
     # The CISA catalogue and the EPSS scores are connectors of their own: an address left empty switches them off
     return {
         'cve_api_url': get_config_value('cyberwatch_cve', 'CYBER_WATCH_CVE_API_URL'),
@@ -616,6 +596,7 @@ def get_cyberwatch_cve_config() -> dict:
 
 
 def get_ransomware_live_config() -> dict:
+    """Addresses of the ransomware.live API."""
     return {
         'groups_url': get_config_value('ransomware_live', 'CYBER_WATCH_RANSOMWARE_GROUPS_URL'),
         'victims_url': get_config_value('ransomware_live', 'CYBER_WATCH_RANSOMWARE_VICTIMS_URL'),
@@ -623,6 +604,7 @@ def get_ransomware_live_config() -> dict:
 
 
 def get_ransomlook_config() -> dict:
+    """Addresses of the RansomLook API."""
     return {
         'groups_url': get_config_value('ransomlook', 'CYBER_WATCH_RANSOMLOOK_GROUPS_URL'),
         'recent_url': get_config_value('ransomlook', 'CYBER_WATCH_RANSOMLOOK_RECENT_URL'),

@@ -66,12 +66,7 @@ class ConnectorEncryptionTest(TestCase):
         self.assertTrue(any('decryption failed' in msg for msg in cm.output))
 
     def test_ciphertext_does_not_trivially_reveal_plaintext(self):
-        """
-        Regression guard for the previous django.core.signing-based scheme: that
-        format was base64+HMAC, not encryption, so the plaintext was recoverable
-        from the stored value alone without the signing key. Fernet tokens must
-        not leak the plaintext through a bare base64 decode.
-        """
+        """The old django.core.signing scheme was base64 + HMAC, readable without the key: a Fernet token must not leak through base64."""
         import base64
         plain = 'super-secret-value'
         encrypted = connector_encrypt(plain)
@@ -272,9 +267,7 @@ class FieldClearAndResetTest(TestCase):
 
     def test_field_marked_overridden_once_saved(self):
         from django.test import override_settings
-        # Prime the once-per-process seeding pass with an empty settings.py
-        # value first (a no-op backfill), matching how a real process's
-        # first dashboard load happens before anyone edits anything.
+        # Prime the once-per-process seeding with an empty value, as the first dashboard load does.
         with override_settings(EMAIL_HOST=''):
             get_connector_by_id('smtp')
 
@@ -316,12 +309,7 @@ class FieldClearAndResetTest(TestCase):
 
 
 class AutoSeededFieldsTest(TestCase):
-    """
-    A non-empty settings.py/.env default gets auto-copied into `overrides` on
-    first load so the resolved value is available right away, but that copy
-    is NOT a human decision - the 'From .env' vs 'Manually set' badge must
-    stay 'From .env' until a human actually edits the field via the dashboard.
-    """
+    """A settings.py / .env default is copied into `overrides` on first load, but that is not a human choice: the badge stays 'From .env'."""
 
     def setUp(self):
         import connectors.core as core_mod
@@ -1279,9 +1267,8 @@ class UdrpDeliveryTest(TestCase):
 
 migration = importlib.import_module('connectors.migrations.0007_notification_settings_and_events')
 
-# The last migration (3.8.0) of each app before it dropped the slack / citadel / thehive boxes of its subscribers, and the
-# migration of 4.0.0 of Connectors that holds the seed. The seed reads those boxes, so it is tested on the schema it was
-# written for, not on the current models.
+# The last 3.8.0 migration of each app (before it dropped the subscribers' chat boxes) and the 4.0.0 Connectors seed that reads them:
+# tested on the schema it was written for, not on the current models.
 BEFORE_THE_DROP = [
     ('threats_watcher', '0022_watcherconfiguration'),
     ('cyber_watch', '0001_initial'),
@@ -2009,6 +1996,24 @@ class PauseAndModuleSwitchTest(APITestCase):
         result = core_mod.test_connector('slack')
         self.assertFalse(result['success'])
         self.assertIn('paused', result['message'])
+
+    def test_a_paused_connector_stops_its_scheduled_fetch(self):
+        from cyber_watch.core import fetch_kev
+        core_mod.set_paused('cisa_kev', True)
+        with patch('cyber_watch.core.requests.get') as get:
+            fetch_kev()
+        get.assert_not_called()
+
+    def test_a_paused_certstream_skips_every_message(self):
+        import dns_finder.core as dns_core
+        core_mod.set_paused('certstream', True)
+        dns_core._paused_check.update(at=0.0, value=False)
+        try:
+            with patch('dns_finder.core.certificate_domains') as domains:
+                dns_core.print_callback({}, None)
+            domains.assert_not_called()
+        finally:
+            dns_core._paused_check.update(at=0.0, value=False)
 
     def test_the_pause_needs_a_boolean_and_a_connector_that_can_be_paused(self):
         self.assertEqual(self.client.post('/api/connectors/slack/pause/', {'paused': 'yes'}, format='json').status_code, 400)

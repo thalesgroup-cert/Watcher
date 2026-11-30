@@ -1,3 +1,4 @@
+"""The AI summaries of the articles: the prompts, the call to the AI connector and the local fallback."""
 import logging
 import re
 import difflib

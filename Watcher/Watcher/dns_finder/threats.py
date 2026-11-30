@@ -1,10 +1,5 @@
 # coding=utf-8
-"""
-Normalization for the unified DNS Threats Monitored feed: Alert now covers
-all three detection sources (dnstwist, certstream_keyword, subdomain_takeover)
-directly via its `source` field, so this is a single query + a single
-serializer, not a merge of two separate tables.
-"""
+"""The unified DNS Threats feed: one query and one serializer, since Alert covers the three detection sources."""
 from datetime import timedelta
 from django.utils import timezone
 from .models import Alert
@@ -14,14 +9,10 @@ from common.models import MISPEventUuidLink
 
 def _lookup_misp_uuid(domain_name, misp_uuid_map):
     """
-    Resolve a domain's MISP event UUID list either from a pre-fetched batch
-    map (see get_unified_threats) or, if none was supplied, by falling back
-    to the original one-query-per-domain lookup.
+    MISP event UUIDs of a domain, from the pre-fetched map when given, else one query.
 
-    :param domain_name: Domain/subdomain name to resolve.
-    :param misp_uuid_map: Optional dict[str, list] pre-fetched via a single
-        batched MISPEventUuidLink query, keyed the same way get_misp_uuid
-        keys its lookups (by domain_name).
+    :param domain_name: Domain or subdomain name.
+    :param misp_uuid_map: Optional {domain_name: [uuid]} fetched in one query.
     :rtype: list
     """
     if misp_uuid_map is not None:
@@ -31,15 +22,10 @@ def _lookup_misp_uuid(domain_name, misp_uuid_map):
 
 def serialize_alert(alert, misp_uuid_map=None):
     """
-    Normalize an Alert into the unified threats-feed item shape, for any of
-    the three sources.
+    An Alert as an item of the unified feed, whatever its source.
 
-    :param alert: Alert instance, with dns_twisted/dns_monitored/keyword_monitored
-        already select_related.
-    :param misp_uuid_map: Optional dict[str, list] of pre-fetched MISP UUIDs
-        keyed by domain_name, to avoid a per-row DB query (see
-        get_unified_threats). Falls back to a live get_misp_uuid() call when
-        omitted, preserving the original per-call behavior for other callers.
+    :param alert: Alert with dns_twisted, dns_monitored and keyword_monitored already select_related.
+    :param misp_uuid_map: Optional {domain_name: [uuid]}; without it each row asks MISP UUIDs by itself.
     :rtype: dict
     """
     dns_twisted = alert.dns_twisted

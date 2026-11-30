@@ -1,6 +1,4 @@
-// Overview (home page): the week in one figure and the latest AI summary, a card per module, the latest detections, the top
-// vulnerabilities and the trending words, the blocks the person chooses, the anonymous view and the old Threats Watcher
-// links. All API calls are mocked.
+// Overview (home page): its blocks, the choice of blocks, the anonymous view and the old Threats Watcher links. All API calls are mocked.
 describe('Overview', () => {
   const USER = { id: 1, username: 'analyst', first_name: 'Ana', last_name: 'Lyst', email: '', is_superuser: true, is_staff: false, groups: [], permissions: [] };
   const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString().slice(0, 19);

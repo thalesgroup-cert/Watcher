@@ -108,6 +108,7 @@ def render_text(ntype, channel, ctx, selected=None):
 
 
 def render_title(ntype, ctx):
+    """Title of the TheHive alert, from the catalogue layout."""
     return ntype.layouts['thehive'].title.format(**ctx)
 
 
@@ -115,15 +116,18 @@ _TYPES: dict[str, NotificationType] = {}
 
 
 def register(*types):
+    """Add notification types to the catalogue."""
     for ntype in types:
         _TYPES[ntype.id] = ntype
 
 
 def find_type(type_id):
+    """The notification type of this id, or None."""
     return _TYPES.get(type_id)
 
 
 def get_type(type_id):
+    """The notification type of this id. KeyError: unknown notification."""
     try:
         return _TYPES[type_id]
     except KeyError:
@@ -131,4 +135,5 @@ def get_type(type_id):
 
 
 def all_types():
+    """Every notification type, in the order they were registered."""
     return list(_TYPES.values())

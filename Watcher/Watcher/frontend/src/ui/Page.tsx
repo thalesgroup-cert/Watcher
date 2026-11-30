@@ -2,11 +2,8 @@ import type { ReactNode } from 'react';
 import { Box, Stack, Typography } from '@mui/material';
 
 /**
- * Page conventions for migrated screens:
- * - `Page` sets the width and gutters; `PageHeader` carries the title, a one-line purpose and the page actions.
- * - Sections of one page are tabs under the header (`tabs` slot), never a side menu.
- * - Context about an object (history, details) opens in a right-hand drawer; dialogs are for focused tasks
- *   (edit, confirm, change a password).
+ * Page conventions: `Page` sets width and gutters, `PageHeader` the title, purpose and actions; sections are tabs (`tabs` slot);
+ * the context of an object opens in a right-hand drawer, dialogs are for focused tasks (edit, confirm).
  */
 export function Page({ children, maxWidth = 1400 }: { children: ReactNode; maxWidth?: number }) {
     return <Box sx={{ maxWidth, mx: 'auto', py: 3, px: { xs: 1.5, md: 3 } }}>{children}</Box>;

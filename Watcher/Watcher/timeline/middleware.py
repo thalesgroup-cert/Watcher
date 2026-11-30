@@ -8,13 +8,7 @@ def get_current_user():
 
 
 class CurrentUserMiddleware:
-    """Store the authenticated request user in thread-local storage so signals can access it.
-
-    Django's AuthenticationMiddleware handles session auth, but Knox tokens are resolved
-    by DRF at view level — AFTER middleware runs. We explicitly call Knox's authenticator
-    here so the signals fired during that request can read the correct user: the token of
-    the cookie of the browser, or the one of the Authorization header of a script.
-    """
+    """Keep the request user in thread-local storage for the signals. Knox tokens (cookie or header) are resolved by DRF after the middleware, so its authenticator is called here."""
 
     def __init__(self, get_response):
         self.get_response = get_response

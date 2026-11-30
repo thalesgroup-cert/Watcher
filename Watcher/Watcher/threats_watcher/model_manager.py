@@ -19,12 +19,8 @@ LOCAL_MODEL_NAME = getattr(settings, 'HF_LOCAL_MODEL', 'Qwen/Qwen2.5-0.5B-Instru
 
 def get_ner_pipeline():
     """
-    Load and return the Named Entity Recognition (NER) pipeline.
-    
-    This lightweight model (dslim/bert-base-NER) is explicitly maintained to perform
-    fast and efficient entity extraction (PER, ORG, LOC, MISC) across large volumes 
-    of RSS feed titles, avoiding the overhead of generating these entities via LLMs.
-    
+    Load the NER pipeline (dslim/bert-base-NER): fast entity extraction (PER, ORG, LOC, MISC) on many RSS titles, without an LLM.
+
     Returns:
         transformers.pipelines.Pipeline: The initialized NER pipeline, or None if loading fails.
     """
@@ -45,7 +41,7 @@ def get_ner_pipeline():
 def get_summarizer_tokenizer():
     """
     Load and return the tokenizer associated with the local fallback LLM.
-    
+
     Returns:
         transformers.PreTrainedTokenizer: The initialized tokenizer, or None if loading fails.
     """
@@ -63,12 +59,8 @@ def get_summarizer_tokenizer():
 
 def get_summarizer_model():
     """
-    Load and return the local fallback language model (CausalLM) and its tokenizer.
-    
-    This model serves as the offline failover mechanism for threat intelligence 
-    summarization and clustering when primary LLM API gateways (e.g., OpenAI, Gemini) 
-    are unavailable or unconfigured.
-    
+    Load the local fallback language model and its tokenizer, used for the summaries when no AI connector answers.
+
     Returns:
         tuple: (model, tokenizer) if successful, otherwise (None, None).
     """

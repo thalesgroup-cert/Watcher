@@ -1,6 +1,4 @@
-// Threats Watcher (home page): trends (briefing, KPI quick filters, word cloud, word drawer with the AI summary, monitor /
-// ban / delete), monitored keywords, RSS sources (bulk reliability), banned words, Insights and the anonymous view.
-// All API calls are mocked.
+// Threats Watcher: trends, monitored keywords, RSS sources, banned words, Insights and the anonymous view. All API calls are mocked.
 describe('Threats Watcher', () => {
   const USER = { id: 1, username: 'analyst', first_name: 'Ana', last_name: 'Lyst', email: '', is_superuser: true, is_staff: false, groups: [], permissions: [] };
   const API = '/api/threats_watcher/';

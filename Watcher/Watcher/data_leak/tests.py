@@ -542,10 +542,11 @@ class CheckUrlsTest(TestCase):
 class RunLongerThanItsCycleTest(SimpleTestCase):
     """A run that lasts longer than the 5-minute cycle makes the next slots be skipped: the log says so."""
 
+    @patch('data_leak.core.is_paused', return_value=False)
     @patch('data_leak.core.check_keywords')
     @patch('data_leak.core.Keyword')
     @patch('data_leak.core.close_old_connections')
-    def _run(self, seconds, _close, _keyword, _check):
+    def _run(self, seconds, _close, _keyword, _check, _paused):
         with patch('data_leak.core.time.monotonic', side_effect=[0.0, 100.0, 100.0 + seconds, 100.0 + seconds]):
             with self.assertLogs('watcher.data_leak', level='INFO') as logs:
                 core.main_data_leak()

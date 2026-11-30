@@ -52,13 +52,7 @@ def get_monitored():
 
 
 def start_scheduler():
-    """
-    Launch multiple planning tasks in background:
-
-        - Fire main_dns_twist from Monday to Sunday: every 2 hours.
-        - Fire main_certificate_transparency from Monday to Sunday: every hour.
-        - Fire recheck_dangling_subdomains from Monday to Sunday: every 6 hours.
-    """
+    """Schedule the jobs: dnstwist every 2 hours, CertStream every hour, the dangling-subdomain recheck every 6 hours."""
     scheduler = BackgroundScheduler(timezone=str(tzlocal.get_localzone()))
     # Tells the Scheduled jobs page when each job runs next
     from common.utils.job_log import register_scheduler
@@ -125,10 +119,7 @@ def clean_wildcard_domain(domain):
 
 def extract_certificate_metadata(message):
     """
-    Extract issuer/SAN from a CertStream certificate_update message's leaf
-    certificate and issuing chain. Every field is read defensively - a leaner
-    or differently-shaped certstream-server-go payload must never raise here,
-    only omit data.
+    Issuer and SAN of a CertStream certificate_update message. Every field is read defensively: a different payload omits data, never raises.
 
     :param message: CertStream event (Dict).
     :rtype: dict
@@ -242,9 +233,7 @@ def check_dangling_status(dns_twisted):
             new_status = 'dangling_confirmed'
         else:
             try:
-                # The probed host is attacker-controlled in the true-positive
-                # case: bound the connect/read time, refuse redirects and cap
-                # how much of the body we are willing to read into memory.
+                # The probed host may belong to an attacker: bound the time, refuse redirects, cap the body read.
                 response = requests.get(
                     f"https://{dns_twisted.domain_name}",
                     timeout=(3, 5),
@@ -281,16 +270,10 @@ DETECTION_TO_ALERT_STATUS = {
 
 def evaluate_dangling_subdomain(dns_twisted, source):
     """
-    Runs check_dangling_status and creates/updates the single
-    subdomain_takeover Alert for this domain, notifying when the status
-    transitions INTO 'confirmed' from some other status, or on the first
-    verdict ('pending' -> 'suspected').
+    Run check_dangling_status and create or update the subdomain_takeover Alert of the domain.
 
-    'suspected' (provider fingerprint matched but the HTTP probe failed) must
-    reach the channels too: teams triaging only from TheHive never open the
-    Watcher UI. It notifies once, from 'pending' only, so a flapping subdomain
-    or a confirmed one hitting a transient probe error does not re-page.
-    Escalating from 'suspected' to 'confirmed' notifies again.
+    Notifies on the first verdict ('pending' to 'suspected') and when the status becomes 'confirmed', not again
+    for a flapping subdomain.
 
     :param dns_twisted: DnsTwisted Object.
     :param source: 'certstream' or 'periodic_recheck' (Str).
@@ -316,21 +299,10 @@ def evaluate_dangling_subdomain(dns_twisted, source):
 
 def track_dangling_subdomain(domain):
     """
-    If domain is a genuine subdomain (not the root itself) of a monitored
-    corporate root domain, catalog it for dangling-DNS tracking (a DnsTwisted
-    row plus its subdomain_takeover Alert).
+    Catalog a subdomain of a monitored root domain for dangling-DNS tracking (a DnsTwisted row and its Alert).
 
-    Discovery is catalog-only in real time: nothing is probed here.
-    Verification (DNS resolution + HTTP probe, up to ~35s of blocking I/O) is
-    left to the periodic recheck_dangling_subdomains job, which already picks
-    up 'pending' rows. This runs on CertStream's single-threaded
-    message-reader callback, which has no queue: blocking it would make the
-    feed drop (not buffer) certificate-transparency events, degrading the
-    pre-existing typosquat detection that shares this callback.
-
-    Uses a strict suffix check (rather than in_dns_monitored's substring
-    check, which would also match unrelated domains sharing a substring)
-    since correctness matters here: this path writes new DB rows.
+    Nothing is probed here: the CertStream callback has no queue, so blocking it would drop certificates. The
+    recheck job verifies the 'pending' rows. The suffix check is strict (not a substring) because this writes rows.
 
     :param domain: Domain from a CertStream event (Str).
     """
@@ -379,12 +351,8 @@ def recheck_dangling_subdomains():
 
 def certificate_domains(message):
     """
-    Domains a CertStream certificate_update is about: the subject CN or, for the
-    certificates that have none (CAs may omit it), their SAN list. Lowercased, without
-    the leading ``*.``.
-
-    A certificate with a CN is judged on its CN only: multi-tenant certificates list
-    hundreds of unrelated SAN names.
+    Domains a certificate is about: its CN, or its SAN list when it has none (multi-tenant certificates list hundreds of unrelated SANs).
+    Lowercased, without the leading ``*.``.
 
     :param message: CertStream event (Dict).
     :rtype: list[str]
@@ -413,9 +381,9 @@ def print_callback(message, context):
     :param message: event from CertStream.
     :param context: parameter from CertStream.
     """
-    if certstream_paused():
-        return
     try:
+        if certstream_paused():
+            return
         domains = certificate_domains(message)
         keywords = get_monitored()[1] if domains else ()
         for domain in domains:
@@ -561,12 +529,8 @@ def check_dnstwist(dns_monitored):
 
 def send_dns_finder_notifications(alert):
     """
-    Sends notifications to Slack, Citadel, TheHive or Email for a DNS Threats Monitored
-    alert, across all three sources. subdomain_takeover routes through the
-    dedicated 'dns_finder_dangling' templates; dnstwist/certstream_keyword
-    share 'dns_finder' and pick their template internally from `source`.
-    Slack, Citadel and TheHive follow the instance settings (Connectors > Notifications); the email goes to the
-    subscribers who ticked E-mail.
+    Notify a DNS Threats alert on Slack, Citadel, TheHive and e-mail: the first three follow the Notifications tab, the e-mail
+    goes to the subscribers who ticked it. A subdomain_takeover alert uses the 'dns_finder_dangling' notification.
 
     :param alert: Alert Object.
     """

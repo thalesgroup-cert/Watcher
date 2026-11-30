@@ -7,11 +7,7 @@ import { expiryDistance, expiryStatus, formatDay } from '../expiry';
 const UNCONFIRMED_MEANING =
     'This date is in the past, but no registry has confirmed it lately (it was typed by hand, or not checked for a week). It may be wrong: Watcher keeps asking the registry.';
 
-/**
- * Date of an expiry, with how far it is; expired and soon-expiring ones are flagged by colour and an icon.
- * `confirmed` is for the expiry of a domain: when it is false, a past date is shown as Unconfirmed (amber) instead of Expired
- * (red), because the date itself may be what is wrong. Left out, the date is taken as confirmed.
- */
+/** An expiry date and how far it is, flagged by colour and icon. A past date with `confirmed` false shows Unconfirmed (amber), not Expired (red). */
 export function Expiry({
     value,
     emptyLabel = 'Not detected yet',

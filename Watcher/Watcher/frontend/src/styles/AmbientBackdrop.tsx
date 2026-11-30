@@ -3,16 +3,9 @@ import { alpha, Box, keyframes, useTheme } from '@mui/material';
 import { prefersReducedMotion, type Effects } from './effects';
 import { eyeMarkup, raysMarkup, WatcherMark } from './WatcherMark';
 
-// What it shows: three soft glows, a spotlight under the pointer, a big eye of the Watcher logo at the bottom right whose
-// iris looks at the pointer, and the same eye springing out of every click, with rings and rays.
-//
-// How it is kept light (the backdrop is under every page, so it must cost almost nothing):
-// - glows and spotlight are plain radial gradients, moved with `transform` only (the graphics processor does it, nothing
-//   is repainted); no blur filter, no blend mode, no noise texture;
-// - the pointer is read by one passive listener that writes four CSS variables at most once per frame;
-// - the iris and the spotlight follow through CSS transitions, not through a script loop;
-// - a click ripple is one element created on the spot, removed when its animation ends, three at a time at most;
-// - everything stops while the tab is hidden, and the still version replaces the motion when the system asks for less.
+// Three glows, a spotlight under the pointer, an eye of the logo that follows it and springs out of every click.
+// Kept light, as it is under every page: radial gradients moved with `transform` only, one passive pointer listener
+// (at most once per frame), CSS transitions, at most three ripples, everything stops while the tab is hidden.
 const MAX_RIPPLES = 3;
 
 const drift1 = keyframes`

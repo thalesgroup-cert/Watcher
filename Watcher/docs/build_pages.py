@@ -1,17 +1,13 @@
 #!/usr/bin/env python3
 """
-Cut ../README.md into the pages of the guide (content/guide/), the one source of the documentation, and write the home
-page and the code reference (content/index.md, content/reference/), which only list the modules.
+Cut ../README.md into the pages of the guide (content/guide/) and write the home page, the code reference and mkdocs.yml
+(from mkdocs.template.yml). None of what it writes is versioned: the README stays the one source.
 
-The README stays the file read on GitHub; this script only prepares it for the site, so nothing is written twice:
+- each `# ` heading is a section of the menu and each `## ` heading a page (a very short one joins the next);
+- the headings go up one level and the `#an-anchor` links point to the page that holds the anchor;
+- a list GitHub accepts without a blank line, or nested with two spaces, is rewritten for the site's Markdown.
 
-- each `# ` heading becomes a section of the menu and each `## ` heading a page (a very short one is joined to the next);
-- the headings go up one level, the links to `#an-anchor` point to the page that holds the anchor;
-- a list that follows a line of text without a blank line, or nested with two spaces (GitHub accepts both), is rewritten
-  the way the site's Markdown reads it.
-
-Run it from this folder before `zensical build`: `python build_pages.py`. It also writes mkdocs.yml from
-mkdocs.template.yml. What it writes (content/guide/, content/index.md, content/reference/ and mkdocs.yml) is not versioned.
+Run it from this folder before `zensical build`.
 """
 import json
 import re
@@ -38,6 +34,14 @@ MODULES = [
     ('Site Monitoring', 'site_monitoring.core', 'Monitored sites and pages, RDAP, UDRP'),
     ('DNS Finder', 'dns_finder.core', 'Look-alike domains: permutations and Certificate Transparency'),
     ('Cyber Watch', 'cyber_watch.core', 'CVEs, exploited vulnerabilities, ransomware, watch rules, retention'),
+    ('Connectors', 'connectors.core', 'Settings of every connector, health checks, pause'),
+    ('Notifications', 'connectors.notifications.store', 'What is sent, on which channel, with which fields'),
+    ('Notification types', 'connectors.notifications.catalogue', 'The catalogue of the notifications and their layouts'),
+    ('AI gateway', 'llm_gateway.router', 'The call to the AI connectors: default, fallback'),
+    ('AI summaries', 'threats_watcher.summary_manager', 'Prompts, summaries of the articles, local fallback'),
+    ('Source health', 'threats_watcher.source_health', 'Dead RSS sources and the question asked about them'),
+    ('UDRP', 'site_monitoring.udrp', 'Tracking of the UDRP decisions'),
+    ('DNS threats', 'dns_finder.threats', 'The unified feed of the DNS alerts'),
     ('Common', 'common.core', 'Notifications, legitimate domains, scheduled checks'),
     ('MISP', 'common.misp', 'The export to MISP'),
 ]
@@ -249,7 +253,8 @@ def main():
             (name, path), = entry.items()
             lines_out.append(f"      - {json.dumps(name)}: {path}")
     template = (HERE / 'mkdocs.template.yml').read_text(encoding='utf-8')
-    (HERE / 'mkdocs.yml').write_text(template.replace('{{GUIDE_NAV}}', '\n'.join(lines_out)), encoding='utf-8')
+    reference_nav = chr(10).join(f"      - {title}: reference/{module.replace('.', '_')}.md" for title, module, _ in MODULES)
+    (HERE / 'mkdocs.yml').write_text(template.replace('{{REFERENCE_NAV}}', reference_nav).replace('{{GUIDE_NAV}}', '\n'.join(lines_out)), encoding='utf-8')
     print(f"{sum(len(g['pages']) for g in groups)} pages written in {OUT}")
 
 

@@ -1,6 +1,4 @@
-// Cyber Watch: matches inbox (KPI quick filters, drawer, archive moving on, bulk archive), CVEs (severity filters,
-// drawer with references and rules), ransomware victims (group), watch rules (live preview, create + match the data
-// collected, pause, delete) and Insights. All API calls are mocked.
+// Cyber Watch: matches inbox, CVEs, ransomware victims, watch rules and Insights. All API calls are mocked.
 describe('Cyber Watch', () => {
   const USER = { id: 1, username: 'analyst', first_name: 'Ana', last_name: 'Lyst', email: '', is_superuser: true, is_staff: false, groups: [], permissions: [] };
   const API = '/api/cyber_watch/';

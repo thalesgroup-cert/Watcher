@@ -8,11 +8,7 @@ import WarningAmber from '@mui/icons-material/WarningAmber';
 import type { Connector } from '../types';
 import { since } from '../../../lib/dates';
 
-/**
- * The state of a connector in six words, each with its own icon and colour: working (green tick), problem (red cross),
- * to finish (orange triangle), not tested (grey question mark), paused (blue pause) and not set up (grey bar). The same word and the same
- * sentence are used on the cards, in the tooltips and on the board at the top of the page.
- */
+/** The state of a connector in six words, each with its icon and colour; the cards, the tooltips and the board use the same words. */
 export type Light = 'ok' | 'problem' | 'unfinished' | 'untested' | 'paused' | 'off';
 
 export interface LightInfo {

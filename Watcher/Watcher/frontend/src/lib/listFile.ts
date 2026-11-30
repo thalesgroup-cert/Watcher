@@ -1,17 +1,9 @@
-// Reads the values of a file chosen in the browser: domains, keywords, search patterns, feed URLs... (a .txt with one value
-// per line, or a .csv). Nothing is sent to the server as a file: the values go to the module's "one per line" create like
-// pasted ones, in batches (features/bulk/useBulk.ts).
+// Reads the values of a .txt (one per line) or .csv chosen in the browser; they go to the "one per line" create, in batches (features/bulk/useBulk.ts).
 
 /** The biggest file read, in bytes. */
 export const IMPORT_MAX_BYTES = 2 * 1024 * 1024;
 
-/**
- * How a file is read:
- * - `columns`: a CSV is cut at the comma, the semicolon or the tab; the column named like `header` is read, otherwise the
- *   first one (domains, keywords, words);
- * - `lines`: one line is one value, whatever it holds, so that the commas of a regular expression or of an URL stay in it
- *   (search patterns, feed URLs).
- */
+/** `columns`: a CSV cut at comma, semicolon or tab, the column named like `header` or the first. `lines`: one line is one value, commas included (patterns, URLs). */
 export type Reading = 'columns' | 'lines';
 
 export interface ListFileOptions {
@@ -60,11 +52,7 @@ function splitRow(line: string, delimiter: string): string[] {
     return cells.map((value) => value.trim());
 }
 
-/**
- * The values of a text file. Blank lines and lines starting with # are ignored, and so is a first line that is only a header
- * word. With `columns` and several columns, the one named like the header is read, otherwise the first one; a file made of
- * one line of values is read as a list.
- */
+/** The values of a text file; blank lines, # lines and a header-only first line are ignored, and a single line of values is read as a list. */
 export function parseListFile(text: string, { reading, header }: ListFileOptions): ParsedListFile {
     // Files saved by Excel start with a byte-order mark: it is not part of the first value
     const body = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;

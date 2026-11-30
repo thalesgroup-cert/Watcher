@@ -75,10 +75,8 @@ class LegitimateDomain(models.Model):
     expiry_pending = models.DateField(blank=True, null=True, editable=False)
     expiry_pending_source = models.CharField(max_length=10, blank=True, null=True, editable=False)
     expiry_pending_at = models.DateTimeField(blank=True, null=True, editable=False)
-    # Where the expiry date comes from and what the last lookup said, so that the interface can tell a date a registry
-    # confirmed from one nobody checked. Written by the job (queryset update, no timeline event) and by the API when
-    # someone types the date. `expiry_check`: ok, contradicted (an earlier date waits for a second answer), not_registered,
-    # no_date (the registry answered without one), unsupported (no RDAP server for the extension), unreachable (no answer).
+    # Where the expiry date comes from and what the last lookup said (written by the job and by the API). `expiry_check`: ok,
+    # contradicted (an earlier date waits for a second answer), not_registered, no_date, unsupported (no RDAP server), unreachable.
     expiry_source = models.CharField(max_length=10, blank=True, null=True, editable=False)  # RDAP or manual
     expiry_checked_at = models.DateTimeField(blank=True, null=True, editable=False)  # last time a registry answered
     expiry_check = models.CharField(max_length=16, blank=True, null=True, editable=False)

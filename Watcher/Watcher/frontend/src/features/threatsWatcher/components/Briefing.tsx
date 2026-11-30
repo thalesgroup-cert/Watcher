@@ -112,11 +112,7 @@ function DigestList({ text }: { text: string }) {
 
 const WeeklyBody = ({ text }: { text: string }) => (isHtmlSummary(text) ? <SummaryText text={text} /> : <DigestList text={text} />);
 
-/**
- * The AI summaries above the trends: the breaking news of the last day and the weekly report, half and half on a wide
- * screen. Each one shows how it starts; "Read more" opens all of it in a panel (kept in the address as ?read=...,
- * which is also where the Overview sends to).
- */
+/** The AI summaries above the trends (breaking news, weekly report); "Read more" opens one in a panel, kept in the address as ?read=. */
 export function Briefing() {
     const weekly = useLatestSummary('weekly_summary');
     const breaking = useLatestSummary('breaking_news');

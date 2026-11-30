@@ -1,6 +1,4 @@
-// Data Leak module: alert triage (KPI quick filters, filters / sort in the URL, drawer with previous / next, archive,
-// bulk actions), search patterns (drawer, add with regex check, templates and sample, edit, delete) and the Insights
-// tab. All API calls are mocked.
+// Data Leak: alert triage, search patterns and the Insights tab. All API calls are mocked.
 describe('Data Leak', () => {
   const USER = { id: 1, username: 'analyst', first_name: 'Ana', last_name: 'Lyst', email: '', is_superuser: true, is_staff: false, groups: [], permissions: [] };
   const ALERTS = '/api/data_leak/alert/';

@@ -741,11 +741,8 @@ job_log.set_digest_sender(_send_digest)
 @reported_notification(_notification_label, logger)
 def send_app_specific_notifications(app_name, context_data, subscribers):
     """
-    Send notifications based on app type (Slack, Citadel, TheHive, Email).
-    Collect observables, format content, and send to respective channels.
-
-    Slack, Citadel and TheHive go out when the instance has them switched on for this notification. The email goes
-    out when its switch is on, to the `subscribers` who ticked E-mail.
+    Notify an alert on Slack, Citadel, TheHive and e-mail, where the Notifications tab has it on; the e-mail goes to the
+    `subscribers` who ticked it.
     """
     template_key = app_name
 
@@ -1386,10 +1383,8 @@ def send_only_thehive_notifications(app_name, context_data, subscribers):
 
 def _record_expiry_check(domain, check, source=None, answered=True):
     """
-    Remember what the last lookup said about the expiry date of a legitimate domain (see LegitimateDomain.expiry_check):
-    the interface tells a date a registry confirmed from one nobody checked. It is a queryset update on purpose: a save
-    would write a timeline event for every domain on every pass of the job.
-    `answered` is False when no registry answered (the time of the last answer is then left as it was).
+    Keep what the last lookup said about a legitimate domain's expiry date (LegitimateDomain.expiry_check). A queryset update
+    on purpose: a save would write a timeline event per domain on every pass. `answered` is False when no registry answered.
     """
     values = {'expiry_check': check}
     if answered:
@@ -1403,10 +1398,8 @@ def _record_expiry_check(domain, check, source=None, answered=True):
 
 def _record_domain_not_registered(domain):
     """
-    The registry says a legitimate domain does not exist: the domain is not ours (any more). That goes to Pending actions (a
-    person decides), once the registry said so on two passes in a row ("vanished" in between, as for a date that goes back):
-    a domain that was registered until now, or one that was added without ever being found.
-    A name with a part before its registrable domain ("en.wordpress.com") is not concerned: the registry does not know it.
+    The registry says a legitimate domain does not exist: after two passes in a row it goes to Pending actions for a person to
+    decide. A name with a part before its registrable domain ("en.wordpress.com") is left out: the registry does not know it.
     """
     from .utils.rdap import has_subdomain
     before = domain.expiry_check

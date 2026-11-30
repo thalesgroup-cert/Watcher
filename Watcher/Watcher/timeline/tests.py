@@ -15,18 +15,14 @@ from timeline.models import TimelineEvent
 from timeline.middleware import CurrentUserMiddleware, get_current_user
 
 
-# ---------------------------------------------------------------------------
 # Helpers
-# ---------------------------------------------------------------------------
 
 def _unique_domain():
     """Return a unique domain name so tests don't clash on the unique constraint."""
     return f"test-{uuid.uuid4().hex[:8]}.com"
 
 
-# ---------------------------------------------------------------------------
 # Class 1 – Model tests
-# ---------------------------------------------------------------------------
 
 class TimelineEventModelTest(TestCase):
     """Unit tests for the TimelineEvent model."""
@@ -91,9 +87,7 @@ class TimelineEventModelTest(TestCase):
         self.assertEqual(events[1].pk, first.pk)
 
 
-# ---------------------------------------------------------------------------
 # Class 2 – Signal tests
-# ---------------------------------------------------------------------------
 
 class TimelineSignalTest(TransactionTestCase):
     """
@@ -190,9 +184,7 @@ class TimelineSignalTest(TransactionTestCase):
         )
 
 
-# ---------------------------------------------------------------------------
 # Class 3 – Middleware tests
-# ---------------------------------------------------------------------------
 
 class TimelineMiddlewareTest(TestCase):
     """Tests for CurrentUserMiddleware thread-local lifecycle."""
@@ -257,9 +249,7 @@ class TimelineMiddlewareTest(TestCase):
         self.assertEqual(seen, [user])
 
 
-# ---------------------------------------------------------------------------
 # Class 4 – API tests
-# ---------------------------------------------------------------------------
 
 class TimelineAPITest(APITestCase):
     """Tests for GET /api/timeline/events/"""
@@ -271,18 +261,14 @@ class TimelineAPITest(APITestCase):
         _, self.token = AuthToken.objects.create(self.user)
         self.client.credentials(HTTP_AUTHORIZATION=f'Token {self.token}')
 
-    # ------------------------------------------------------------------
     # Authentication
-    # ------------------------------------------------------------------
 
     def test_requires_auth(self):
         self.client.credentials()  # remove token
         response = self.client.get('/api/timeline/events/')
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
-    # ------------------------------------------------------------------
     # Filtering
-    # ------------------------------------------------------------------
 
     def test_empty_without_params(self):
         """No content_type / object_id params → empty list, no error."""
@@ -322,9 +308,7 @@ class TimelineAPITest(APITestCase):
         results = data['results'] if isinstance(data, dict) and 'results' in data else data
         self.assertEqual(len(results), 0)
 
-    # ------------------------------------------------------------------
     # Serializer fields
-    # ------------------------------------------------------------------
 
     def test_serializer_fields(self):
         """
@@ -355,9 +339,7 @@ class TimelineAPITest(APITestCase):
             )
 
 
-# ---------------------------------------------------------------------------
 # Class 5 – Activity feed API
-# ---------------------------------------------------------------------------
 
 class TimelineFeedAPITest(APITestCase):
     """Tests for GET /api/timeline/events/feed/ and /summary/"""

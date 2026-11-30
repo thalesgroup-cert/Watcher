@@ -35,11 +35,7 @@ export type DomainInput = Pick<
 
 /** Expiry status of a date, same rules as the API (`?status=` / `?ssl=`): 30 days ahead is "expiring soon". */
 export type ExpiryStatus = 'expired' | 'unconfirmed' | 'expiring_soon' | 'valid' | 'none';
-/**
- * `attention` = expired, unconfirmed or expiring soon. `unconfirmed` is a past date no registry confirmed lately (it may be
- * wrong); `unverified` is a domain no registry answered for lately, whatever its date; `not_registered` is a domain the registry
- * says does not exist (it is not ours any more). These three only exist for the domain expiry.
- */
+/** `attention` = expired, unconfirmed (a past date no registry confirmed), expiring soon; `unverified` = no recent registry answer; `not_registered` = the registry does not know it. */
 export type ExpiryFilter = ExpiryStatus | 'attention' | 'unverified' | 'not_registered' | '';
 
 export interface DomainFilters {

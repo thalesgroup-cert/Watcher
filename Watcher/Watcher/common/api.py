@@ -68,14 +68,10 @@ class CanTakeScreenshots(permissions.BasePermission):
 
 class ScreenshotMixin:
     """
-    Gives a viewset the screenshots of its objects:
+    Gives a viewset the screenshots of its objects: GET <id>/screenshots/ (list), POST <id>/screenshots/capture/ (take one
+    now), GET <id>/screenshots/<shot id>/image/ (the JPEG).
 
-        GET  <id>/screenshots/                  the screenshots kept for the object (without their images)
-        POST <id>/screenshots/capture/          take one now (a browser in an isolated container visits the page)
-        GET  <id>/screenshots/<shot id>/image/  the image (a JPEG)
-
-    A viewset sets `screenshot_target` (`app.model`), `screenshot_permission` (what taking one requires: the right to
-    change the object) and `screenshot_url(obj)`.
+    A viewset sets `screenshot_target` (`app.model`), `screenshot_permission` (the right to change the object) and `screenshot_url(obj)`.
     """
     screenshot_target = None
     screenshot_permission = None
@@ -186,11 +182,8 @@ class LegitimateDomainViewSet(ScreenshotMixin, BulkCreateMixin, BulkActionMixin,
     @classmethod
     def domain_expiry_filter(cls, value, today, now):
         """
-        Same as expiry_filter for the expiry of the domain, which also knows whether a registry confirmed the date
-        (RDAP gave it and a registry answered less than LegitimateDomain.EXPIRY_VERIFIED_DAYS days ago):
-          - expired: a past date the registry confirmed; unconfirmed: a past date nobody confirmed (typed by hand, or not
-            checked lately), so it may be wrong;
-          - unverified: no registry answered lately, whatever the date.
+        Like expiry_filter, and knows whether a registry confirmed the date (within LegitimateDomain.EXPIRY_VERIFIED_DAYS):
+        expired = a past date confirmed; unconfirmed = a past date nobody confirmed; unverified = no recent answer.
         """
         verified_since = now - timedelta(days=LegitimateDomain.EXPIRY_VERIFIED_DAYS)
         confirmed = Q(expiry_check='ok', expiry_source='RDAP', expiry_checked_at__gte=verified_since)

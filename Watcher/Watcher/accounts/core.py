@@ -86,10 +86,9 @@ SESSION_COOKIE = 'session_active'
 
 class KnoxCookieAuthentication(TokenAuthentication):
     """
-    The Knox token read from the httpOnly cookie. Without the cookie (a script, an API key) the next class tries the
-    `Authorization` header. A cookie the server does not know any more is a visitor, not a refusal, otherwise it would
-    lock its owner out of the sign-in page. As a cookie is sent by the browser on its own, a request that changes something
-    must carry the CSRF token, as for a session.
+    The Knox token of the httpOnly cookie (without it, the next class reads the `Authorization` header). An unknown cookie
+    is a visitor, not a refusal, or it would lock its owner out of the sign-in page. A request that changes something
+    must carry the CSRF token, since the browser sends the cookie by itself.
     """
 
     def authenticate(self, request):
@@ -122,5 +121,6 @@ def set_auth_cookies(request, response, token):
 
 
 def clear_auth_cookies(response):
+    """Remove the cookies of the session (token and "session active" marker)."""
     for name in (KNOX_COOKIE, SESSION_COOKIE):
         response.delete_cookie(name, path='/', samesite='Strict')

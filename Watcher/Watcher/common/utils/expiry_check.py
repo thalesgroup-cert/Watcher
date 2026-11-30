@@ -1,11 +1,4 @@
-"""
-Compare the expiry date Watcher keeps for a domain with what the registries say now.
-
-The legitimate domains get their expiry from `update_legitimate_domains_rdap_data` (every 30 minutes) and the monitored sites
-from `update_site_monitoring_rdap_data` (every 15 minutes): both ask the RDAP server of the extension. `check_expiry_dates`
-(management command) uses this module to see, domain by domain, where the stored date and the registry disagree. It never
-writes anything.
-"""
+"""Compare the expiry date Watcher keeps for a domain with what its RDAP registry says now (the `check_expiry_dates` command); writes nothing."""
 from datetime import datetime, timedelta
 
 OK = 'ok'
@@ -68,11 +61,8 @@ def lookup(domain):
     return result
 
 
-# What the job does with an answer
-# A renewal only moves an expiry date forward. An answer that goes back (an earlier date than the one stored) is what makes a
-# domain that is still ours show as Expired, and a registry can answer from a stale copy. So an earlier date is not written at
-# once: it is written only when the registry gives the same earlier date on two passes of the job, less than a day apart; in
-# between, the stored date stays and the answer waits as "pending".
+# What the job does with an answer: a renewal only moves a date forward, and a registry can answer from a stale copy. An
+# earlier date is written only when the registry gives it on two passes less than a day apart; until then it waits as "pending".
 
 PENDING_WINDOW = timedelta(hours=24)
 
@@ -100,10 +90,8 @@ def decide(stored, new, pending, pending_source, pending_at, now):
     return HOLD, new, 'RDAP', now
 
 
-# The same rule for any model that keeps an expiry date
-# A legitimate domain keeps its date in `expiry`, a monitored site in `domain_expiry`; the bookkeeping fields are named after it
-# (`<prefix>_pending`, `<prefix>_pending_source`, `<prefix>_pending_at`, `<prefix>_source`, `<prefix>_checked_at`,
-# `<prefix>_check`), so one function serves both.
+# One rule for any model with an expiry date: the bookkeeping fields are named after it (`<prefix>_pending`, `<prefix>_source`,
+# `<prefix>_checked_at`, `<prefix>_check`...), so one function serves legitimate domains (`expiry`) and sites (`domain_expiry`).
 
 VERIFIED_DAYS = 7  # a date counts as confirmed when a registry gave it and answered less than this many days ago
 

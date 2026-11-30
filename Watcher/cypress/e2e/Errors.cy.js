@@ -1,6 +1,5 @@
-// What a page shows when its data does not come: the API answers 500 or 403, or has nothing to list. Every list page
-// must say it (the message of the server, in an alert) and keep its header and its tabs, instead of a blank page or a
-// misleading "nothing to review". The pages themselves are covered by their own spec; all API calls are mocked here.
+// What a list page shows when its data does not come (500, 403, nothing to list): the message in an alert, header and tabs kept.
+// All API calls are mocked.
 describe('Errors and empty lists', () => {
   const USER = { id: 1, username: 'analyst', first_name: 'Ana', last_name: 'Lyst', email: '', is_superuser: true, is_staff: false, groups: [], permissions: [] };
   const EMPTY = { count: 0, next: null, previous: null, results: [] };

@@ -172,10 +172,8 @@ def create_objects(obj, existing_values=None):
 
 def create_takeover_objects(dns_twisted, existing_values=None):
     """
-    Create a MISP object for a subdomain-takeover (dangling DNS) finding.
-    Kept separate from create_objects() (Site/LegitimateDomain) since a
-    dangling-detection DnsTwisted row carries a different attribute set
-    (CNAME target, provider, HTTP status).
+    Create a MISP object for a subdomain-takeover (dangling DNS) finding; apart from create_objects() because
+    its attributes differ (CNAME target, provider, HTTP status).
 
     Args:
         dns_twisted: DnsTwisted instance with a subdomain_takeover Alert

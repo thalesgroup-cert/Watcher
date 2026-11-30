@@ -162,6 +162,7 @@ def render_message(type_id, channel, ctx):
 
 
 def render_thehive_title(type_id, ctx):
+    """Title of the TheHive alert: the one written by hand, else the catalogue one."""
     row = _row(type_id, 'thehive')
     if row is not None and row.custom_title:
         return template.render(row.custom_title, ctx)
@@ -176,6 +177,7 @@ def render_per_alert(type_id, ctx):
 
 
 def email_subject(type_id, ctx):
+    """Subject of the e-mail: the one written by hand, else the catalogue one."""
     row = _row(type_id, 'email')
     if row is not None and row.custom_title:
         return template.render(row.custom_title, ctx)
@@ -183,6 +185,7 @@ def email_subject(type_id, ctx):
 
 
 def thehive_meta(type_id):
+    """Tags, type and severity of the TheHive alert of a notification."""
     return get_type(type_id).thehive_meta
 
 
@@ -229,6 +232,7 @@ def describe(type_id):
 
 
 def describe_all():
+    """Every notification with the state of each of its channels, as the Notifications tab shows them."""
     connectors = {c['id']: c for c in get_all_connectors()}
     rows = _rows()
     return [_describe(ntype, connectors, rows) for ntype in all_types()]

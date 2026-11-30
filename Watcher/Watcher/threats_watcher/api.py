@@ -32,9 +32,8 @@ def _timeline_prefetch(to_attr='_timeline_events'):
     )
 
 
-# The AI summaries being written right now, for the buttons of the interface. The server tells it (the scheduler lives in this one
-# process), so a refresh of the page does not lose it
-# A generation that never reported its end (a thread killed with the process) is not shown forever
+# The AI summaries being written right now, for the buttons (kept by the server, so a refresh keeps it); one that never
+# reported its end is not shown forever.
 GENERATION_STALE_AFTER = 15 * 60
 
 _generation_lock = threading.Lock()
@@ -113,10 +112,8 @@ def created_since(queryset, params, field='created_at'):
 
 def with_momentum(queryset):
     """
-    Adds how a word is doing now: `mentions_24h` and `mentions_week` (articles published in the last 24 hours and 7 days that
-    mention it) and `rising`, how far the last 24 hours are above the daily average of the 6 days before, in units of the
-    usual noise: (today - average) / sqrt(average + 1). A word that is always there scores about 0, a word that jumps from
-    nothing to several articles scores high, a word that fades scores below 0.
+    Adds `mentions_24h` and `mentions_week` (articles mentioning the word) and `rising` = (today - average) / sqrt(average + 1), against
+    the daily average of the 6 days before: about 0 for a steady word, high for a sudden one, below 0 for a fading one.
     """
     now = timezone.now()
     queryset = queryset.annotate(

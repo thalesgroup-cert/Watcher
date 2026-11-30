@@ -92,10 +92,8 @@ class BulkCreateMixin:
     """
     Adds `POST <endpoint>/bulk_create/` to a ModelViewSet.
 
-    Request body: {"values": "a\\nb\\nc" (or a list), "shared": {...fields applied to every item},
-    "dry_run": false}. Every item goes through the viewset's own serializer and permissions, exactly
-    like a single create, and is saved independently (one failure never rolls back the others).
-    With "dry_run" the same checks run but nothing is written.
+    Body: {"values": "a\\nb\\nc" (or a list), "shared": {...fields for every item}, "dry_run": false}. Each item goes
+    through the serializer and permissions of a single create and is saved on its own; "dry_run" checks without writing.
 
     Subclasses set:
       bulk_field       name of the main value field (e.g. "domain_name")
@@ -209,13 +207,9 @@ class BulkActionMixin:
     Adds `POST <endpoint>/bulk_update/` ({"ids": [...], "changes": {...}}) and
     `POST <endpoint>/bulk_delete/` ({"ids": [...]}) to a ModelViewSet.
 
-    Each id goes through the viewset's own serializer / `perform_update` / `perform_destroy`, so
-    validation and side effects (signals, timeline) are the ones of a single update or delete; ids are
-    processed independently and one failure never rolls back the others. Only the fields listed in
-    `bulk_update_fields` can be changed in bulk.
-
-    Permissions are the Django `change` / `delete` model permissions (what a single PATCH / DELETE needs);
-    viewsets that only require an authenticated user for writes set `bulk_requires_model_perms = False`.
+    Each id goes through the viewset's serializer, `perform_update` and `perform_destroy` (same validation, signals and
+    timeline as a single call) and fails alone. Only `bulk_update_fields` can change. The permissions are the model's
+    `change` / `delete`; a viewset that only needs a signed-in user sets `bulk_requires_model_perms = False`.
     """
     bulk_update_fields = ()
     bulk_requires_model_perms = True

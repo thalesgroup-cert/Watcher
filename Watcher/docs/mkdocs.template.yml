@@ -67,10 +67,4 @@ nav:
 {{GUIDE_NAV}}
   - Code reference:
       - Overview: reference/index.md
-      - Threats Watcher: reference/threats_watcher_core.md
-      - Data Leak: reference/data_leak_core.md
-      - Site Monitoring: reference/site_monitoring_core.md
-      - DNS Finder: reference/dns_finder_core.md
-      - Cyber Watch: reference/cyber_watch_core.md
-      - Common: reference/common_core.md
-      - MISP: reference/common_misp.md
+{{REFERENCE_NAV}}

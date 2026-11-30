@@ -14,11 +14,8 @@ const registry = () => (CSS as unknown as { highlights?: HighlightRegistry }).hi
 const highlightClass = () => (globalThis as unknown as { Highlight?: new (...ranges: Range[]) => unknown }).Highlight;
 
 /**
- * Marks every occurrence of `term` (case-insensitive) in the rows of a table, with the browser's CSS Custom Highlight
- * API. The page is not rewritten, so it works in the text of any cell, whatever component draws it. A browser that
- * does not have the API shows the rows without marks.
- *
- * `version` is anything that changes when the rows change (the rows themselves), so the marks follow the new rows.
+ * Marks every occurrence of `term` in the rows of a table with the CSS Custom Highlight API (no marks where the browser lacks it).
+ * `version` is anything that changes with the rows, so the marks follow them.
  */
 export function useSearchHighlight(container: RefObject<HTMLElement | null>, term: string | undefined, version: unknown) {
     useEffect(() => {

@@ -15,13 +15,8 @@ const SEVERITY = { success: 'success', error: 'error', warning: 'warning', info:
 type Hold = 'pointer' | 'window';
 
 /**
- * The floating message: the text, a cross to close it, and a thin bar along its foot that empties while it stays, so
- * the person sees how long is left to read it.
- *
- * The message keeps its own time (the library's auto-hide is off, see `SnackbarProvider` in `App`): it stays while the
- * pointer is over it or the window has no focus, and when nothing holds it any more it goes on with the time that was
- * left, not with a new delay. The bar is one animation for the whole delay that is paused and resumed at the same moments,
- * so it stops and starts again exactly where it was, and ends with the message.
+ * The floating message, with a bar that empties while it stays. It keeps its own time (the library's auto-hide is off, see
+ * `SnackbarProvider`): it waits while the pointer is over it or the window is unfocused, then goes on with the time left.
  */
 export const Toast = forwardRef<HTMLDivElement, CustomContentProps>(function Toast({ id, message, variant, style }, ref) {
     const severity = SEVERITY[variant] ?? 'info';

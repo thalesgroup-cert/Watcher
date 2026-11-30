@@ -1,8 +1,4 @@
-/**
- * The loading screen: the eye of the logo draws itself, then looks around, over a soft glow. The styles are the ones of the
- * page itself (templates/frontend/index.html), which shows the same screen before the application has loaded: nothing jumps
- * when React takes over.
- */
+/** The loading screen. Its styles are those of templates/frontend/index.html, which shows the same screen before React loads: nothing jumps. */
 export function BootSplash() {
     return (
         <div className="boot" role="status" aria-label="Loading Watcher">

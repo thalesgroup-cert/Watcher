@@ -1,12 +1,5 @@
 # coding=utf-8
-"""
-CertStream WebSocket Client with Enterprise Proxy Support
-
-This module provides a WebSocket client for connecting to certstream-server-go
-with automatic proxy detection and internal network bypass.
-
-Compatible with Docker networking and enterprise proxy configurations.
-"""
+"""WebSocket client of certstream-server-go, with proxy detection and a bypass for internal addresses."""
 
 import ipaddress
 import os
@@ -23,17 +16,7 @@ logger = logging.getLogger('watcher.dns_finder')
 
 
 class CertStreamClient:
-    """
-    WebSocket client for CertStream with proxy support and automatic reconnection.
-
-    Features:
-    - Automatic proxy detection and bypass for internal URLs
-    - Keepalive pings handled by websocket-client
-    - Automatic reconnection on failures (iterative: the call stack never grows)
-    - Reset of a connection that stopped delivering certificates
-    - Periodic statistics, so a dead stream is visible in the logs
-    - Thread-safe operation
-    """
+    """CertStream client: proxy bypass for internal URLs, reconnection (iterative), reset of a silent stream, periodic statistics."""
 
     def __init__(self, url=None, callback=None, ping_interval=30, reconnect_delay=5,
                  idle_timeout=600, stats_interval=300):
@@ -125,9 +108,7 @@ class CertStreamClient:
         try:
             address = ipaddress.ip_address(hostname)
         except ValueError:
-            # A name without any dot cannot be a public DNS name: it is a Docker or Kubernetes
-            # service name (certstream, <release>-certstream...). Anything else, such as the
-            # public certstream.calidog.io, is external unless NO_PROXY lists it.
+            # No dot: a Docker or Kubernetes service name, so internal. Anything else is external unless NO_PROXY lists it.
             return '.' not in hostname
         return address.is_private
 
@@ -171,13 +152,7 @@ class CertStreamClient:
 
     @staticmethod
     def _interrupt(ws):
-        """
-        Make ``ws.run_forever()`` return, from another thread.
-
-        WebSocketApp.close() reads the server's close frame itself, which can leave the
-        reader thread blocked in select() until the next ping timeout. Shutting the TCP
-        connection down wakes the reader immediately, and a clean teardown follows.
-        """
+        """Make ``ws.run_forever()`` return from another thread: closing the TCP socket wakes the reader, close() can leave it waiting."""
         ws.keep_running = False
         raw_socket = getattr(getattr(ws, 'sock', None), 'sock', None)
         if raw_socket is not None:

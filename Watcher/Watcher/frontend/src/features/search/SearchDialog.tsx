@@ -22,11 +22,7 @@ function Key({ children }: { children: string }) {
     );
 }
 
-/**
- * Ctrl+K window: one field, the commands that answer it (open a page or a tab, sign out, change the theme) and the
- * results of every module the person may see, grouped by module. A click (or Enter) runs the command, or opens the
- * object on its own page: `to` is the page URL with the object in it.
- */
+/** Ctrl+K window: the commands and the results of every module the person may see; a click runs the command or opens the object (`to`). */
 export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
     const theme = useTheme();
     const navigate = useNavigate();

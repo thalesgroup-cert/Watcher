@@ -7,9 +7,8 @@ import os
 
 bind = '0.0.0.0:9002'
 
-# ONE worker, on purpose. The scheduled jobs (APScheduler: detections, RDAP/WHOIS, notifications…) start inside the web
-# process, so every extra worker would run every job again and send every notification twice. The concurrency of the
-# web interface comes from the threads. Do not use --preload either: the schedulers are threads, and a fork drops them.
+# ONE worker, on purpose: the scheduled jobs start inside the web process, so another worker would run every job and send
+# every notification twice. The threads give the concurrency. No --preload: a fork drops the scheduler threads.
 workers = 1
 worker_class = 'gthread'
 threads = int(os.environ.get('GUNICORN_THREADS', '16'))
@@ -19,11 +18,8 @@ timeout = int(os.environ.get('GUNICORN_TIMEOUT', '120'))
 graceful_timeout = 30
 keepalive = 5
 
-# Two logs, kept apart:
-#  - the application log (what Watcher detects, sends, schedules) is the `watcher.*` loggers of Django's LOGGING;
-#  - the access log is written by Watcher itself (common/access_log.py) in logs/access.log, because only Django knows
-#    the user. Gunicorn's own access log is therefore off.
-# What is left for Gunicorn is the life of the server itself (start, stop, a worker that dies), on the console.
+# Two logs: the application log is the `watcher.*` loggers of LOGGING; the access log is written by Watcher
+# (common/access_log.py, logs/access.log) because only Django knows the user, so Gunicorn's own is off and it only logs the server itself.
 accesslog = None
 errorlog = '-'
 loglevel = os.environ.get('GUNICORN_LOG_LEVEL', 'info')

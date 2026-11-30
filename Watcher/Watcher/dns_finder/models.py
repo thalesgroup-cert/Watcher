@@ -40,21 +40,13 @@ class KeywordMonitored(models.Model):
 
 
 class DnsTwisted(models.Model):
-    """
-    A detected domain: typosquatting/phishing (dnstwist), a newly-issued
-    certificate matching a corporate keyword (certstream_keyword), or a
-    dangling subdomain at takeover risk (subdomain_takeover) - see the
-    `source` choices on Alert, which owns the FK to this model. One table
-    for all three so the unified feed (threats.py) is a single query.
-    """
+    """A detected domain: typosquatting (dnstwist), keyword in a certificate (certstream_keyword) or dangling subdomain (subdomain_takeover); see Alert.source."""
     domain_name = models.CharField(max_length=100, unique=True)
     dns_monitored = models.ForeignKey(DnsMonitored, on_delete=models.CASCADE, blank=True, null=True)
     keyword_monitored = models.ForeignKey(KeywordMonitored, on_delete=models.CASCADE, blank=True, null=True)
     fuzzer = models.CharField(max_length=100, blank=True, null=True)
     created_at = models.DateTimeField(default=timezone.now)
-    # Populated for certstream_keyword-sourced rows from the CertStream leaf
-    # certificate/chain (see core.extract_certificate_metadata); always empty
-    # for dnstwist-sourced rows, which have no certificate to read from.
+    # Read from the certificate of a certstream_keyword row (core.extract_certificate_metadata); empty for dnstwist.
     issuer = models.CharField(max_length=255, blank=True, null=True)
     san_list = models.JSONField(blank=True, null=True)
     cname_target = models.CharField(max_length=255, blank=True, null=True)
