@@ -134,6 +134,8 @@ GITHUB_LOGO = os.environ.get('GITHUB_LOGO', '')
 # Help button (custom link shown in the Header help dropdown)
 WATCHER_HELP_BUTTON_LABEL = os.environ.get('WATCHER_HELP_BUTTON_LABEL', 'API Docs')
 WATCHER_HELP_BUTTON_URL   = os.environ.get('WATCHER_HELP_BUTTON_URL',   '/api/docs/')
+WATCHER_DOCS_URL = os.environ.get('WATCHER_DOCS_URL', 'https://thalesgroup-cert.github.io/Watcher/')
+WATCHER_SUPPORT_EMAIL = os.environ.get('WATCHER_SUPPORT_EMAIL', '')
 
 # Maximum number of lines accepted by a single bulk-create request ("One item per line" forms)
 BULK_CREATE_MAX_ITEMS = int(os.environ.get('BULK_CREATE_MAX_ITEMS', 200))

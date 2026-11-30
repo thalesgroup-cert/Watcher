@@ -18,4 +18,6 @@ class ConfigAPI(APIView):
             'oidc_company_name':         getattr(settings, 'OIDC_COMPANY_NAME',         ''),
             'watcher_help_button_label': getattr(settings, 'WATCHER_HELP_BUTTON_LABEL', 'API Swagger'),
             'watcher_help_button_url':   getattr(settings, 'WATCHER_HELP_BUTTON_URL',   '/api/docs/'),
+            'watcher_docs_url':          getattr(settings, 'WATCHER_DOCS_URL',          'https://thalesgroup-cert.github.io/Watcher/'),
+            'watcher_support_email':     getattr(settings, 'WATCHER_SUPPORT_EMAIL',     ''),
         })

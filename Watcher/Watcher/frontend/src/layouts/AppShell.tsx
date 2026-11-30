@@ -22,7 +22,10 @@ import {
     useMediaQuery,
     useTheme,
 } from '@mui/material';
+import ApiOutlined from '@mui/icons-material/ApiOutlined';
 import DnsOutlined from '@mui/icons-material/DnsOutlined';
+import EmailOutlined from '@mui/icons-material/EmailOutlined';
+import ExploreOutlined from '@mui/icons-material/ExploreOutlined';
 import HelpOutlineOutlined from '@mui/icons-material/HelpOutlineOutlined';
 import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
@@ -38,7 +41,6 @@ import PowerOutlined from '@mui/icons-material/PowerOutlined';
 import PushPinOutlined from '@mui/icons-material/PushPinOutlined';
 import SearchRounded from '@mui/icons-material/SearchRounded';
 import SecurityOutlined from '@mui/icons-material/SecurityOutlined';
-import SettingsOutlined from '@mui/icons-material/SettingsOutlined';
 import SpaceDashboardOutlined from '@mui/icons-material/SpaceDashboardOutlined';
 import TravelExploreOutlined from '@mui/icons-material/TravelExploreOutlined';
 import VerifiedUserOutlined from '@mui/icons-material/VerifiedUserOutlined';
@@ -47,6 +49,8 @@ import UserAvatar, { displayName } from '../components/common/UserAvatar';
 import { useLogout, useProfile } from '../features/auth/hooks';
 import { LOCKED_MODULES } from '../features/visitor/lockedModules';
 import { useInstanceConfig } from '../features/config/useInstanceConfig';
+import { HELP_PAGES, supportMailto } from '../features/help/pages';
+import { useTourStarter } from '../features/onboarding/TourButton';
 import { selectIsAuthenticated, selectUser, useAuthStore } from '../features/auth/store';
 import { PendingActionsDialog } from '../features/pendingActions/PendingActionsDialog';
 import { usePendingCount } from '../features/pendingActions/hooks';
@@ -117,7 +121,6 @@ const PAGE_TITLES: Record<string, string> = {
     '/activity': 'Activity',
 };
 
-const DOCS_URL = 'https://thalesgroup-cert.github.io/Watcher/';
 const REPO_URL = 'https://github.com/thalesgroup-cert/Watcher';
 
 /**
@@ -207,34 +210,81 @@ function RailButton({ label, icon, slim, badge, active, locked, ...rest }: { lab
     );
 }
 
-function HelpMenu({ slim }: { slim: boolean }) {
-    const { helpButtonUrl, helpButtonLabel } = useInstanceConfig();
+function HelpMenu({ slim, onSearch }: { slim: boolean; onSearch: () => void }) {
+    const { helpButtonUrl, helpButtonLabel, docsUrl, supportEmail } = useInstanceConfig();
+    const { pathname } = useLocation();
+    const page = HELP_PAGES[pathname];
+    const { start } = useTourStarter(page?.tour ?? 'overview');
     const [anchor, setAnchor] = useState<HTMLElement | null>(null);
     const close = () => setAnchor(null);
+    const link = { component: 'a', target: '_blank', rel: 'noopener noreferrer', onClick: close } as const;
+    const icon = (node: ReactNode) => <ListItemIcon>{node}</ListItemIcon>;
+
+    const items: ReactElement[] = [];
+    if (page?.tour) {
+        items.push(
+            <MenuItem
+                key="tour"
+                onClick={() => {
+                    close();
+                    void start();
+                }}
+            >
+                {icon(<ExploreOutlined fontSize="small" />)}
+                Take the tour of this page
+            </MenuItem>,
+        );
+    }
+    if (items.length) items.push(<Divider key="d1" />);
+    items.push(
+        <MenuItem key="docs" {...link} href={docsUrl}>
+            {icon(<NotesOutlined fontSize="small" />)}
+            Documentation
+        </MenuItem>,
+    );
+    if (helpButtonUrl) {
+        items.push(
+            <MenuItem key="api" {...link} href={helpButtonUrl}>
+                {icon(<ApiOutlined fontSize="small" />)}
+                {helpButtonLabel || 'API'}
+            </MenuItem>,
+        );
+    }
+    if (supportEmail) {
+        items.push(<Divider key="d2" />);
+        items.push(
+            <MenuItem key="support" component="a" href={supportMailto(supportEmail, page?.title ?? 'Watcher')} onClick={close}>
+                {icon(<EmailOutlined fontSize="small" />)}
+                Contact support
+            </MenuItem>,
+        );
+    }
+    items.push(<Divider key="d3" />);
+    items.push(
+        <MenuItem key="about" {...link} href={REPO_URL}>
+            {icon(<InfoOutlined fontSize="small" />)}
+            About Watcher
+        </MenuItem>,
+        <MenuItem
+            key="search"
+            onClick={() => {
+                close();
+                onSearch();
+            }}
+        >
+            {icon(<SearchRounded fontSize="small" />)}
+            Search and commands
+            <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto', pl: 3 }}>
+                Ctrl+K
+            </Typography>
+        </MenuItem>,
+    );
+
     return (
         <>
             <RailButton label="Help" icon={<HelpOutlineOutlined />} slim={slim} onClick={(e: MouseEvent<HTMLElement>) => setAnchor(e.currentTarget)} aria-haspopup="menu" />
-            <Menu anchorEl={anchor} open={!!anchor} onClose={close} anchorOrigin={{ vertical: 'center', horizontal: 'right' }} transformOrigin={{ vertical: 'center', horizontal: 'left' }}>
-                {helpButtonUrl && (
-                    <MenuItem component="a" href={helpButtonUrl} target="_blank" rel="noopener noreferrer" onClick={close}>
-                        <ListItemIcon>
-                            <SettingsOutlined fontSize="small" />
-                        </ListItemIcon>
-                        {helpButtonLabel || 'API'}
-                    </MenuItem>
-                )}
-                <MenuItem component="a" href={DOCS_URL} target="_blank" rel="noopener noreferrer" onClick={close}>
-                    <ListItemIcon>
-                        <NotesOutlined fontSize="small" />
-                    </ListItemIcon>
-                    Documentation
-                </MenuItem>
-                <MenuItem component="a" href={REPO_URL} target="_blank" rel="noopener noreferrer" onClick={close}>
-                    <ListItemIcon>
-                        <InfoOutlined fontSize="small" />
-                    </ListItemIcon>
-                    About Watcher
-                </MenuItem>
+            <Menu anchorEl={anchor} open={!!anchor} onClose={close} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}>
+                {items}
             </Menu>
         </>
     );
@@ -395,7 +445,7 @@ function SidebarContent({ slim, pinned, onPin, onNavigate, onSearch }: { slim: b
             <Divider />
             <Stack spacing={0.25} sx={{ px: 1.25, py: 1.25 }}>
                 {signedIn && <RailButton label="Pending actions" icon={<NotificationsNoneOutlined />} slim={slim} badge={pending} onClick={() => setPendingOpen(true)} />}
-                <HelpMenu slim={slim} />
+                <HelpMenu slim={slim} onSearch={onSearch} />
             </Stack>
             <Divider />
             <Box sx={{ px: 1.25, py: 1.25 }}>

@@ -22,8 +22,6 @@ function Key({ children }: { children: string }) {
     );
 }
 
-const DOCS_URL = 'https://thalesgroup-cert.github.io/Watcher/';
-
 /**
  * Ctrl+K window: one field, the commands that answer it (open a page or a tab, sign out, change the theme) and the
  * results of every module the person may see, grouped by module. A click (or Enter) runs the command, or opens the
@@ -54,12 +52,12 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
                 ambient,
                 effects,
                 setEffects,
-                docsUrl: DOCS_URL,
+                docsUrl: config.docsUrl,
                 apiDocsUrl: config.helpButtonUrl,
                 apiDocsLabel: config.helpButtonLabel,
             }),
         // eslint-disable-next-line react-hooks/exhaustive-deps -- `logout` is a new object at each render, its mutate is stable
-        [signedIn, user?.is_superuser, navigate, logout.mutate, setThemeName, themeName, ambient, effects, setEffects, config.helpButtonUrl, config.helpButtonLabel],
+        [signedIn, user?.is_superuser, navigate, logout.mutate, setThemeName, themeName, ambient, effects, setEffects, config.helpButtonUrl, config.helpButtonLabel, config.docsUrl],
     );
     const shown = useMemo(() => matchCommands(commands, text), [commands, text]);
 

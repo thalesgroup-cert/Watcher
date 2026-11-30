@@ -302,6 +302,8 @@ The header help quick-link is configurable via environment variables:
     # Help button
     WATCHER_HELP_BUTTON_LABEL=API Docs
     WATCHER_HELP_BUTTON_URL=/api/docs/
+    WATCHER_DOCS_URL=https://thalesgroup-cert.github.io/Watcher/
+    WATCHER_SUPPORT_EMAIL=
 
 ### Data Retention
 
@@ -1721,7 +1723,7 @@ The documentation site is built from this `README.md` (cut into pages), and from
 
 To see the site while you write:
 
-    pip install $(grep -iE '^(zensical|mkdocstrings-python|pymdown-extensions)==' requirements.txt)
+    pip install -r requirements-docs.txt
     cd docs
     python build_pages.py
     zensical serve

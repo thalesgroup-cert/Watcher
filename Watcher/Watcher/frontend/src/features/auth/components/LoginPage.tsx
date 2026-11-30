@@ -191,7 +191,7 @@ export default function LoginPage() {
     const theme = useTheme();
     const location = useLocation();
     const isAuthenticated = useAuthStore(selectIsAuthenticated);
-    const { loginMode, oidcCompanyName } = useInstanceConfig();
+    const { loginMode, oidcCompanyName, docsUrl } = useInstanceConfig();
     const login = useLogin();
 
     const [username, setUsername] = useState('');
@@ -352,7 +352,7 @@ export default function LoginPage() {
             </Box>
 
             <Stack direction="row" spacing={2} sx={{ position: 'relative', justifyContent: 'center', color: 'text.secondary' }}>
-                <Link href="https://thalesgroup-cert.github.io/Watcher/" target="_blank" rel="noopener noreferrer" variant="caption" color="inherit">
+                <Link href={docsUrl} target="_blank" rel="noopener noreferrer" variant="caption" color="inherit">
                     Documentation
                 </Link>
                 <Link href="https://github.com/thalesgroup-cert/Watcher" target="_blank" rel="noopener noreferrer" variant="caption" color="inherit">
