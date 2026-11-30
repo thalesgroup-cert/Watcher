@@ -74,7 +74,7 @@ services:
     container_name: screenshotter
     build:
       context: ./screenshotter
-    image: watcher-screenshotter:latest
+    image: ghcr.io/thalesgroup-cert/watcher-screenshotter:latest
     restart: unless-stopped
     networks:
       - screenshots

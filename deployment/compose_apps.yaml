@@ -40,6 +40,7 @@ services:
   # it has its own network, shared with `watcher` only (no database, no other service), a read-only filesystem, no
   # capability, no privilege escalation and limited memory. Set SCREENSHOT_SERVICE_URL to "" on `watcher` to switch it off.
   screenshotter:
+    image: ghcr.io/thalesgroup-cert/watcher-screenshotter:latest
     build:
       context: ${ROOT_PATH}screenshotter
     restart: unless-stopped

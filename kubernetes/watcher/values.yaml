@@ -31,13 +31,12 @@ searxng:
   extraEnv: {}
 
 ## Screenshot service — a headless browser that takes the screenshots of monitored pages, data leaks and domains.
-## There is no published image yet: build it from the screenshotter/ folder of the repository
-## (docker build -t <registry>/watcher-screenshotter:4.0.0 screenshotter), push it, then set image.repository and enabled.
-## Off by default so that an install does not wait for an image that does not exist.
+## The image is published with every release. To use your own build, set image.repository after
+## docker build -t <registry>/watcher-screenshotter:4.0.0 screenshotter, and push it. enabled: false switches the screenshots off.
 screenshotter:
-  enabled: false
+  enabled: true
   image:
-    repository: watcher-screenshotter
+    repository: ghcr.io/thalesgroup-cert/watcher-screenshotter
     tag: ""            # defaults to Chart.appVersion
     pullPolicy: IfNotPresent
   service:

@@ -10,7 +10,7 @@ Developed by [Thales Group CERT](https://github.com/thalesgroup-cert).
 ## Launch watcher
 
 ### With docker command
-- Grab the `docker-compose.yml`, `.env.example`, the `Searx` directory and the `screenshotter` directory (keep the directory structure).
+- Grab the `docker-compose.yml`, `.env.example` and the `Searx` directory (keep the directory structure). The screenshot service is a published image, pulled with the others.
 - Copy `.env.example` to `.env` (the `.env` is not versioned: it is yours) and fill it in. According to your existing infrastructure you may need to configure **Watcher settings** in it ([Static configuration](#static-configuration)).
 - The application uses **SearxNG** as the meta search engine.
 - `docker compose up`
@@ -1344,7 +1344,7 @@ To archived **several** alerts:
 
 # Update Watcher
 
-Verify that your local `/docker-compose.yml`, `/Searx/` and `/screenshotter/` are **up-to-date**. Keep your own `/.env`: never replace it with `.env.example`, and add by hand the variables that are new in `.env.example` (each one has a default).
+Verify that your local `/docker-compose.yml` and `/Searx/` are **up-to-date**. Keep your own `/.env`: never replace it with `.env.example`, and add by hand the variables that are new in `.env.example` (each one has a default).
 
 > **Note:** Watcher uses the official image from **GitHub Container Registry (GHCR)**: `ghcr.io/thalesgroup-cert/watcher:latest`
 

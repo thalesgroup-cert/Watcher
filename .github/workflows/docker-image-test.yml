@@ -130,3 +130,22 @@ jobs:
         labels: ${{ steps.meta.outputs.labels }}
         cache-from: type=gha
         cache-to: type=gha,mode=max
+
+    # The screenshot service has its own image, built from the screenshotter/ folder
+    - name: Extract metadata for the screenshot service
+      id: meta_shots
+      uses: docker/metadata-action@v5
+      with:
+        images: ghcr.io/thalesgroup-cert/watcher-screenshotter
+        tags: |
+          type=raw,value=test
+
+    - name: Build and push the screenshot service
+      uses: docker/build-push-action@v5
+      with:
+        context: ./screenshotter
+        push: true
+        tags: ${{ steps.meta_shots.outputs.tags }}
+        labels: ${{ steps.meta_shots.outputs.labels }}
+        cache-from: type=gha,scope=screenshotter
+        cache-to: type=gha,mode=max,scope=screenshotter
