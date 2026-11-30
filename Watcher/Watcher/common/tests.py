@@ -4175,3 +4175,22 @@ class DnsAlertSourceTest(SimpleTestCase):
                 self.assertIn(expected, render_text(ntype, channel, ctx))
         ctx['source_label'] = ''
         self.assertNotIn('Source', render_text(ntype, 'slack', ctx))
+
+
+class TheHiveCertificateCheckTest(TestCase):
+    """THE_HIVE_VERIFY_SSL decides whether the certificate of TheHive is checked, for every call (it was always off)."""
+
+    def _verify_used(self, value):
+        from unittest.mock import patch, MagicMock
+        from connectors.core import save_connector_overrides
+        from common.utils.send_thehive_alerts import post_to_thehive
+        save_connector_overrides('thehive', {'THE_HIVE_VERIFY_SSL': value})
+        with patch('common.utils.send_thehive_alerts.requests.post', return_value=MagicMock(json=lambda: {})) as post:
+            post_to_thehive('https://thehive.example/api/v1/alert', {}, {}, {})
+        return post.call_args.kwargs['verify']
+
+    def test_the_check_is_on_when_the_option_is_true(self):
+        self.assertIs(self._verify_used('True'), True)
+
+    def test_the_check_is_off_when_the_option_is_false(self):
+        self.assertIs(self._verify_used('False'), False)

@@ -94,6 +94,7 @@ Watcher leverages open source tools and libraries:
 - [**drf-spectacular**](https://github.com/tfranzel/drf-spectacular) - OpenAPI 3 schema generation and Swagger UI
 - [**d3-geo**](https://d3js.org/d3-geo) and [**TopoJSON**](https://github.com/topojson/topojson-client) - World map and globe of the ransomware victims and of the sources
 - [**MUI (Material UI)**](https://mui.com/) - React component library for KPI cards and charts
+- [**DiceBear**](https://www.dicebear.com/) - Avatars of the profile. The "Fun Emoji" style is by [Davis Uche](https://www.instagram.com/davedirect3/), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 - [**Playwright**](https://playwright.dev/) - Headless browser of the screenshotter, in its own isolated container
 - [**NLTK**](https://www.nltk.org/) - Natural Language Toolkit for text processing
 

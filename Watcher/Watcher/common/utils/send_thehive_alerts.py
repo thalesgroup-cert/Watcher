@@ -39,7 +39,7 @@ def post_to_thehive(url, data, headers, proxies):
     :rtype: dict or None
     """
     try:
-        response = requests.post(url, headers=headers, json=data, verify=False, proxies=proxies)
+        response = requests.post(url, headers=headers, json=data, verify=get_thehive_config()['verify_ssl'], proxies=proxies)
         response.raise_for_status()  
         return response.json()
     except requests.exceptions.RequestException:

@@ -113,13 +113,13 @@ If you have modified some of these parameters, don't forget to restart all conta
     docker compose up
 
 ### Access Watcher remotely within your server instance
-In case of **"Bad Request" Error** when accessing Watcher web interface, fill `ALLOWED_HOST` variable (in `.env` file) with your Watcher Server Instance **IP** / or your **FQDN**.
+In case of **"Bad Request" Error** when accessing Watcher web interface, fill `ALLOWED_HOSTS` variable (in `.env` file) with your Watcher Server Instance **IP** / or your **FQDN**.
 
 It is limited to a **single IP address** / **single FQDN**. 
 
 Please use this syntax: 
 
-    ALLOWED_HOST=X.X.X.X or ALLOWED_HOST=mywebsite.com
+    ALLOWED_HOSTS=X.X.X.X or ALLOWED_HOSTS=mywebsite.com
     
 Now, you can restart your instance and the parameters will be taken into account:
 
@@ -459,10 +459,10 @@ To configure TheHive, you need the following variables, in the `.env` file:
 Follow these steps to get the required information:
 
 1. Go to your TheHive instance’s API section (typically located at `/account/api`).
-2. Copy the API Key from this page and save it as `THEHIVE_API_TOKEN` in your `.env` file.
+2. Copy the API Key from this page and save it as `THE_HIVE_KEY` in your `.env` file.
 
 
-3. Also, you need to set the URL of your TheHive instance as `THEHIVE_URL` in your `.env` file.
+3. Also, you need to set the URL of your TheHive instance as `THE_HIVE_URL` in your `.env` file.
 4. For proper integration, Watcher uses a custom field in TheHive for its ticketing system. By default, this field is named **watcher-id** and should be set as `THE_HIVE_CUSTOM_FIELD` in your .env file.
 
     # Note: Ensure the custom field referenced here is CREATED IN THEHIVE. Otherwise, Alert exports to TheHive will be impacted
@@ -507,7 +507,7 @@ To configure Citadel, you need the following variables, in the `.env` file:
 
     # CITADEL Setup
     CITADEL_API_TOKEN=
-    CITADEL_CHANNEL=
+    CITADEL_ROOM_ID=
     CITADEL_URL=
 
 Follow these steps to get the required information:
