@@ -16,11 +16,22 @@ class RouterGenerateTextTests(TestCase):
         mock_call.assert_called_once()
 
     @patch('llm_gateway.router.LLMRouter._call_litellm')
-    def test_failure_with_local_fallback_returns_none(self, mock_call):
-        """With huggingface_local as fallback the caller handles the local model."""
+    def test_a_failing_connector_is_followed_by_the_local_ai(self, mock_call):
+        mock_call.side_effect = [LLMConnectionError("down"), "from the local AI"]
+        router = LLMRouter()
+        self.assertEqual(router.generate_text("prompt", provider_name="openai"), "from the local AI")
+        self.assertEqual([c.args[1] for c in mock_call.call_args_list], ['openai', 'local_llm'])
+
+    @patch('llm_gateway.router.LLMRouter._call_litellm')
+    def test_nothing_answers_returns_none(self, mock_call):
         mock_call.side_effect = LLMConnectionError("down")
-        with self.settings(FALLBACK_LLM_PROVIDER='huggingface_local'):
-            self.assertIsNone(LLMRouter().generate_text("prompt", provider_name="openai"))
+        self.assertIsNone(LLMRouter().generate_text("prompt", provider_name="openai"))
+        self.assertEqual([c.args[1] for c in mock_call.call_args_list], ['openai', 'local_llm'])
+
+    @patch('llm_gateway.router.LLMRouter._call_litellm')
+    def test_the_local_ai_asked_for_has_no_fallback(self, mock_call):
+        mock_call.side_effect = LLMConnectionError("down")
+        self.assertIsNone(LLMRouter().generate_text("", provider_name="local_llm"))
         mock_call.assert_called_once()
 
     @patch('llm_gateway.router.LLMRouter._call_litellm')
@@ -31,13 +42,27 @@ class RouterGenerateTextTests(TestCase):
             result = router.generate_text("prompt", provider_name="openai")
         self.assertEqual(result, "from fallback")
         self.assertEqual(mock_call.call_args_list[1].args[1], 'gemini')
-        self.assertEqual(router.model_used, 'gemini')
 
     @patch('llm_gateway.router.LLMRouter._call_litellm')
-    def test_failing_fallback_connector_returns_none(self, mock_call):
-        mock_call.side_effect = [LLMConnectionError("down"), LLMConnectionError("also down")]
+    def test_failing_fallback_connector_goes_on_to_the_local_ai(self, mock_call):
+        mock_call.side_effect = [LLMConnectionError("down"), LLMConnectionError("also down"), "local"]
         with self.settings(FALLBACK_LLM_PROVIDER='gemini'):
-            self.assertIsNone(LLMRouter().generate_text("prompt", provider_name="openai"))
+            self.assertEqual(LLMRouter().generate_text("prompt", provider_name="openai"), "local")
+
+    @patch('llm_gateway.router.LLMRouter._call_litellm')
+    def test_without_a_default_ai_the_local_ai_answers(self, mock_call):
+        mock_call.return_value = "ok"
+        self.assertEqual(LLMRouter().generate_text("prompt"), "ok")
+        mock_call.assert_called_once()
+        self.assertEqual(mock_call.call_args.args[1], 'local_llm')
+
+    def test_has_primary_only_when_another_ai_than_the_local_one_is_set_up(self):
+        from connectors.models import ConnectorOverride
+        self.assertFalse(LLMRouter().has_primary())
+        ConnectorOverride.objects.create(connector_id='anthropic', is_default_llm=True)
+        self.assertTrue(LLMRouter().has_primary())
+        ConnectorOverride.objects.filter(connector_id='anthropic').update(paused=True)
+        self.assertFalse(LLMRouter().has_primary())
 
     @patch('llm_gateway.router.LLMRouter._call_litellm')
     def test_default_provider_comes_from_the_default_llm_override(self, mock_call):

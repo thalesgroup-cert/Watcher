@@ -56,3 +56,7 @@ CertStream internal service hostname.
 {{- define "watcher.certstreamHost" -}}
 {{- printf "%s-certstream" (include "watcher.fullname" .) }}
 {{- end }}
+
+{{- define "watcher.llmHost" -}}
+{{- printf "%s-llm" (include "watcher.fullname" .) }}
+{{- end }}

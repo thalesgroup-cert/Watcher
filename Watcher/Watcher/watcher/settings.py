@@ -218,7 +218,10 @@ OLLAMA_API_URL = os.environ.get('OLLAMA_API_URL', '')
 OLLAMA_MODEL = os.environ.get('OLLAMA_MODEL', '')
 OLLAMA_API_KEY = os.environ.get('OLLAMA_API_KEY', '')
 
-HF_LOCAL_MODEL = os.environ.get('HF_LOCAL_MODEL', 'Qwen/Qwen2.5-0.5B-Instruct')
+# Local AI: the llm container (llama.cpp), used when no other AI answers
+LOCAL_LLM_URL = os.environ.get('LOCAL_LLM_URL', 'http://llm:8080/v1')
+LOCAL_LLM_MODEL = os.environ.get('LOCAL_LLM_MODEL', 'openai/qwen2.5-0.5b-instruct')
+LOCAL_LLM_KEY = os.environ.get('LOCAL_LLM_KEY', '')
 
 #Configuration LLM enterprise
 GENERIC_LLM_URL = os.environ.get('GENERIC_LLM_URL', '')
@@ -226,7 +229,7 @@ GENERIC_LLM_KEY = os.environ.get('GENERIC_LLM_KEY', '')
 GENERIC_LLM_MODEL = os.environ.get('GENERIC_LLM_MODEL', '')
 
 DEFAULT_LLM_PROVIDER = os.environ.get('DEFAULT_LLM_PROVIDER', '')
-FALLBACK_LLM_PROVIDER = os.environ.get('FALLBACK_LLM_PROVIDER', 'huggingface_local')
+FALLBACK_LLM_PROVIDER = os.environ.get('FALLBACK_LLM_PROVIDER', 'local_llm')
 
 # Context for IA to Threats Watcher
 THREATS_WATCHER_CONTEXT = os.environ.get('THREATS_WATCHER_CONTEXT', '')

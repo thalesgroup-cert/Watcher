@@ -270,9 +270,6 @@ In the `.env` file:
     GENERIC_LLM_KEY=
     GENERIC_LLM_MODEL=
 
-    # Local fallback model (Hugging Face)
-    HF_LOCAL_MODEL=Qwen/Qwen2.5-0.5B-Instruct
-
     # TLS certificate verification for LLM endpoints (default: True)
     LITELLM_VERIFY_SSL=True
 
@@ -283,7 +280,7 @@ Now, you can restart your instance and the parameters will be taken into account
 
 ### Local Models and Load
 
-Threats Watcher reads the title of every article with a small entity model (`dslim/bert-base-NER`) every 30 minutes, and a local language model (`HF_LOCAL_MODEL`) writes the summaries when no AI connector is available. The image carries both, so Watcher does not need to reach Hugging Face. In the `.env` file:
+Threats Watcher reads the title of every article with a small entity model (`dslim/bert-base-NER`) every 30 minutes, and the `llm` container (llama.cpp with Qwen2.5-0.5B) writes the summaries when no AI connector answers. The entity model is in the Watcher image. The `llm` container downloads its model (about 500 MB) from Hugging Face at its first start, with nothing to set. Until it is ready, the breaking news and the weekly report use a template, and Watcher writes them again afterwards. In the `.env` file:
 
     # 1: never reach Hugging Face (an instance without Internet access). Commented: a model that is not in the image is downloaded
     # HF_HUB_OFFLINE=1

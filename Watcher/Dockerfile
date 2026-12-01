@@ -66,17 +66,11 @@ RUN uv pip install --system --no-cache -r requirements.txt
 # PyTorch (CPU pinned)
 RUN uv pip install --system --extra-index-url https://download.pytorch.org/whl/cpu torch==2.13.0 torchvision==0.28.0 torchaudio==2.11.0
 
-# Entity model in the image (PRELOAD_HF_MODELS=false: downloaded at first use). The fallback language model (988 MB)
-# only with PRELOAD_LOCAL_LLM=true; without it the summaries use the first sentences of the articles.
+# Entity model in the image (PRELOAD_HF_MODELS=false: downloaded at first use). The summaries come from the "llm" container.
 ARG PRELOAD_HF_MODELS=true
-ARG PRELOAD_LOCAL_LLM=false
-ARG HF_LOCAL_MODEL=Qwen/Qwen2.5-0.5B-Instruct
 ENV HF_HOME=/opt/huggingface
 RUN if [ "$PRELOAD_HF_MODELS" = "true" ]; then \
         python -c "from huggingface_hub import snapshot_download; snapshot_download('dslim/bert-base-NER', allow_patterns=['*.json','*.safetensors','*.txt','*.model'])"; \
-        if [ "$PRELOAD_LOCAL_LLM" = "true" ]; then \
-            python -c "from huggingface_hub import snapshot_download; snapshot_download('$HF_LOCAL_MODEL', allow_patterns=['*.json','*.safetensors','*.txt','*.model'])"; \
-        fi; \
     else mkdir -p "$HF_HOME"; fi
 
 # Not needed at run time: package tests (not django/test), torch headers and tests, hf-xet

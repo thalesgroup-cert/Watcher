@@ -74,6 +74,20 @@ certstream:
   service:
     port: 8080
 
+## Local AI — llama.cpp downloads a small model (about 500 MB) at the first start
+llm:
+  enabled: true
+  image:
+    repository: ghcr.io/ggml-org/llama.cpp
+    tag: server
+    pullPolicy: IfNotPresent
+  model: "Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q4_K_M"
+  resources: {}
+  persistence:
+    enabled: true
+    size: 2Gi
+    storageClass: ""
+
 ## Bitnami MySQL subchart — https://github.com/bitnami/charts/tree/main/bitnami/mysql
 mysql:
   enabled: true

@@ -158,6 +158,10 @@ def start_scheduler():
     
     scheduler.start()
 
+    # The local AI downloads its model by itself: when it answers, the summaries written without AI are written again
+    from llm_gateway.local_ai import watch_local_ai
+    watch_local_ai()
+
 
 def cleanup():
     """

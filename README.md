@@ -83,7 +83,7 @@ Extend Watcher's capabilities with powerful integrations and management tools:
 
 Watcher leverages open source tools and libraries:
 - [**LiteLLM**](https://github.com/BerriAI/litellm) - Unified gateway to the LLM providers powering threat intelligence summaries and entity extraction
-- [**Hugging Face Transformers**](https://huggingface.co/docs/transformers) - Local models used as a fallback when no LLM provider is available
+- [**llama.cpp**](https://github.com/ggml-org/llama.cpp) - Runs the small local model (Qwen2.5-0.5B) in its own container, used when no LLM provider answers
 - [**dslim/bert-base-NER**](https://huggingface.co/dslim/bert-base-NER) - Local Named Entity Recognition fallback for automatic IOC extraction
 - [**certstream**](https://github.com/CaliDog/certstream-python) - Certificate Transparency monitoring
 - [**dnstwist**](https://github.com/elceef/dnstwist) - Domain name permutation engine

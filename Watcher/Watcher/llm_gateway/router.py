@@ -7,6 +7,8 @@ from connectors.core import record_event
 from django.conf import settings
 logger = logging.getLogger(__name__)
 
+LOCAL_AI = 'local_llm'  # the llm container, always tried last
+
 
 class LLMGatewayError(Exception):
     """Base class for all LLM Gateway exceptions."""
@@ -27,6 +29,7 @@ class LLMQuotaExceededError(LLMGatewayError):
 
 class LLMRouter:
     """Central router that dispatches requests via LiteLLM based on active Watcher connectors."""
+    model_used = None  # the model of the last answer
     
     def _get_llm_config(self, connector_id: str) -> dict:
         """Read the connector's API key, model and base URL as the Connectors page resolves them (saved value, .env, LiteLLM default)."""
@@ -50,18 +53,23 @@ class LLMRouter:
             raise LLMGatewayError(f"Connector '{connector_id}' is not an LLM connector configured in Watcher.")
 
         model = config.get('model')
-        self.model_used = model
+        self.model_used = f"local/{model.split('/')[-1]}" if connector_id == LOCAL_AI and model else model
         api_key = config.get('api_key')
         base_url = config.get('base_url')
+        if connector_id == LOCAL_AI and not api_key:
+            api_key = 'none'  # the server needs none, the client library does
 
         if not model:
             raise LLMGatewayError(f"The model name is missing for {connector_id}.")
 
         call_kwargs = {
             "model": model,
-            "messages": [{"role": "user", "content": prompt}],
+            "messages": kwargs.get("messages") or [{"role": "user", "content": prompt}],
             "timeout": kwargs.get("timeout", 120)
         }
+        for option in ("max_tokens", "temperature", "extra_body"):
+            if option in kwargs:
+                call_kwargs[option] = kwargs[option]
         
         if api_key:
             call_kwargs["api_key"] = api_key
@@ -81,6 +89,8 @@ class LLMRouter:
                 is_local = True
         elif connector_id == 'ollama':
             is_local = True
+        if connector_id == LOCAL_AI:
+            is_local = True  # internal service: no proxy
 
         cert_path = getattr(settings, 'CA_PATH', os.environ.get('CA_PATH', ''))
         ssl_setting = str(getattr(settings, 'LITELLM_VERIFY_SSL', 'True')).strip().lower()
@@ -118,44 +128,38 @@ class LLMRouter:
                 raise LLMQuotaExceededError(f"Quota or rate limit exceeded ({connector_id}): {str(e)}")
             raise LLMGatewayError(f"Unexpected error with {connector_id}: {str(e)}")
 
-    def generate_text(self, prompt: str, provider_name: str = None, **kwargs) -> str:
-        """Generates text, delegating local fallback handling to the caller if all APIs fail."""
+    def _fallbacks(self) -> list:
+        """What follows the first connector: the fallback of the settings, then the local AI."""
+        name = getattr(settings, 'FALLBACK_LLM_PROVIDER', LOCAL_AI)
+        return list(dict.fromkeys([LOCAL_AI if name in ('', 'huggingface_local') else name, LOCAL_AI]))
 
-        if not provider_name:
-            try:
-                from connectors.models import ConnectorOverride
-                default_override = ConnectorOverride.objects.filter(is_default_llm=True).first()
-                
-                if default_override:
-                    connector_id = default_override.connector_id
-                else:
-                    connector_id = getattr(settings, 'DEFAULT_LLM_PROVIDER', 'None')
-            except Exception as e:
-                logger.warning(f"Failed to fetch default AI from DB: {str(e)}")
-                connector_id = getattr(settings, 'DEFAULT_LLM_PROVIDER', 'None')
-        else:
-            connector_id = provider_name
-        
+    def _chain(self) -> list:
+        """The connectors to try, in order."""
+        chain = []
         try:
-            return self._call_litellm(prompt, connector_id, **kwargs)
-            
-        except (LLMConnectionError, LLMGatewayError) as e:
-            fallback_name = getattr(settings, 'FALLBACK_LLM_PROVIDER', 'huggingface_local')
-            
-            logger.warning(f"Main connector '{connector_id}' failed. Reason: {str(e)}")
-            
-            if fallback_name == 'huggingface_local':
-                # Routeur is for APIs only. Local fallback is handled by the caller (summary_manager).
-                logger.info("Delegating execution to local fallback engine.")
-                return None
-            else:
-                logger.warning(f"Attempting to switch to fallback connector: '{fallback_name}'.")
-                try:
-                    self.model_used = fallback_name
-                    return self._call_litellm(prompt, fallback_name, **kwargs)
-                except Exception as fallback_e:
-                    logger.error(f"Fallback connector also failed: {str(fallback_e)}")
-                    return None
+            from connectors.models import ConnectorOverride
+            row = ConnectorOverride.objects.filter(is_default_llm=True).first()
+            if row:
+                chain.append(row.connector_id)
+        except Exception as e:
+            logger.warning(f"Failed to fetch default AI from DB: {str(e)}")
+        if getattr(settings, 'DEFAULT_LLM_PROVIDER', ''):
+            chain.append(settings.DEFAULT_LLM_PROVIDER)
+        return list(dict.fromkeys(chain + self._fallbacks()))
+
+    def has_primary(self) -> bool:
+        """Whether an AI other than the local one is set up and not paused."""
+        from connectors.core import is_paused
+        return any(c != LOCAL_AI and not is_paused(c) for c in self._chain())
+
+    def generate_text(self, prompt: str, provider_name: str = None, **kwargs) -> str:
+        """Text from the first connector that answers (the one asked for, or the chain), None if none does."""
+        for connector_id in (list(dict.fromkeys([provider_name] + self._fallbacks())) if provider_name else self._chain()):
+            try:
+                return self._call_litellm(prompt, connector_id, **kwargs)
+            except LLMGatewayError as e:
+                logger.warning(f"Connector '{connector_id}' did not answer: {e}")
+        return None
 
     def summarize(self, text: str, provider_name: str = None, **kwargs) -> str:
         """Summarizes text, automatically switching to fallback if the main provider fails."""
