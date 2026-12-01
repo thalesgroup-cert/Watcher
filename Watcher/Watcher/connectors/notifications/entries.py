@@ -30,11 +30,6 @@ def _item(label, key):
     return f"<strong>{label}</strong>: {{{key}}}<br>"
 
 
-def _star(label, key):
-    """TheHive line in italics."""
-    return f"*{label}:* {{{key}}}\n"
-
-
 def _plain(label, key):
     """TheHive line without markup."""
     return f"{label}: {{{key}}}\n"

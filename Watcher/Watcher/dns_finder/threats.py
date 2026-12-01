@@ -155,13 +155,3 @@ def serialize_threats(alerts):
         item['legitimate'] = item['domain_name'] in legitimate
         items.append(item)
     return items
-
-
-def get_unified_threats(params):
-    """
-    The whole filtered feed, serialized (no pagination): prefer threats_queryset + serialize_threats on a
-    page, the feed holds hundreds of thousands of alerts on a busy instance.
-
-    :rtype: list[dict]
-    """
-    return serialize_threats(threats_queryset(params))

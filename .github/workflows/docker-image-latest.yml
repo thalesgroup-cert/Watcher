@@ -4,6 +4,7 @@ on:
   push:
     paths:
     - 'Watcher/**'
+    - 'screenshotter/**'
     branches: [ master ]
   workflow_dispatch:
 

@@ -546,7 +546,7 @@ def focus_on_top(words_occurrence):
     Keep the words seen at least `words_occurrence` times in the feeds, trigger the breaking news over the threshold, and
     write the AI summary of the new or updated words.
 
-    :param words_occurrence: Word occurence in feeds.
+    :param words_occurrence: Word occurrence in feeds.
     """
     global email_words
     email_words = list()

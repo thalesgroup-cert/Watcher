@@ -96,7 +96,6 @@ Watcher leverages open source tools and libraries:
 - [**MUI (Material UI)**](https://mui.com/) - React component library for KPI cards and charts
 - [**DiceBear**](https://www.dicebear.com/) - Avatars of the profile. The "Fun Emoji" style is by [Davis Uche](https://www.instagram.com/davedirect3/), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 - [**Playwright**](https://playwright.dev/) - Headless browser of the screenshotter, in its own isolated container
-- [**NLTK**](https://www.nltk.org/) - Natural Language Toolkit for text processing
 
 ## App Preview
 

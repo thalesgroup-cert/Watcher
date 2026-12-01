@@ -6,7 +6,6 @@ from datetime import timedelta
 
 import requests
 from datetime import datetime
-from django.conf import settings
 from django.utils import timezone
 from django.db import close_old_connections
 from django.utils.dateparse import parse_datetime

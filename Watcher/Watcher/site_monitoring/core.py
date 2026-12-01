@@ -585,7 +585,7 @@ def content_fingerprint(response):
 
 def tlsh_score(response, site, alert):
     """
-    Caculate TLSH Score.
+    Calculate TLSH Score.
 
     :param response: Http response.
     :param site: Site Object.
@@ -1447,7 +1447,7 @@ def _send_page_citadel(page, version, summary):
     from common.core import citadel_content
     from common.utils.send_citadel_messages import send_citadel_message
     from connectors.core import get_citadel_config
-    from connectors.notifications import is_enabled, render_message
+    from connectors.notifications import is_enabled
 
     if not is_enabled(PAGE_NOTIFICATION, 'citadel'):
         return

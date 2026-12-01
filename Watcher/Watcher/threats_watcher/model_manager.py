@@ -1,5 +1,4 @@
 import logging
-import os
 import time
 from django.conf import settings
 from transformers import pipeline, AutoTokenizer, AutoModelForCausalLM

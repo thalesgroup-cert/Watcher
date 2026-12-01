@@ -599,6 +599,3 @@ LOGGING = {
     },
     "disable_existing_loggers": False
 }
-
-# Maximum upload size in bytes
-MAX_UPLOAD_SIZE = 5242880  # 5MB

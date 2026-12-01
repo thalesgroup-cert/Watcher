@@ -149,11 +149,6 @@ class Summary(models.Model):
         cutoff = timezone.now() - timedelta(days=days)
         return cls.objects.filter(created_at__lt=cutoff).exclude(pk__in=newest.values())
 
-    @classmethod
-    def cleanup_older_than(cls, days: int = 90) -> int:
-        """Delete the summaries `older_than` days. Returns the number of deleted rows."""
-        return cls.older_than(days).delete()[0]
-
 
 @receiver(post_save, sender=TrendyWord)
 def auto_generate_trendy_word_summary(sender, instance, created, **kwargs):

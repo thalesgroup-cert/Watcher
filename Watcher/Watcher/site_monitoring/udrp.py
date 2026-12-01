@@ -153,21 +153,6 @@ class UDRPDiscovery:
             return 'lost'
         return 'pending'
 
-    def get_case_url(self):
-        """
-        Return the direct WIPO case URL if a case number is found in the results.
-
-        :return: URL string or None.
-        :rtype: str or None
-        """
-        if not self.html:
-            return None
-        match = re.search(r'([Dd]\d{4}-\d{4})', self.html)
-        if match:
-            case_id = match.group(1).upper()
-            return f"https://www.wipo.int/amc/en/domains/search/text.jsp?case={case_id}"
-        return None
-
 
 # Transfer to Legitimate Domains
 def transfer_to_legitimate_domains(site):

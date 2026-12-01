@@ -178,8 +178,6 @@ MSYS_NO_PATHCONV=1 docker compose --env-file .env up -d
 ```
 `check-network.sh` creates the external `${NETWORK_NAME}` bridge network (`watcher_net` by default, with `${NETWORK_SUBNET}`/`${NETWORK_GATEWAY}`/`${NETWORK_IP_RANGE}`) if it doesn't already exist — idempotent, safe to re-run. `docker compose up -d` then pulled all 5 images (`watcher`, `db_watcher`, `searxng`, `certstream`, `traefik`) and brought every container up; `db_watcher` reports healthy first, then `watcher` starts (its `depends_on: condition: service_healthy` on the DB), reaching `healthy` itself roughly a minute later — Django's `runserver` takes a while to import (torch/transformers among the heavier ones) across all 9 apps' `core.py`.
 
-**Note — `docker-compose.overide.yml` is misspelled** (missing the second `r`; Compose's auto-load convention needs the exact name `docker-compose.override.yml`). It exists in `deployment/`, is nearly identical to `docker-compose.yml` (only the `certstream` healthcheck differs — `curl` vs `pgrep`), and is **never picked up automatically** by `docker compose up`. To actually apply it: `docker compose -f docker-compose.yml -f docker-compose.overide.yml --env-file .env up -d`.
-
 `db_watcher`'s bind mounts (`../db_watcher/data`, `../db_watcher/logs` — i.e. `Watcher/db_watcher/` at the repo root, sibling to `deployment/`) don't exist before the first run; Docker creates them, and the official `mysql` image's own entrypoint (starts as root, drops to the `mysql` user itself) handled ownership fine here — no manual `mkdir`/`chown` needed, unlike a from-scratch app image.
 
 ### 4. Migrate, seed, create a superuser
