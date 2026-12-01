@@ -1,5 +1,6 @@
 import { api } from '../../api/client';
 import type { Alert, AlertFilters, DataLeakStatistics, ListQuery, Page, Pattern, PatternInput } from './types';
+import { windowParams } from '../../lib/insightsWindow';
 
 export const ALERTS = '/api/data_leak/alert/';
 export const PATTERNS = '/api/data_leak/keyword/';
@@ -38,4 +39,5 @@ export const savePattern = (id: number | undefined, input: PatternInput) =>
 
 export const deletePattern = (id: number) => api.delete(`${PATTERNS}${id}/`);
 
-export const fetchStatistics = () => api.get<DataLeakStatistics>(`${PATTERNS}statistics/`).then((res) => res.data);
+export const fetchStatistics = (days = 30) =>
+    api.get<DataLeakStatistics>(`${PATTERNS}statistics/`, { params: windowParams(days) }).then((res) => res.data);

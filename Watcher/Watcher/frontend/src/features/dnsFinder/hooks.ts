@@ -60,8 +60,13 @@ export function useAsset(kind: AssetKind, id: number | null, initial?: Asset) {
     });
 }
 
-export function useDnsStatistics(enabled = true) {
-    return useQuery({ queryKey: [...KEY, 'statistics'], queryFn: api.fetchStatistics, enabled });
+export function useDnsStatistics(enabled = true, days = 30) {
+    return useQuery({
+        queryKey: [...KEY, 'statistics', ...(days === 30 ? [] : [days])],
+        queryFn: () => api.fetchStatistics(days),
+        placeholderData: keepPreviousData,
+        enabled,
+    });
 }
 
 function useAfterChange() {

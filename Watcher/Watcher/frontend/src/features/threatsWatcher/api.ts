@@ -1,4 +1,5 @@
 import { api } from '../../api/client';
+import { windowParams } from '../../lib/insightsWindow';
 import type {
     WordGraph,
     BannedWord,
@@ -76,7 +77,8 @@ export const saveBanned = (id: number | undefined, name: string) =>
     (id === undefined ? api.post<BannedWord>(BANNED, { name }) : api.patch<BannedWord>(`${BANNED}${id}/`, { name })).then((res) => res.data);
 export const deleteBanned = (id: number) => api.delete(`${BANNED}${id}/`);
 
-export const fetchStatistics = () => api.get<ThreatsStatistics>(`${SOURCES}statistics/`).then((res) => res.data);
+export const fetchStatistics = (days = 30) =>
+    api.get<ThreatsStatistics>(`${SOURCES}statistics/`, { params: windowParams(days) }).then((res) => res.data);
 
 /** Newest summary of a type (weekly digest, breaking news), or null. */
 export const fetchLatestSummary = (type: 'weekly_summary' | 'breaking_news') =>

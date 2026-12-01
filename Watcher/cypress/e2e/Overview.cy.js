@@ -82,7 +82,19 @@ describe('Overview', () => {
         cy.get('[data-testid="week-hero"]').should('contain', 'Data leaks').and('contain', 'DNS threats').and('contain', 'Website changes').and('contain', 'Watch rule matches');
         cy.get('[data-testid="week-hero"]').should('not.contain', 'Ransomware victims').and('not.contain', 'CVEs');
         cy.contains('[data-testid="week-hero"] a', 'Data leaks').click();
-        cy.location('hash').should('eq', '#/data_leak');
+        cy.location('hash').should('eq', '#/data_leak?status=all&period=7d');
+      });
+
+      it('opens each detection on the last 7 days, all statuses, so that the list matches the figure', () => {
+        const links = {
+          'Data leaks': '#/data_leak?status=all&period=7d',
+          'DNS threats': '#/dns_finder?status=all&period=7d',
+          'Website changes': '#/website_monitoring?tab=changes&cstatus=all&cperiod=7d',
+          'Watch rule matches': '#/cyber_watch?status=all&period=7d',
+        };
+        Object.entries(links).forEach(([label, href]) => {
+          cy.contains('[data-testid="week-hero"] a', label).should('have.attr', 'href', href);
+        });
       });
 
       it('draws how the detections went over the last 14 days, the latest day in full colour', () => {
@@ -372,6 +384,8 @@ describe('Overview', () => {
       cy.visit('/#/');
       // The news of the world, not what concerns an organisation
       cy.get('[data-testid="week-hero"]', { timeout: 20000 }).should('contain', '14').and('contain', 'CVEs').and('contain', 'Ransomware victims').and('not.contain', 'Data leaks').and('not.contain', 'Watch rule matches');
+      cy.contains('[data-testid="week-hero"] a', 'CVEs').should('have.attr', 'href', '#/cyber_watch?tab=cves&cperiod=7d');
+      cy.contains('[data-testid="week-hero"] a', 'Ransomware victims').should('have.attr', 'href', '#/cyber_watch?tab=ransomware&vperiod=7d');
       cy.get('@overview.all').should('have.length', 1);
       cy.get('[aria-label="Modules"] [data-testid^="module-card-"]').should('have.length', 3);
       cy.get('[data-testid="home-block-feed"]').should('not.exist');

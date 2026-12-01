@@ -28,7 +28,7 @@ describe('Website Monitoring', () => {
     total: 2, malicious: 1, takedownRequests: 0, legalTeam: 0, blockingRequests: 0, newToday: 0, newThisWeek: 0, offline: 1, expiringSoon: 0,
     byLegitimacy: { 5: 1, 2: 1 }, openAlerts: 2, archivedAlerts: 0,
     alertsByKind: { hosting: 1, mail: 0, content: 0, registration: 1, certificate: 0, server: 0 },
-    alertsPerDay: Array.from({ length: 30 }, (_, i) => ({ date: day(i - 29), count: i % 3 })), topRegistrars: [{ name: 'NameCheap', count: 2 }],
+    alertsPerDay: Array.from({ length: 30 }, (_, i) => ({ date: day(i - 29), count: i % 3 })), topRegistrars: [{ name: 'NameCheap', count: 2 }], topTlds: [{ tld: '.com', count: 3 }, { tld: '.fr', count: 1 }],
   };
   const page = (results) => ({ count: results.length, next: null, previous: null, results });
   const SUMMARY = (status, ids) => ({ succeeded: ids.length, skipped: 0, errors: 0, ok_status: status, results: ids.map((id) => ({ value: `phish-${id}.com`, status, reason: '', id })) });
@@ -317,6 +317,7 @@ describe('Website Monitoring', () => {
   it('shows the insights and filters from them', () => {
     cy.contains('[role="tab"]', 'Insights').click();
     cy.get('[data-testid="per-day-chart"] svg').should('exist');
+    cy.get('[aria-label="Top extensions"]').should('contain', '.com').and('contain', '.fr');
     cy.get('button[aria-label="Show the registration changes"]').click();
     cy.location('hash').should('include', 'tab=changes').and('include', 'ckind=registration');
   });

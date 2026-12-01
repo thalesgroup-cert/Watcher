@@ -78,8 +78,12 @@ export function useWordGraph(period = '', limit = 50) {
     return useQuery({ queryKey: [...KEY, 'graph', period, limit], queryFn: () => api.fetchWordGraph(period, limit), placeholderData: keepPreviousData });
 }
 
-export function useThreatsStatistics() {
-    return useQuery({ queryKey: [...KEY, 'statistics'], queryFn: api.fetchStatistics });
+export function useThreatsStatistics(days = 30) {
+    return useQuery({
+        queryKey: [...KEY, 'statistics', ...(days === 30 ? [] : [days])],
+        queryFn: () => api.fetchStatistics(days),
+        placeholderData: keepPreviousData,
+    });
 }
 
 export function useLatestSummary(type: 'weekly_summary' | 'breaking_news') {

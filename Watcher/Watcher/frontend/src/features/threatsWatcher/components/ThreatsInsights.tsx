@@ -2,6 +2,8 @@ import { Box, Skeleton } from '@mui/material';
 import { BarChart } from '@mui/x-charts/BarChart';
 import WhatshotOutlined from '@mui/icons-material/WhatshotOutlined';
 import { ChartCard, RankedBars, useSeriesColor, countSeries } from '../../../ui/charts';
+import { WindowPicker } from '../../../ui/WindowPicker';
+import { useInsightsWindow } from '../../../lib/insightsWindow';
 import { EmptyState } from '../../../ui/EmptyState';
 import { CONFIDENCE, countryLabel } from '../catalog';
 import { useThreatsStatistics } from '../hooks';
@@ -19,7 +21,8 @@ interface ThreatsInsightsProps {
 
 /** Insights tab: how much is read and found each day, the top words, and the coverage of the sources. */
 export function ThreatsInsights({ onWord, onCountry, onConfidence }: ThreatsInsightsProps) {
-    const { data: stats } = useThreatsStatistics();
+    const [days, setDays] = useInsightsWindow();
+    const { data: stats } = useThreatsStatistics(days);
     const articles = useSeriesColor(0);
     const words = useSeriesColor(1);
     if (!stats) {
@@ -36,7 +39,10 @@ export function ThreatsInsights({ onWord, onCountry, onConfidence }: ThreatsInsi
     // Two measures of different scale: two charts, never one with two axes.
     return (
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', lg: '2fr 1fr' } }}>
-            <ChartCard title="Articles read per day" subtitle="New articles collected from the RSS sources over the last 30 days.">
+            <Box sx={{ gridColumn: '1 / -1' }}>
+                <WindowPicker days={days} onChange={setDays} dates={stats.wordsPerDay.map((d) => d.date)} />
+            </Box>
+            <ChartCard title="Articles read per day" subtitle={`New articles collected from the RSS sources over the last ${days} days.`}>
                 {any(stats.articlesPerDay) ? (
                     <Box sx={{ height: 240 }} data-testid="articles-chart">
                         <BarChart
@@ -50,7 +56,7 @@ export function ThreatsInsights({ onWord, onCountry, onConfidence }: ThreatsInsi
                         />
                     </Box>
                 ) : (
-                    <EmptyState icon={<WhatshotOutlined />} title="No article in the last 30 days" />
+                    <EmptyState icon={<WhatshotOutlined />} title={`No article in the last ${days} days`} />
                 )}
             </ChartCard>
             <ChartCard title="Top words" subtitle="Words with the most mentions. Click one to find it in the trends.">
@@ -63,7 +69,7 @@ export function ThreatsInsights({ onWord, onCountry, onConfidence }: ThreatsInsi
                     <EmptyState icon={<WhatshotOutlined />} title="Nothing trending yet" />
                 )}
             </ChartCard>
-            <ChartCard title="New trending words per day" subtitle="Words seen for the first time, over the last 30 days.">
+            <ChartCard title="New trending words per day" subtitle={`Words seen for the first time, over the last ${days} days.`}>
                 {any(stats.wordsPerDay) ? (
                     <Box sx={{ height: 200 }} data-testid="words-chart">
                         <BarChart
@@ -77,7 +83,7 @@ export function ThreatsInsights({ onWord, onCountry, onConfidence }: ThreatsInsi
                         />
                     </Box>
                 ) : (
-                    <EmptyState icon={<WhatshotOutlined />} title="No new word in the last 30 days" />
+                    <EmptyState icon={<WhatshotOutlined />} title={`No new word in the last ${days} days`} />
                 )}
             </ChartCard>
             <ChartCard title="Source reliability" subtitle="RSS sources by reliability. Click a level to list them.">

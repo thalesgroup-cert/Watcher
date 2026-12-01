@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from common.bulk import BulkActionMixin
+from common.stats import window_days
 from .models import CVEAlert, RansomwareGroup, RansomwareVictim, WatchRule, WatchRuleHit
 from .serializers import (
     CVEAlertSerializer, RansomwareGroupSerializer, RansomwareVictimSerializer,
@@ -356,11 +357,13 @@ class CyberWatchStatisticsView(APIView):
     def get(self, request):
         today = timezone.now().date()
         week = timezone.now() - timedelta(days=7)
+        window = window_days(request)
         # The CVEs only: the other advisories of the source (OSV, GHSA...) are counted apart
         cves = CVEAlert.objects.filter(is_archived=False, cve_id__startswith='CVE-')
         victims = RansomwareVictim.objects.filter(is_archived=False)
         hits = WatchRuleHit.objects.all()
         data = {
+            'windowDays': window,
             'cves': {
                 'total': cves.count(),
                 'critical7d': cves.filter(severity='CRITICAL', published__gte=week).count(),
@@ -374,7 +377,7 @@ class CyberWatchStatisticsView(APIView):
                     (row['severity'] or 'NONE'): row['n']
                     for row in cves.values('severity').annotate(n=Count('id')).order_by()
                 },
-                'perDay': per_day(cves, 'published', split='severity'),
+                'perDay': per_day(cves, 'published', days=window, split='severity'),
             },
             'victims': {
                 'total': victims.count(),
@@ -388,7 +391,7 @@ class CyberWatchStatisticsView(APIView):
                 'groups': RansomwareGroup.objects.count(),
                 'groupsWithVictims': victims.values('group').distinct().count(),
                 'activeGroups7d': victims.filter(attacked_at__gte=week).values('group').distinct().count(),
-                'perDay': per_day(victims, 'attacked_at'),
+                'perDay': per_day(victims, 'attacked_at', days=window),
                 'topGroups': [
                     {'id': r['group_id'], 'name': r['group__name'], 'count': r['n']}
                     for r in victims.values('group_id', 'group__name').annotate(n=Count('id')).order_by('-n', 'group__name')[:10]
@@ -421,7 +424,7 @@ class CyberWatchStatisticsView(APIView):
                 'openVictims': hits.filter(is_archived=False, hit_type='ransomware_victim').count(),
                 'new7d': hits.filter(hit_at__gte=week).count(),
                 'archived': hits.filter(is_archived=True).count(),
-                'perDay': per_day(hits, 'hit_at', split='hit_type'),
+                'perDay': per_day(hits, 'hit_at', days=window, split='hit_type'),
             },
         }
         if not request.user.is_authenticated:

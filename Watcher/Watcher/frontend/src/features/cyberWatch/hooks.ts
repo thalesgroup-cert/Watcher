@@ -72,8 +72,12 @@ export function useAllRules(enabled = true) {
 }
 export const useRule = (id: number | null, initial?: Rule) => useDetail('rule', id, api.fetchRule, initial);
 
-export function useCyberStatistics() {
-    return useQuery({ queryKey: [...KEY, 'statistics'], queryFn: api.fetchStatistics });
+export function useCyberStatistics(days = 30) {
+    return useQuery({
+        queryKey: [...KEY, 'statistics', ...(days === 30 ? [] : [days])],
+        queryFn: () => api.fetchStatistics(days),
+        placeholderData: keepPreviousData,
+    });
 }
 
 function useAfterChange() {

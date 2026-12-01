@@ -4,6 +4,8 @@ import BugReportOutlined from '@mui/icons-material/BugReportOutlined';
 import LockOutlined from '@mui/icons-material/LockOutlined';
 import NotificationsActiveOutlined from '@mui/icons-material/NotificationsActiveOutlined';
 import { ChartCard, RankedBars, useSeriesColor, countSeries } from '../../../ui/charts';
+import { WindowPicker } from '../../../ui/WindowPicker';
+import { useInsightsWindow } from '../../../lib/insightsWindow';
 import { EmptyState } from '../../../ui/EmptyState';
 import { countryLabel, SEVERITIES } from '../catalog';
 import { useCyberStatistics } from '../hooks';
@@ -26,7 +28,8 @@ interface CyberInsightsProps {
 
 /** Insights tab: what the rules match, how many CVEs and victims come in, and who the groups hit. */
 export function CyberInsights({ onSeverity, onGroup, onCountry, onSector, onRule }: CyberInsightsProps) {
-    const { data: stats } = useCyberStatistics();
+    const [days, setDays] = useInsightsWindow();
+    const { data: stats } = useCyberStatistics(days);
     const first = useSeriesColor(0);
     const second = useSeriesColor(1);
     if (!stats) {
@@ -43,7 +46,10 @@ export function CyberInsights({ onSeverity, onGroup, onCountry, onSector, onRule
     // Two measures of different scale (CVEs, victims) are two charts, never one with two axes.
     return (
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', lg: '2fr 1fr' } }}>
-            <ChartCard title="Matches per day" subtitle="What the watch rules matched over the last 30 days.">
+            <Box sx={{ gridColumn: '1 / -1' }}>
+                <WindowPicker days={days} onChange={setDays} dates={stats.cves.perDay.map((d) => d.date)} />
+            </Box>
+            <ChartCard title="Matches per day" subtitle={`What the watch rules matched over the last ${days} days.`}>
                 {any(stats.hits.perDay) ? (
                     <Box sx={{ height: 240 }} data-testid="matches-chart">
                         <BarChart
@@ -57,7 +63,7 @@ export function CyberInsights({ onSeverity, onGroup, onCountry, onSector, onRule
                         />
                     </Box>
                 ) : (
-                    <EmptyState icon={<NotificationsActiveOutlined />} title="No match in the last 30 days" />
+                    <EmptyState icon={<NotificationsActiveOutlined />} title={`No match in the last ${days} days`} />
                 )}
             </ChartCard>
             {stats.rules ? (
@@ -80,7 +86,7 @@ export function CyberInsights({ onSeverity, onGroup, onCountry, onSector, onRule
             ) : (
                 <Box />
             )}
-            <ChartCard title="CVEs published per day" subtitle="New vulnerabilities over the last 30 days.">
+            <ChartCard title="CVEs published per day" subtitle={`New vulnerabilities over the last ${days} days.`}>
                 {any(stats.cves.perDay) ? (
                     <Box sx={{ height: 200 }} data-testid="cves-chart">
                         <BarChart
@@ -92,7 +98,7 @@ export function CyberInsights({ onSeverity, onGroup, onCountry, onSector, onRule
                         />
                     </Box>
                 ) : (
-                    <EmptyState icon={<BugReportOutlined />} title="No CVE in the last 30 days" />
+                    <EmptyState icon={<BugReportOutlined />} title={`No CVE in the last ${days} days`} />
                 )}
             </ChartCard>
             <ChartCard title="CVEs by severity" subtitle="Active CVEs. Click a severity to list them.">
@@ -107,7 +113,7 @@ export function CyberInsights({ onSeverity, onGroup, onCountry, onSector, onRule
                     }))}
                 />
             </ChartCard>
-            <ChartCard title="Ransomware victims per day" subtitle="Victims posted on the leak sites over the last 30 days.">
+            <ChartCard title="Ransomware victims per day" subtitle={`Victims posted on the leak sites over the last ${days} days.`}>
                 {any(stats.victims.perDay) ? (
                     <Box sx={{ height: 200 }} data-testid="victims-chart">
                         <BarChart
@@ -119,7 +125,7 @@ export function CyberInsights({ onSeverity, onGroup, onCountry, onSector, onRule
                         />
                     </Box>
                 ) : (
-                    <EmptyState icon={<LockOutlined />} title="No victim in the last 30 days" />
+                    <EmptyState icon={<LockOutlined />} title={`No victim in the last ${days} days`} />
                 )}
             </ChartCard>
             <ChartCard title="Most active groups" subtitle="Groups with the most active victims. Click one to list them.">

@@ -57,8 +57,13 @@ export function useChange(id: number | null, initial?: SiteChange) {
     });
 }
 
-export function useSiteStatistics(enabled = true) {
-    return useQuery({ queryKey: [...KEY, 'statistics'], queryFn: api.fetchStatistics, enabled });
+export function useSiteStatistics(enabled = true, days = 30) {
+    return useQuery({
+        queryKey: [...KEY, 'statistics', ...(days === 30 ? [] : [days])],
+        queryFn: () => api.fetchStatistics(days),
+        placeholderData: keepPreviousData,
+        enabled,
+    });
 }
 
 function useAfterChange() {

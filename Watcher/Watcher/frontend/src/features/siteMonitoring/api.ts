@@ -1,4 +1,5 @@
 import { api } from '../../api/client';
+import { windowParams } from '../../lib/insightsWindow';
 import type {
     ChangeFilters,
     ListQuery,
@@ -61,7 +62,8 @@ export const fetchChange = (id: number) => api.get<SiteChange>(`${CHANGES}${id}/
 
 export const setChangeStatus = (id: number, status: boolean) => api.patch(`${CHANGES}${id}/`, { status });
 
-export const fetchStatistics = () => api.get<SiteStatistics>(`${SITES}statistics/`).then((res) => res.data);
+export const fetchStatistics = (days = 30) =>
+    api.get<SiteStatistics>(`${SITES}statistics/`, { params: windowParams(days) }).then((res) => res.data);
 
 export const PAGES = '/api/site_monitoring/page/';
 

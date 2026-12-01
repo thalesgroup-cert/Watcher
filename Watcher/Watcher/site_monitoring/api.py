@@ -15,6 +15,7 @@ from django.db.models.functions import TruncDate
 import threading
 from common.bulk import BulkActionMixin, BulkCreateMixin, BulkModelPermission, BulkSkip, normalize_domain
 from common.misp import get_misp_uuid
+from common.stats import window_days
 from common.utils import expiry_check
 from common.api import CaptureThrottle, _capture_slots
 from common.core import screenshots_configured
@@ -244,13 +245,16 @@ class SiteViewSet(BulkCreateMixin, BulkActionMixin, viewsets.ModelViewSet):
             new_this_week = queryset.filter(created_at__gte=week_ago).count()
 
             alerts = Alert.objects.all()
-            days = [today - timedelta(days=i) for i in range(29, -1, -1)]
+            window = window_days(request)
+            days = [today - timedelta(days=i) for i in range(window - 1, -1, -1)]
+            in_window = alerts.filter(created_at__date__gte=days[0])
             per_day = dict.fromkeys(days, 0)
-            for row in (alerts.filter(created_at__gte=days[0]).annotate(day=TruncDate('created_at'))
+            for row in (in_window.annotate(day=TruncDate('created_at'))
                         .values('day').annotate(n=Count('id'))):
                 if row['day'] in per_day:
                     per_day[row['day']] = row['n']
             registrars = Counter(r for r in queryset.values_list('registrar', flat=True) if r)
+            tlds = Counter(name.rsplit('.', 1)[-1].lower() for name in queryset.values_list('domain_name', flat=True) if '.' in name)
 
             stats = {
                 'total': total,
@@ -269,9 +273,11 @@ class SiteViewSet(BulkCreateMixin, BulkActionMixin, viewsets.ModelViewSet):
                                  queryset.values_list('legitimacy').annotate(n=Count('id')).order_by()},
                 'openAlerts': alerts.filter(status=True).count(),
                 'archivedAlerts': alerts.filter(status=False).count(),
-                'alertsByKind': {kind: alerts.filter(condition).count() for kind, condition in ALERT_KINDS.items()},
+                'windowDays': window,
+                'alertsByKind': {kind: in_window.filter(condition).count() for kind, condition in ALERT_KINDS.items()},
                 'alertsPerDay': [{'date': d.isoformat(), 'count': per_day[d]} for d in days],
                 'topRegistrars': [{'name': name, 'count': n} for name, n in registrars.most_common(8)],
+                'topTlds': [{'tld': f'.{tld}', 'count': n} for tld, n in tlds.most_common(6)],
             }
                         
             return Response(stats, status=status.HTTP_200_OK)

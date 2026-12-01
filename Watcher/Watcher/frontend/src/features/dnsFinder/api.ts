@@ -1,6 +1,7 @@
 import { api } from '../../api/client';
 import { ASSET_KINDS } from './catalog';
 import type { Asset, AssetKind, DnsStatistics, ListQuery, Page, Threat, ThreatFilters, ThreatStatus } from './types';
+import { windowParams } from '../../lib/insightsWindow';
 
 export const THREATS = '/api/dns_finder/threats_monitored/';
 export const ALERTS = '/api/dns_finder/alert/';
@@ -66,4 +67,5 @@ export const saveAsset = (kind: AssetKind, id: number | undefined, name: string)
 
 export const deleteAsset = (kind: AssetKind, id: number) => api.delete(`${ASSET_KINDS[kind].endpoint}${id}/`);
 
-export const fetchStatistics = () => api.get<DnsStatistics>('/api/dns_finder/dns_monitored/statistics/').then((res) => res.data);
+export const fetchStatistics = (days = 30) =>
+    api.get<DnsStatistics>('/api/dns_finder/dns_monitored/statistics/', { params: windowParams(days) }).then((res) => res.data);

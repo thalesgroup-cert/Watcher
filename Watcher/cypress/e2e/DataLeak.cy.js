@@ -232,6 +232,20 @@ describe('Data Leak', () => {
     });
   });
 
+  it('shows the charts over 7, 30 or 90 days, and keeps the choice in the address', () => {
+    cy.intercept({ method: 'GET', pathname: `${PATTERNS}statistics/`, query: { days: '7' } }, {
+      statusCode: 200, body: { ...STATS, windowDays: 7, perDay: STATS.perDay.slice(-7) },
+    }).as('week');
+    cy.contains('[role="tab"]', 'Insights').click();
+    cy.get('[data-testid="insights-window"] button[aria-pressed="true"]').should('contain', '30 days');
+    cy.contains('New findings over the last 30 days').should('be.visible');
+    cy.contains('[data-testid="insights-window"] button', '7 days').click();
+    cy.wait('@week');
+    cy.location('hash').should('include', 'idays=7');
+    cy.contains('New findings over the last 7 days').should('be.visible');
+    cy.get('[data-testid="insights-window"] button[aria-pressed="true"]').should('contain', '7 days');
+  });
+
   it('shows the insights and filters the alerts from them', () => {
     cy.contains('[role="tab"]', 'Insights').click();
     cy.get('[data-testid="per-day-chart"] svg').should('exist');

@@ -170,7 +170,7 @@ function WorldMapView({ values, unit, onCountry, height = 340 }: WorldMapProps) 
             if (now - last > 100 && !document.hidden) {
                 spent.current += last ? now - last : 0;
                 last = now;
-                setRotation(([lambda, phi]) => [(lambda + 1.8) % 360, phi]);
+                setRotation(([lambda, phi]) => [(lambda + 0.9) % 360, phi]);
             }
             frameId = requestAnimationFrame(tick);
         };

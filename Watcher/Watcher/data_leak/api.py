@@ -11,6 +11,7 @@ from django.utils import timezone
 from django.db.models import Count, Max, Prefetch, Q
 from datetime import timedelta
 from common.bulk import BulkActionMixin, BulkCreateMixin
+from common.stats import window_days
 from common.api import ScreenshotMixin
 from .serializers import KeywordSerializer, AlertSerializer, AlertListSerializer, alert_source
 
@@ -51,13 +52,14 @@ class KeywordViewSet(BulkCreateMixin, BulkActionMixin, viewsets.ModelViewSet):
     @action(detail=False, methods=['get'], permission_classes=[permissions.IsAuthenticated], url_path='statistics')
     def get_statistics(self, request):
         """
-        Counters of the Data Leak module, alerts per day over the last 30 days, and the patterns and
+        Counters of the Data Leak module, alerts per day over the window (?days=7|30|90, 30 by default), and the patterns and
         sources with the most alerts (all statuses; the 20 top sources also feed the source filter).
         """
         try:
             now = timezone.now()
             today = now.date()
-            days = [today - timedelta(days=i) for i in range(29, -1, -1)]
+            window = window_days(request)
+            days = [today - timedelta(days=i) for i in range(window - 1, -1, -1)]
             per_day = dict.fromkeys(days, 0)
             for created in Alert.objects.filter(created_at__date__gte=days[0]).values_list('created_at', flat=True):
                 per_day[created.date()] = per_day.get(created.date(), 0) + 1
@@ -71,6 +73,7 @@ class KeywordViewSet(BulkCreateMixin, BulkActionMixin, viewsets.ModelViewSet):
                 'newToday':      Alert.objects.filter(created_at__date=today).count(),
                 'newThisWeek':   Alert.objects.filter(created_at__gte=now - timedelta(days=7)).count(),
                 'totalKeywords': Keyword.objects.count(),
+                'windowDays':    window,
                 'perDay':        [{'date': d.isoformat(), 'count': per_day[d]} for d in days],
                 'topKeywords':   [{'id': k.id, 'name': k.name, 'count': k.count} for k in top_keywords],
                 'topSources':    [{'source': s, 'count': n} for s, n in sources.most_common(20)],

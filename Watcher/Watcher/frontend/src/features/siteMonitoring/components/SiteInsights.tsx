@@ -2,6 +2,8 @@ import { Box, Skeleton } from '@mui/material';
 import { BarChart } from '@mui/x-charts/BarChart';
 import LanguageOutlined from '@mui/icons-material/LanguageOutlined';
 import { ChartCard, RankedBars, useSeriesColor, countSeries } from '../../../ui/charts';
+import { WindowPicker } from '../../../ui/WindowPicker';
+import { useInsightsWindow } from '../../../lib/insightsWindow';
 import { EmptyState } from '../../../ui/EmptyState';
 import { CHANGE_KINDS, LEGITIMACY } from '../catalog';
 import { useSiteStatistics } from '../hooks';
@@ -19,7 +21,8 @@ interface SiteInsightsProps {
 
 /** Insights tab: when changes are detected and of what kind, how the websites are rated, who registers them. */
 export function SiteInsights({ onLegitimacy, onKind }: SiteInsightsProps) {
-    const { data: stats } = useSiteStatistics();
+    const [days, setDays] = useInsightsWindow();
+    const { data: stats } = useSiteStatistics(true, days);
     const color = useSeriesColor(0);
     if (!stats) {
         return (
@@ -32,10 +35,13 @@ export function SiteInsights({ onLegitimacy, onKind }: SiteInsightsProps) {
     const recent = stats.alertsPerDay.reduce((n, d) => n + d.count, 0);
     return (
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', lg: '2fr 1fr' } }}>
+            <Box sx={{ gridColumn: '1 / -1' }}>
+                <WindowPicker days={days} onChange={setDays} dates={stats.alertsPerDay.map((d) => d.date)} />
+            </Box>
             <Box sx={{ gridRow: { lg: 'span 2' } }}>
-                <ChartCard title="Changes per day" subtitle="Changes detected on the monitored websites over the last 30 days.">
+                <ChartCard title="Changes per day" subtitle={`Changes detected on the monitored websites over the last ${days} days.`}>
                     {recent === 0 ? (
-                        <EmptyState icon={<LanguageOutlined />} title="No change in the last 30 days" />
+                        <EmptyState icon={<LanguageOutlined />} title={`No change in the last ${days} days`} />
                     ) : (
                         <Box sx={{ height: { xs: 280, lg: 400 } }} data-testid="per-day-chart">
                             <BarChart
@@ -76,11 +82,18 @@ export function SiteInsights({ onLegitimacy, onKind }: SiteInsightsProps) {
                     }))}
                 />
             </ChartCard>
-            {stats.topRegistrars.length > 0 && (
-                <Box sx={{ gridColumn: { lg: '1 / -1' } }}>
-                    <ChartCard title="Registrars" subtitle="Where the monitored domains are registered.">
-                        <RankedBars label="Top registrars" items={stats.topRegistrars.map((r) => ({ key: r.name, label: r.name, count: r.count }))} />
-                    </ChartCard>
+            {(stats.topRegistrars.length > 0 || (stats.topTlds?.length ?? 0) > 0) && (
+                <Box sx={{ gridColumn: { lg: '1 / -1' }, display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' } }}>
+                    {stats.topRegistrars.length > 0 && (
+                        <ChartCard title="Registrars" subtitle="Where the monitored domains are registered.">
+                            <RankedBars label="Top registrars" items={stats.topRegistrars.map((r) => ({ key: r.name, label: r.name, count: r.count }))} />
+                        </ChartCard>
+                    )}
+                    {(stats.topTlds?.length ?? 0) > 0 && (
+                        <ChartCard title="Extensions" subtitle="The most frequent extensions of the monitored domains.">
+                            <RankedBars label="Top extensions" items={(stats.topTlds ?? []).map((t) => ({ key: t.tld, label: t.tld, count: t.count }))} />
+                        </ChartCard>
+                    )}
                 </Box>
             )}
         </Box>

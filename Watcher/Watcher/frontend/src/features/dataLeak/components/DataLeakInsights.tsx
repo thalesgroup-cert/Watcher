@@ -2,6 +2,8 @@ import { Box, Skeleton } from '@mui/material';
 import { BarChart } from '@mui/x-charts/BarChart';
 import TravelExploreOutlined from '@mui/icons-material/TravelExploreOutlined';
 import { ChartCard, RankedBars, useSeriesColor, countSeries } from '../../../ui/charts';
+import { WindowPicker } from '../../../ui/WindowPicker';
+import { useInsightsWindow } from '../../../lib/insightsWindow';
 import { EmptyState } from '../../../ui/EmptyState';
 import { useDataLeakStatistics } from '../hooks';
 import type { AlertFilters } from '../types';
@@ -13,7 +15,8 @@ const dayLabel = (iso: string) => {
 
 /** Insights tab: when alerts come in, which patterns and which sites produce them. A click filters the alerts. */
 export function DataLeakInsights({ onFilter }: { onFilter: (patch: Partial<AlertFilters>) => void }) {
-    const { data: stats } = useDataLeakStatistics();
+    const [days, setDays] = useInsightsWindow();
+    const { data: stats } = useDataLeakStatistics(true, days);
     const color = useSeriesColor(0);
     if (!stats) {
         return (
@@ -27,10 +30,13 @@ export function DataLeakInsights({ onFilter }: { onFilter: (patch: Partial<Alert
 
     return (
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', lg: '2fr 1fr' } }}>
+            <Box sx={{ gridColumn: '1 / -1' }}>
+                <WindowPicker days={days} onChange={setDays} dates={stats.perDay.map((d) => d.date)} />
+            </Box>
             <Box sx={{ gridRow: { lg: 'span 2' } }}>
-                <ChartCard title="Alerts per day" subtitle="New findings over the last 30 days, archived ones included.">
+                <ChartCard title="Alerts per day" subtitle={`New findings over the last ${days} days, archived ones included.`}>
                     {recent === 0 ? (
-                        <EmptyState icon={<TravelExploreOutlined />} title="No alert in the last 30 days" />
+                        <EmptyState icon={<TravelExploreOutlined />} title={`No alert in the last ${days} days`} />
                     ) : (
                         <Box sx={{ height: { xs: 280, lg: 400 } }} data-testid="per-day-chart">
                             <BarChart

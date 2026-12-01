@@ -1,4 +1,5 @@
 import { api } from '../../api/client';
+import { windowParams } from '../../lib/insightsWindow';
 import type {
     Cve, CveFilters, CyberStatistics, Group, ListQuery, Match, MatchFilters, Page, Rule, RuleInput, RulePreview, Victim, VictimFilters,
 } from './types';
@@ -65,4 +66,5 @@ export const previewRule = (input: Pick<RuleInput, 'keywords' | 'exceptions' | '
 /** Records the hits of a rule on the CVEs and victims already collected; returns how many are new. */
 export const scanRule = (id: number) => api.post<{ created: number }>(`${RULES}${id}/scan/`).then((res) => res.data);
 
-export const fetchStatistics = () => api.get<CyberStatistics>(`${BASE}statistics/`).then((res) => res.data);
+export const fetchStatistics = (days = 30) =>
+    api.get<CyberStatistics>(`${BASE}statistics/`, { params: windowParams(days) }).then((res) => res.data);

@@ -56,8 +56,13 @@ export function usePattern(id: number | null, initial?: Pattern) {
     });
 }
 
-export function useDataLeakStatistics(enabled = true) {
-    return useQuery({ queryKey: [...KEY, 'statistics'], queryFn: api.fetchStatistics, enabled });
+export function useDataLeakStatistics(enabled = true, days = 30) {
+    return useQuery({
+        queryKey: [...KEY, 'statistics', ...(days === 30 ? [] : [days])],
+        queryFn: () => api.fetchStatistics(days),
+        placeholderData: keepPreviousData,
+        enabled,
+    });
 }
 
 function useAfterChange() {

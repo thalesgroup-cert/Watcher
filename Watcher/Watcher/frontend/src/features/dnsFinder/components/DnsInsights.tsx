@@ -2,6 +2,8 @@ import { Box, Skeleton, Stack } from '@mui/material';
 import { BarChart } from '@mui/x-charts/BarChart';
 import DnsOutlined from '@mui/icons-material/DnsOutlined';
 import { ChartCard, RankedBars, useChartPalette, countSeries } from '../../../ui/charts';
+import { WindowPicker } from '../../../ui/WindowPicker';
+import { useInsightsWindow } from '../../../lib/insightsWindow';
 import { EmptyState } from '../../../ui/EmptyState';
 import { SOURCES, STATUSES } from '../catalog';
 import { useAssets, useDnsStatistics } from '../hooks';
@@ -16,7 +18,8 @@ const TOP = { page: 1, pageSize: 8, ordering: '-threats_count' };
 
 /** Insights tab: when threats come in and from which source, their status, and the assets that draw them. */
 export function DnsInsights({ onFilter }: { onFilter: (patch: Partial<ThreatFilters>) => void }) {
-    const { data: stats } = useDnsStatistics();
+    const [days, setDays] = useInsightsWindow();
+    const { data: stats } = useDnsStatistics(true, days);
     const { data: domains } = useAssets('domain', '', TOP);
     const { data: keywords } = useAssets('keyword', '', TOP);
     const colors = useChartPalette().series;
@@ -39,10 +42,13 @@ export function DnsInsights({ onFilter }: { onFilter: (patch: Partial<ThreatFilt
 
     return (
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', lg: '2fr 1fr' } }}>
+            <Box sx={{ gridColumn: '1 / -1' }}>
+                <WindowPicker days={days} onChange={setDays} dates={stats.perDay.map((d) => d.date)} />
+            </Box>
             <Box sx={{ gridRow: { lg: 'span 2' } }}>
-                <ChartCard title="Threats per day" subtitle="New threats over the last 30 days, by source.">
+                <ChartCard title="Threats per day" subtitle={`New threats over the last ${days} days, by source.`}>
                     {recent === 0 ? (
-                        <EmptyState icon={<DnsOutlined />} title="No threat in the last 30 days" />
+                        <EmptyState icon={<DnsOutlined />} title={`No threat in the last ${days} days`} />
                     ) : (
                         <Box sx={{ height: { xs: 300, lg: 420 } }} data-testid="per-day-chart">
                             <BarChart

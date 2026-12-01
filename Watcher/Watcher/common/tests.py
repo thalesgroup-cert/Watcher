@@ -4194,3 +4194,48 @@ class TheHiveCertificateCheckTest(TestCase):
 
     def test_the_check_is_off_when_the_option_is_false(self):
         self.assertIs(self._verify_used('False'), False)
+
+
+class InsightsWindowTest(TestCase):
+    """The per-day series of the Insights follow ?days=7|30|90 (30 when missing or not one of them)."""
+
+    SERIES = {
+        '/api/dns_finder/dns_monitored/statistics/': lambda d: d['perDay'],
+        '/api/data_leak/keyword/statistics/': lambda d: d['perDay'],
+        '/api/site_monitoring/site/statistics/': lambda d: d['alertsPerDay'],
+        '/api/threats_watcher/source/statistics/': lambda d: d['wordsPerDay'],
+        '/api/cyber_watch/statistics/': lambda d: d['cves']['perDay'],
+    }
+
+    def setUp(self):
+        self.client.force_login(User.objects.create_superuser('insights', 'i@example.org', 'pw'))
+
+    def _length(self, url, query=''):
+        resp = self.client.get(url + query)
+        self.assertEqual(resp.status_code, 200, url)
+        data = resp.json()
+        series = self.SERIES[url](data)
+        self.assertEqual(data['windowDays'], len(series), url)
+        return len(series)
+
+    def test_the_window_is_30_days_by_default(self):
+        for url in self.SERIES:
+            self.assertEqual(self._length(url), 30, url)
+
+    def test_the_window_can_be_7_or_90_days(self):
+        for url in self.SERIES:
+            self.assertEqual(self._length(url, '?days=7'), 7, url)
+            self.assertEqual(self._length(url, '?days=90'), 90, url)
+
+    def test_any_other_window_falls_back_to_30_days(self):
+        for url in self.SERIES:
+            for bad in ('?days=15', '?days=abc', '?days=-7', '?days='):
+                self.assertEqual(self._length(url, bad), 30, url + bad)
+
+    def test_the_websites_list_their_top_extensions(self):
+        from site_monitoring.models import Site
+        for name in ('a-example.com', 'b-example.com', 'c-example.fr'):
+            Site.objects.create(domain_name=name)
+        data = self.client.get('/api/site_monitoring/site/statistics/').json()
+        self.assertEqual(data['topTlds'][0], {'tld': '.com', 'count': 2})
+        self.assertIn({'tld': '.fr', 'count': 1}, data['topTlds'])

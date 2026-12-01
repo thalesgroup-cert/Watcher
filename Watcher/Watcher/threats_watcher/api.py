@@ -16,6 +16,7 @@ from django.utils import timezone
 from django.db.models import Prefetch
 from datetime import timedelta
 from common.bulk import BulkActionMixin, BulkCreateMixin
+from common.stats import window_days
 from .models import Source, TrendyWord, BannedWord, Summary, MonitoredKeyword, PostUrl, KeywordHit, WatcherConfiguration
 from .serializers import daily_counts, SourceSerializer, TrendyWordSerializer, TrendyWordListSerializer, TrendyWordDetailSerializer, \
     BannedWordSerializer, SummarySerializer, MonitoredKeywordSerializer, MonitoredKeywordListSerializer, \
@@ -188,9 +189,11 @@ class SourceViewSet(BulkCreateMixin, BulkActionMixin, viewsets.ModelViewSet):
                 for i in range(7)
             ]
 
+            window = window_days(request)
+
             def per_day(queryset):
-                """Rows created on each of the last 30 days, oldest first."""
-                days = [today - timedelta(days=i) for i in range(29, -1, -1)]
+                """Rows created on each day of the window (?days, 30 by default), oldest first."""
+                days = [today - timedelta(days=i) for i in range(window - 1, -1, -1)]
                 counts = {row['date']: row['count'] for row in queryset.filter(created_at__date__gte=days[0])
                           .annotate(date=TruncDate('created_at')).values('date').annotate(count=Count('id'))}
                 return [{'date': d.isoformat(), 'count': counts.get(d, 0)} for d in days]
@@ -210,6 +213,7 @@ class SourceViewSet(BulkCreateMixin, BulkActionMixin, viewsets.ModelViewSet):
                 'monitoredByLevel':  dict(MonitoredKeyword.objects.values_list('level').annotate(n=Count('id')).order_by()),
                 'topWords':          top_words,
                 'dailyNew':          daily_new,
+                'windowDays':        window,
                 'wordsPerDay':       per_day(TrendyWord.objects.all()),
                 'articlesPerDay':    per_day(PostUrl.objects.all()),
                 'sourcesByCountry':  [

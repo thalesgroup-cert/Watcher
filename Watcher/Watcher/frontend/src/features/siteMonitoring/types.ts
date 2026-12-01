@@ -155,6 +155,7 @@ export interface SiteStatistics {
     alertsByKind: Record<ChangeKind, number>;
     alertsPerDay: { date: string; count: number }[];
     topRegistrars: { name: string; count: number }[];
+    topTlds?: { tld: string; count: number }[];
 }
 
 /** A web page whose text is watched (`/api/site_monitoring/page/`). */

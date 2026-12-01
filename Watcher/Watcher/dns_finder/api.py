@@ -16,6 +16,7 @@ from .serializers import AlertSerializer, DnsMonitoredSerializer, DnsTwistedSeri
     MISPSerializer, KeywordMonitoredSerializer
 from .threats import OPEN_STATUSES, serialize_threats, threats_queryset
 from common.bulk import BulkActionMixin, BulkCreateMixin, normalize_domain
+from common.stats import window_days
 
 
 # Pagination
@@ -68,14 +69,15 @@ class DnsMonitoredViewSet(BulkCreateMixin, BulkActionMixin, viewsets.ModelViewSe
     def get_statistics(self, request):
         """
         Return statistics for the DNS Threats Monitored module: counters, threats per status and per source,
-        threats per day and source over the last 30 days, and the certificate issuers and dnstwist fuzzers
+        threats per day and source over the window (?days=7|30|90, 30 by default), and the certificate issuers and dnstwist fuzzers
         with the most threats. The assets with the most threats come from their own lists (?ordering=-threats_count):
         counting threats per asset means aggregating every alert, too slow for a request made by every page.
         """
         try:
             today = timezone.now().date()
             week_ago = timezone.now() - timedelta(days=7)
-            days = [today - timedelta(days=i) for i in range(29, -1, -1)]
+            window = window_days(request)
+            days = [today - timedelta(days=i) for i in range(window - 1, -1, -1)]
             sources = [value for value, _ in Alert.SOURCE_CHOICES]
             per_day = {d: dict.fromkeys(sources, 0) for d in days}
             for row in (Alert.objects.filter(created_at__gte=days[0])
@@ -110,6 +112,7 @@ class DnsMonitoredViewSet(BulkCreateMixin, BulkActionMixin, viewsets.ModelViewSe
                 'openTakeover':     total(statuses=OPEN_STATUSES, source=takeover),
                 'byStatus':         by_status,
                 'bySource':         by_source,
+                'windowDays':       window,
                 'perDay':           [{'date': d.isoformat(), **per_day[d]} for d in days],
                 'topIssuers':       top(DnsTwisted.objects.all(), 'issuer'),
                 'topFuzzers':       top(DnsTwisted.objects.all(), 'fuzzer'),

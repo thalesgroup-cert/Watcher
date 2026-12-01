@@ -124,14 +124,14 @@ export default function OverviewPage() {
                                     parts={
                                         signedIn
                                             ? [
-                                                  { key: 'leaks', icon: <TravelExploreOutlined />, label: 'Data leaks', to: '/data_leak', value: leaks.data?.newThisWeek },
-                                                  { key: 'dns', icon: <DnsOutlined />, label: 'DNS threats', to: '/dns_finder', value: dns.data?.newThisWeek },
-                                                  { key: 'sites', icon: <MonitorHeartOutlined />, label: 'Website changes', to: '/website_monitoring?tab=changes', value: sites.data?.newThisWeek },
-                                                  { key: 'matches', icon: <NotificationsActiveOutlined />, label: 'Watch rule matches', to: '/cyber_watch', value: cyber.data?.hits.new7d },
+                                                  { key: 'leaks', icon: <TravelExploreOutlined />, label: 'Data leaks', to: '/data_leak?status=all&period=7d', value: leaks.data?.newThisWeek },
+                                                  { key: 'dns', icon: <DnsOutlined />, label: 'DNS threats', to: '/dns_finder?status=all&period=7d', value: dns.data?.newThisWeek },
+                                                  { key: 'sites', icon: <MonitorHeartOutlined />, label: 'Website changes', to: '/website_monitoring?tab=changes&cstatus=all&cperiod=7d', value: sites.data?.newThisWeek },
+                                                  { key: 'matches', icon: <NotificationsActiveOutlined />, label: 'Watch rule matches', to: '/cyber_watch?status=all&period=7d', value: cyber.data?.hits.new7d },
                                               ]
                                             : [
-                                                  { key: 'cves', icon: <BugReportOutlined />, label: 'CVEs', to: '/cyber_watch?tab=cves', value: cyber.data?.cves.new7d },
-                                                  { key: 'victims', icon: <LockOutlined />, label: 'Ransomware victims', to: '/cyber_watch?tab=ransomware', value: cyber.data?.victims.new7d },
+                                                  { key: 'cves', icon: <BugReportOutlined />, label: 'CVEs', to: '/cyber_watch?tab=cves&cperiod=7d', value: cyber.data?.cves.new7d },
+                                                  { key: 'victims', icon: <LockOutlined />, label: 'Ransomware victims', to: '/cyber_watch?tab=ransomware&vperiod=7d', value: cyber.data?.victims.new7d },
                                               ]
                                     }
                                 />
@@ -179,19 +179,19 @@ export default function OverviewPage() {
                 {!signedIn && show('modules') && <LockedModulesRow />}
 
                 {lists.length > 0 && (
-                    <Box data-testid="home-lists" sx={{ display: 'grid', gap: 2, alignItems: 'start', ...listsLayout }}>
+                    <Box data-testid="home-lists" sx={{ display: 'grid', gap: 2, ...listsLayout }}>
                         {lists.includes('feed') && (
-                            <Box data-testid="home-block-feed" sx={{ minWidth: 0 }}>
+                            <Box data-testid="home-block-feed" sx={{ minWidth: 0, display: 'grid' }}>
                                 <LatestFeed latest={all?.latest} loading={overview.isPending} />
                             </Box>
                         )}
                         {lists.includes('vulnerabilities') && (
-                            <Box data-testid="home-block-vulnerabilities" sx={{ minWidth: 0 }}>
+                            <Box data-testid="home-block-vulnerabilities" sx={{ minWidth: 0, display: 'grid' }}>
                                 <TopVulnerabilities cves={top} loading={overview.isPending} />
                             </Box>
                         )}
                         {lists.includes('trending') && (
-                            <Box data-testid="home-block-trending" sx={{ minWidth: 0 }}>
+                            <Box data-testid="home-block-trending" sx={{ minWidth: 0, display: 'grid' }}>
                                 <TrendingList words={words} loading={overview.isPending} />
                             </Box>
                         )}
