@@ -1,305 +1,2182 @@
-<!DOCTYPE html>
 
-<html :class="{ 'dark' : darkMode === true }" data-content_root="./" lang="en" x-data="{ darkMode: $persist(window.matchMedia('(prefers-color-scheme: dark)').matches), activeSection: ''}">
-<head>
-<script>
-    (function () {
-      // Set initial color scheme
-      if ((localStorage.getItem("_x_darkMode") === "true") || (window.matchMedia("(prefers-color-scheme: dark)").matches)) {
-        document.documentElement.classList.add("dark");
-      }
 
-      // Watch for media preference changes
-      window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", (event) => {
-        localStorage.setItem("_x_darkMode", event.matches);
-        document.documentElement.classList.toggle("dark", event.matches);
-      });
-    })();
-  </script>
-<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-<meta charset="utf-8"/>
-<meta content="#ffffff" media="(prefers-color-scheme: light)" name="theme-color"/>
-<meta content="#030711" media="(prefers-color-scheme: dark)" name="theme-color"/>
-<meta content="width=device-width, initial-scale=1" name="viewport"/>
-<title>Welcome to Watcher’s documentation! | Watcher 3.8.0 documentation</title>
-<meta content="Welcome to Watcher’s documentation! | Watcher 3.8.0 documentation" property="og:title"/>
-<meta content="Welcome to Watcher’s documentation! | Watcher 3.8.0 documentation" name="twitter:title"/>
-<link href="_static/pygments.css?v=e72c8e07" rel="stylesheet" type="text/css"/>
-<link href="_static/theme.css?v=d6d7c91b" rel="stylesheet" type="text/css"/>
-<link href="_static/Watcher-favicon.ico" rel="icon"/>
-<link href="search.html" rel="search" title="Search"/>
-<link href="genindex.html" rel="index" title="Index"/>
-<link href="README.html" rel="next" title="Install Watcher"/>
-<script>
-  (function () {
-    var stored = localStorage.getItem("_x_darkMode");
-    if (stored !== null) {
-      document.documentElement.classList.toggle("dark", stored === "true");
-    }
-  })();
-</script>
-</head>
-<body :class="{ 'overflow-hidden': showSidebar }" @scroll.window="showScrollTop = pageYOffset &gt; 100" class="min-h-screen font-sans antialiased bg-background text-foreground" x-data="{ showSidebar: false, showScrollTop: false }">
-<div @click.self="showSidebar = false" class="fixed inset-0 z-50 overflow-hidden bg-background/80 backdrop-blur-sm md:hidden" x-cloak="" x-show="showSidebar"></div><div class="relative flex flex-col min-h-screen" id="page"><a class="absolute top-0 left-0 z-[100] block bg-background p-4 text-xl transition -translate-x-full opacity-0 focus:translate-x-0 focus:opacity-100" href="#content">
-      Skip to content
-    </a><header class="sticky top-0 z-40 w-full border-b shadow-xs border-border bg-background/90 backdrop-blur"><div class="container flex items-center h-14">
-<div class="hidden mr-4 md:flex">
-<a class="flex items-center mr-6" href="#">
-<img alt="Logo" class="mr-2 dark:invert" height="24" src="_static/Watcher-logo-documentation.png" width="24"/><span class="hidden font-bold sm:inline-block text-clip whitespace-nowrap">Watcher 3.8.0 documentation</span>
-</a></div><button @click="showSidebar = true" class="inline-flex items-center justify-center h-10 px-0 py-2 mr-2 text-base font-medium transition-colors rounded-md hover:text-accent-foreground hover:bg-transparent md:hidden" type="button">
-<svg aria-hidden="true" fill="currentColor" height="24" viewbox="0 96 960 960" width="24" xmlns="http://www.w3.org/2000/svg">
-<path d="M152.587 825.087q-19.152 0-32.326-13.174t-13.174-32.326q0-19.152 13.174-32.326t32.326-13.174h440q19.152 0 32.326 13.174t13.174 32.326q0 19.152-13.174 32.326t-32.326 13.174h-440Zm0-203.587q-19.152 0-32.326-13.174T107.087 576q0-19.152 13.174-32.326t32.326-13.174h320q19.152 0 32.326 13.174T518.087 576q0 19.152-13.174 32.326T472.587 621.5h-320Zm0-203.587q-19.152 0-32.326-13.174t-13.174-32.326q0-19.152 13.174-32.326t32.326-13.174h440q19.152 0 32.326 13.174t13.174 32.326q0 19.152-13.174 32.326t-32.326 13.174h-440ZM708.913 576l112.174 112.174q12.674 12.674 12.674 31.826t-12.674 31.826Q808.413 764.5 789.261 764.5t-31.826-12.674l-144-144Q600 594.391 600 576t13.435-31.826l144-144q12.674-12.674 31.826-12.674t31.826 12.674q12.674 12.674 12.674 31.826t-12.674 31.826L708.913 576Z"></path>
-</svg>
-<span class="sr-only">Toggle navigation menu</span>
-</button>
-<div class="flex items-center justify-between flex-1 gap-2 sm:gap-4 md:justify-end">
-<div class="flex-1 w-full md:w-auto md:flex-none"><form @keydown.k.window.meta="$refs.search.focus()" action="search.html" class="relative flex items-center group" id="searchbox" method="get">
-<input aria-label="Search the docs" class="inline-flex items-center font-medium transition-colors bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ring-offset-background border border-input hover:bg-accent focus:bg-accent hover:text-accent-foreground focus:text-accent-foreground hover:placeholder-accent-foreground py-2 px-4 relative h-9 w-full justify-start rounded-[0.5rem] text-sm text-muted-foreground sm:pr-12 md:w-40 lg:w-64" id="search-input" name="q" placeholder="Search ..." type="search" x-ref="search"/>
-<kbd class="pointer-events-none absolute right-1.5 top-2 hidden h-5 select-none text-muted-foreground items-center gap-1 rounded border border-border bg-muted px-1.5 font-mono text-[10px] font-medium opacity-100 sm:flex group-hover:bg-accent group-hover:text-accent-foreground">
-<span class="text-xs">⌘</span>
-    K
-  </kbd>
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="AI-powered Cyber Threat Intelligence &amp; Hunting Platform of the Thales Group CERT">
+      
+      
+      
+        <link rel="canonical" href="https://thalesgroup-cert.github.io/Watcher/">
+      
+      
+      
+      
+      
+        <link rel="next" href="./guide/install-watcher/launch-watcher/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="./assets/Watcher-favicon.ico">
+      <meta name="generator" content="zensical-0.1.3">
+    
+    
+      
+        <title>Home - Watcher</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="./assets/stylesheets/classic/main.0006804e.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="./assets/stylesheets/classic/palette.813d4b3f.min.css">
+      
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,500,500i,700,700i%7CRoboto+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL(".",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce(((e,t)=>(e<<5)-e+t.charCodeAt(0)),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow md-header--lifted" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="" title="Watcher" class="md-header__button md-logo" aria-label="Watcher" data-md-component="logo">
+      
+  <img src="./assets/Watcher-logo-documentation.png" alt="Watcher">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Watcher
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Home
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
 </form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+          <span class="md-visually-hidden">Search</span>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
 </div>
-<nav class="flex items-center gap-1">
-<a href="https://github.com/thalesgroup-cert/Watcher" rel="noopener nofollow" title="Visit Watcher on GitHub">
-<div class="inline-flex items-center justify-center px-0 text-sm font-medium transition-colors rounded-md hover:bg-accent hover:text-accent-foreground h-9 w-9">
-<svg fill="currentColor" height="16px" style="margin-top:-2px;display:inline" viewbox="0 0 45 44" xmlns="http://www.w3.org/2000/svg"><path clip-rule="evenodd" d="M22.477.927C10.485.927.76 10.65.76 22.647c0 9.596 6.223 17.736 14.853 20.608 1.087.2 1.483-.47 1.483-1.047 0-.516-.019-1.881-.03-3.693-6.04 1.312-7.315-2.912-7.315-2.912-.988-2.51-2.412-3.178-2.412-3.178-1.972-1.346.149-1.32.149-1.32 2.18.154 3.327 2.24 3.327 2.24 1.937 3.318 5.084 2.36 6.321 1.803.197-1.403.759-2.36 1.379-2.903-4.823-.548-9.894-2.412-9.894-10.734 0-2.37.847-4.31 2.236-5.828-.224-.55-.969-2.759.214-5.748 0 0 1.822-.584 5.972 2.226 1.732-.482 3.59-.722 5.437-.732 1.845.01 3.703.25 5.437.732 4.147-2.81 5.967-2.226 5.967-2.226 1.185 2.99.44 5.198.217 5.748 1.392 1.517 2.232 3.457 2.232 5.828 0 8.344-5.078 10.18-9.916 10.717.779.67 1.474 1.996 1.474 4.021 0 2.904-.027 5.247-.027 5.96 0 .58.392 1.256 1.493 1.044C37.981 40.375 44.2 32.24 44.2 22.647c0-11.996-9.726-21.72-21.722-21.72" fill="currentColor" fill-rule="evenodd"></path></svg>
-</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/thalesgroup-cert/Watcher" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    thalesgroup-cert/Watcher
+  </div>
 </a>
-<button @click="darkMode = !darkMode" class="relative inline-flex items-center justify-center px-0 text-sm font-medium transition-colors rounded-md hover:bg-accent hover:text-accent-foreground h-9 w-9" title="Toggle color scheme" type="button">
-<svg class="absolute transition-all scale-100 rotate-0 dark:-rotate-90 dark:scale-0" fill="currentColor" height="16" viewbox="0 96 960 960" width="16" xmlns="http://www.w3.org/2000/svg">
-<path d="M480 685q45.456 0 77.228-31.772Q589 621.456 589 576q0-45.456-31.772-77.228Q525.456 467 480 467q-45.456 0-77.228 31.772Q371 530.544 371 576q0 45.456 31.772 77.228Q434.544 685 480 685Zm0 91q-83 0-141.5-58.5T280 576q0-83 58.5-141.5T480 376q83 0 141.5 58.5T680 576q0 83-58.5 141.5T480 776ZM80 621.5q-19.152 0-32.326-13.174T34.5 576q0-19.152 13.174-32.326T80 530.5h80q19.152 0 32.326 13.174T205.5 576q0 19.152-13.174 32.326T160 621.5H80Zm720 0q-19.152 0-32.326-13.174T754.5 576q0-19.152 13.174-32.326T800 530.5h80q19.152 0 32.326 13.174T925.5 576q0 19.152-13.174 32.326T880 621.5h-80Zm-320-320q-19.152 0-32.326-13.174T434.5 256v-80q0-19.152 13.174-32.326T480 130.5q19.152 0 32.326 13.174T525.5 176v80q0 19.152-13.174 32.326T480 301.5Zm0 720q-19.152 0-32.326-13.17Q434.5 995.152 434.5 976v-80q0-19.152 13.174-32.326T480 850.5q19.152 0 32.326 13.174T525.5 896v80q0 19.152-13.174 32.33-13.174 13.17-32.326 13.17ZM222.174 382.065l-43-42Q165.5 327.391 166 308.239t13.174-33.065q13.435-13.674 32.587-13.674t32.065 13.674l42.239 43q12.674 13.435 12.555 31.706-.12 18.272-12.555 31.946-12.674 13.674-31.445 13.413-18.772-.261-32.446-13.174Zm494 494.761-42.239-43q-12.674-13.435-12.674-32.087t12.674-31.565Q686.609 756.5 705.38 757q18.772.5 32.446 13.174l43 41.761Q794.5 824.609 794 843.761t-13.174 33.065Q767.391 890.5 748.239 890.5t-32.065-13.674Zm-42-494.761Q660.5 369.391 661 350.62q.5-18.772 13.174-32.446l41.761-43Q728.609 261.5 747.761 262t33.065 13.174q13.674 13.435 13.674 32.587t-13.674 32.065l-43 42.239q-13.435 12.674-31.706 12.555-18.272-.12-31.946-12.555Zm-495 494.761Q165.5 863.391 165.5 844.239t13.674-32.065l43-42.239q13.435-12.674 32.087-12.674t31.565 12.674Q299.5 782.609 299 801.38q-.5 18.772-13.174 32.446l-41.761 43Q231.391 890.5 212.239 890t-33.065-13.174ZM480 576Z"></path>
-</svg>
-<svg class="absolute transition-all scale-0 rotate-90 dark:rotate-0 dark:scale-100" fill="currentColor" height="16" viewbox="0 96 960 960" width="16" xmlns="http://www.w3.org/2000/svg">
-<path d="M480 936q-151 0-255.5-104.5T120 576q0-138 90-239.5T440 218q25-3 39 18t-1 44q-17 26-25.5 55t-8.5 61q0 90 63 153t153 63q31 0 61.5-9t54.5-25q21-14 43-1.5t19 39.5q-14 138-117.5 229T480 936Zm0-80q88 0 158-48.5T740 681q-20 5-40 8t-40 3q-123 0-209.5-86.5T364 396q0-20 3-40t8-40q-78 32-126.5 102T200 576q0 116 82 198t198 82Zm-10-270Z"></path>
-</svg>
-</button>
+      
+    </div>
+  </nav>
+  
+    
+      
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+    
+  
+  
+    <li class="md-tabs__item md-tabs__item--active">
+      <a href="" class="md-tabs__link">
+        
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="./guide/install-watcher/launch-watcher/" class="md-tabs__link">
+          
+  
+  Install Watcher
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="./guide/use-watcher/user-enrollment/" class="md-tabs__link">
+          
+  
+  Use Watcher
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="./guide/update-watcher/" class="md-tabs__link">
+          
+  
+  Update Watcher
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="./guide/developers/" class="md-tabs__link">
+          
+  
+  Developers
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="./reference/" class="md-tabs__link">
+          
+  
+  Code reference
+
+        </a>
+      </li>
+    
+  
+
+      
+    </ul>
+  </div>
 </nav>
-</div>
-</div>
+    
+  
 </header>
-<div class="flex-1"><div class="container md:grid md:grid-cols-[220px_minmax(0,1fr)] md:gap-6 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-10"><aside :aria-hidden="!showSidebar" :class="{ 'translate-x-0': showSidebar }" class="fixed inset-y-0 left-0 md:top-14 z-50 md:z-30 bg-background md:bg-transparent transition-all duration-100 -translate-x-full md:translate-x-0 ml-0 p-6 md:p-0 md:-ml-2 md:h-[calc(100vh-3.5rem)] w-5/6 md:w-full overflow-y-auto border-r border-border md:sticky" id="left-sidebar">
-<a class="justify-start text-sm md:!hidden bg-background" href="#">
-<img alt="Logo" class="mr-2 dark:invert" height="16" src="_static/Watcher-logo-documentation.png" width="16"/><span class="font-bold text-clip whitespace-nowrap">Watcher 3.8.0 documentation</span>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="" title="Watcher" class="md-nav__button md-logo" aria-label="Watcher" data-md-component="logo">
+      
+  <img src="./assets/Watcher-logo-documentation.png" alt="Watcher">
+
+    </a>
+    Watcher
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/thalesgroup-cert/Watcher" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    thalesgroup-cert/Watcher
+  </div>
 </a>
-<div class="relative overflow-hidden md:overflow-auto my-4 md:my-0">
-<div class="overflow-y-auto h-full w-full relative pr-6"><nav class="table w-full min-w-full my-6 lg:my-8">
-<p class="caption" role="heading"><span class="caption-text">Contents:</span></p>
-<ul>
-<li class="toctree-l1"><a class="reference internal" href="README.html">Install Watcher</a></li>
-<li class="toctree-l1"><a class="reference internal" href="README.html#use-watcher">Use Watcher</a></li>
-<li class="toctree-l1"><a class="reference internal" href="README.html#update-watcher">Update Watcher</a></li>
-<li class="toctree-l1"><a class="reference internal" href="README.html#developers">Developers</a></li>
-<li class="toctree-l1"><a class="reference internal" href="modules/common_misp.html">MISP API</a></li>
-<li class="toctree-l1"><a class="reference internal" href="modules/common_core.html">Common - Core Algorithm</a></li>
-<li class="toctree-l1"><a class="reference internal" href="modules/threats_watcher_core.html">Threats Watcher - Core Algorithm</a></li>
-<li class="toctree-l1"><a class="reference internal" href="modules/data_leak_core.html">Data Leak - Core Algorithm</a></li>
-<li class="toctree-l1"><a class="reference internal" href="modules/site_monitoring_core.html">Site Monitoring - Core Algorithm</a></li>
-<li class="toctree-l1"><a class="reference internal" href="modules/dns_finder_core.html">DNS Finder - Core Algorithm</a></li>
-<li class="toctree-l1"><a class="reference internal" href="modules/cyber_watch_core.html">Cyber Watch - Core Algorithm</a></li>
-</ul>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+        <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+      
+        
+      
+      
+      <a href="" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Home
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Install Watcher
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Install Watcher
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/install-watcher/launch-watcher/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Launch watcher
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/install-watcher/static-configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Static configuration
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/install-watcher/troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Troubleshooting
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Use Watcher
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Use Watcher
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/use-watcher/user-enrollment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  User enrollment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/use-watcher/subscribe-to-notifications/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Subscribe to notifications
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/use-watcher/add-your-rss-source-to-threats-detection/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Add your RSS source to Threats Detection
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/use-watcher/manage-legitimate-domains/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Manage Legitimate Domains
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/use-watcher/api-key-creation--management/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  API Key Creation & Management
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/use-watcher/thehive-export/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  TheHive Export
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/use-watcher/misp-export/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  MISP Export
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/use-watcher/dns-threats/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  DNS Threats
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/use-watcher/data-leak/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Data Leak
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/use-watcher/remove--add-to-blocklist/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Remove & Add to Blocklist
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/use-watcher/overview/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Overview
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/use-watcher/cyberwatch-module/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  CyberWatch Module
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/use-watcher/monitored-pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Monitored Pages
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/use-watcher/udrp-tracking/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  UDRP Tracking
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/use-watcher/user-profile-page/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  User Profile Page
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/use-watcher/connectors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Connectors
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/use-watcher/ai-powered-threat-intelligence/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  AI-Powered Threat Intelligence
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/use-watcher/user-interface-customization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  User Interface Customization
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/use-watcher/archived-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Archived Alerts
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Update Watcher
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Update Watcher
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/update-watcher/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Introduction
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/update-watcher/update-process/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Update Process
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/update-watcher/managing-breaking-changes-optional/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Managing Breaking Changes (optional)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Developers
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_5">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Developers
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/developers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Introduction
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/developers/open-a-pull-request-pr-to-contribute-to-this-project/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Open a Pull Request (PR) to contribute to this project
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/developers/setup-watcher-environment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Setup Watcher environment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/developers/deploy-a-simple-smtp-server-to-test-the-email-notifications/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Deploy a simple SMTP server to test the email notifications
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/developers/unit-testing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Unit Testing
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/developers/modify-the-frontend/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Modify the frontend
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/developers/migrations-change-the-database-schema/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Migrations: Change the database schema
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./guide/developers/build-the-documentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Build the documentation
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Code reference
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_6">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Code reference
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Overview
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./reference/threats_watcher_core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Threats Watcher
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./reference/data_leak_core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Data Leak
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./reference/site_monitoring_core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Site Monitoring
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./reference/dns_finder_core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  DNS Finder
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./reference/cyber_watch_core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Cyber Watch
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./reference/connectors_core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Connectors
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./reference/connectors_notifications_store/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Notifications
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./reference/connectors_notifications_catalogue/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Notification types
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./reference/llm_gateway_router/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  AI gateway
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./reference/threats_watcher_summary_manager/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  AI summaries
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./reference/threats_watcher_source_health/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Source health
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./reference/site_monitoring_udrp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  UDRP
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./reference/dns_finder_threats/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  DNS threats
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./reference/common_core/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Common
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./reference/common_misp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  MISP
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+  </ul>
 </nav>
-</div>
-</div>
-<button @click="showSidebar = false" class="absolute md:hidden right-4 top-4 rounded-sm opacity-70 transition-opacity hover:opacity-100" type="button">
-<svg class="h-4 w-4" fill="currentColor" height="24" stroke="none" viewbox="0 96 960 960" width="24" xmlns="http://www.w3.org/2000/svg">
-<path d="M480 632 284 828q-11 11-28 11t-28-11q-11-11-11-28t11-28l196-196-196-196q-11-11-11-28t11-28q11-11 28-11t28 11l196 196 196-196q11-11 28-11t28 11q11 11 11 28t-11 28L536 576l196 196q11 11 11 28t-11 28q-11 11-28 11t-28-11L480 632Z"></path>
-</svg>
-</button>
-</aside>
-<main class="relative py-6 lg:gap-10 lg:py-8 xl:grid xl:grid-cols-[1fr_300px]">
-<div class="w-full min-w-0 mx-auto">
-<div id="content" role="main">
-<section id="welcome-to-watcher-s-documentation">
-<h1>Welcome to Watcher’s documentation!<a class="headerlink" href="#welcome-to-watcher-s-documentation" title="Link to this heading"><svg height="1em" viewbox="0 0 24 24" width="1em" xmlns="http://www.w3.org/2000/svg"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"></path></svg></a></h1>
-<div class="toctree-wrapper compound">
-<p class="caption" role="heading"><span class="caption-text">Contents:</span></p>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+  
+  
+
+
+<h1 id="watcher">Watcher<a class="headerlink" href="#watcher" title="Permanent link">&para;</a></h1>
+<p>Watcher is the AI-powered Cyber Threat Intelligence &amp; Hunting Platform of the <a href="https://github.com/thalesgroup-cert">Thales Group CERT</a>. It watches what is aimed at an organisation: trending vulnerabilities and ransomware, advisories from the CERTs, look-alike domains, data leaks and changes on the sites it follows, then sends what it finds to TheHive, MISP, Slack, Citadel or by e-mail.</p>
+<p align="center">
+    <img alt="A tour of Watcher" src="assets/gifs/watcher-demo.gif" width="90%">
+</p>
+
+<div class="grid cards">
 <ul>
-<li class="toctree-l1"><a class="reference internal" href="README.html">Install Watcher</a><ul>
-<li class="toctree-l2"><a class="reference internal" href="README.html#prerequisites">Prerequisites</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#launch-watcher">Launch watcher</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#static-configuration">Static configuration</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#troubleshooting">Troubleshooting</a></li>
-</ul>
-</li>
-<li class="toctree-l1"><a class="reference internal" href="README.html#use-watcher">Use Watcher</a><ul>
-<li class="toctree-l2"><a class="reference internal" href="README.html#user-enrollment">User enrollment</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#subscribe-to-notifications">Subscribe to notifications</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#add-your-rss-source-to-threats-detection">Add your RSS source to Threats Detection</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#manage-legitimate-domains">Manage Legitimate Domains</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#api-key-creation-management">API Key Creation &amp; Management</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#thehive-export">TheHive Export</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#misp-export">MISP Export</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#remove-add-to-blocklist">Remove &amp; Add to Blocklist</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#cyberwatch-module">CyberWatch Module</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#udrp-tracking">UDRP Tracking</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#user-profile-page">User Profile Page</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#connectors">Connectors</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#ai-powered-threat-intelligence">AI-Powered Threat Intelligence</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#user-interface-customization">User Interface Customization</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#archived-alerts">Archived Alerts</a></li>
-</ul>
-</li>
-<li class="toctree-l1"><a class="reference internal" href="README.html#update-watcher">Update Watcher</a><ul>
-<li class="toctree-l2"><a class="reference internal" href="README.html#update-process">Update Process</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#migrate-populate-the-database-mandatory">Migrate &amp; Populate the database (mandatory)</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#managing-breaking-changes-optional">Managing Breaking Changes (optional)</a></li>
-</ul>
-</li>
-<li class="toctree-l1"><a class="reference internal" href="README.html#developers">Developers</a><ul>
-<li class="toctree-l2"><a class="reference internal" href="README.html#open-a-pull-request-pr-to-contribute-to-this-project">Open a Pull Request (PR) to contribute to this project</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#setup-watcher-environment">Setup Watcher environment</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#deploy-a-simple-smtp-server-to-test-the-email-notifications">Deploy a simple SMTP server to test the email notifications</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#unit-testing">Unit Testing</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#modify-the-frontend">Modify the frontend</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#migrations-change-the-database-schema">Migrations: Change the database schema</a></li>
-<li class="toctree-l2"><a class="reference internal" href="README.html#build-the-documentation">Build the documentation</a></li>
-</ul>
-</li>
-<li class="toctree-l1"><a class="reference internal" href="modules/common_misp.html">MISP API</a><ul>
-<li class="toctree-l2"><a class="reference internal" href="modules/common_misp.html#Watcher.common.misp.create_misp_tags"><code class="docutils literal notranslate"><span class="pre">create_misp_tags()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/common_misp.html#Watcher.common.misp.create_objects"><code class="docutils literal notranslate"><span class="pre">create_objects()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/common_misp.html#Watcher.common.misp.create_or_update_objects"><code class="docutils literal notranslate"><span class="pre">create_or_update_objects()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/common_misp.html#Watcher.common.misp.create_takeover_objects"><code class="docutils literal notranslate"><span class="pre">create_takeover_objects()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/common_misp.html#Watcher.common.misp.find_domain_object"><code class="docutils literal notranslate"><span class="pre">find_domain_object()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/common_misp.html#Watcher.common.misp.get_misp_uuid"><code class="docutils literal notranslate"><span class="pre">get_misp_uuid()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/common_misp.html#Watcher.common.misp.update_misp_uuid"><code class="docutils literal notranslate"><span class="pre">update_misp_uuid()</span></code></a></li>
-</ul>
-</li>
-<li class="toctree-l1"><a class="reference internal" href="modules/common_core.html">Common - Core Algorithm</a><ul>
-<li class="toctree-l2"><a class="reference internal" href="modules/common_core.html#Watcher.common.core.clean_html_for_email"><code class="docutils literal notranslate"><span class="pre">clean_html_for_email()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/common_core.html#Watcher.common.core.collect_observables"><code class="docutils literal notranslate"><span class="pre">collect_observables()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/common_core.html#Watcher.common.core.generate_ref"><code class="docutils literal notranslate"><span class="pre">generate_ref()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/common_core.html#Watcher.common.core.html_to_citadel_html"><code class="docutils literal notranslate"><span class="pre">html_to_citadel_html()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/common_core.html#Watcher.common.core.html_to_slack_attachments"><code class="docutils literal notranslate"><span class="pre">html_to_slack_attachments()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/common_core.html#Watcher.common.core.remove_html_tags"><code class="docutils literal notranslate"><span class="pre">remove_html_tags()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/common_core.html#Watcher.common.core.send_app_specific_notifications"><code class="docutils literal notranslate"><span class="pre">send_app_specific_notifications()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/common_core.html#Watcher.common.core.send_app_specific_notifications_group"><code class="docutils literal notranslate"><span class="pre">send_app_specific_notifications_group()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/common_core.html#Watcher.common.core.send_only_thehive_notifications"><code class="docutils literal notranslate"><span class="pre">send_only_thehive_notifications()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/common_core.html#Watcher.common.core.start_scheduler"><code class="docutils literal notranslate"><span class="pre">start_scheduler()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/common_core.html#Watcher.common.core.update_all_ssl_certificates"><code class="docutils literal notranslate"><span class="pre">update_all_ssl_certificates()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/common_core.html#Watcher.common.core.update_legitimate_domains_rdap_data"><code class="docutils literal notranslate"><span class="pre">update_legitimate_domains_rdap_data()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/common_core.html#Watcher.common.core.update_legitimate_domains_ssl_data"><code class="docutils literal notranslate"><span class="pre">update_legitimate_domains_ssl_data()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/common_core.html#Watcher.common.core.update_monitored_sites_rdap_data"><code class="docutils literal notranslate"><span class="pre">update_monitored_sites_rdap_data()</span></code></a></li>
-</ul>
-</li>
-<li class="toctree-l1"><a class="reference internal" href="modules/threats_watcher_core.html">Threats Watcher - Core Algorithm</a><ul>
-<li class="toctree-l2"><a class="reference internal" href="modules/threats_watcher_core.html#Watcher.threats_watcher.core.cleanup"><code class="docutils literal notranslate"><span class="pre">cleanup()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/threats_watcher_core.html#Watcher.threats_watcher.core.extract_entities_and_threats"><code class="docutils literal notranslate"><span class="pre">extract_entities_and_threats()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/threats_watcher_core.html#Watcher.threats_watcher.core.fetch_last_posts"><code class="docutils literal notranslate"><span class="pre">fetch_last_posts()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/threats_watcher_core.html#Watcher.threats_watcher.core.focus_five_letters"><code class="docutils literal notranslate"><span class="pre">focus_five_letters()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/threats_watcher_core.html#Watcher.threats_watcher.core.focus_on_top"><code class="docutils literal notranslate"><span class="pre">focus_on_top()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/threats_watcher_core.html#Watcher.threats_watcher.core.get_confidence_score"><code class="docutils literal notranslate"><span class="pre">get_confidence_score()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/threats_watcher_core.html#Watcher.threats_watcher.core.get_normalized_domain"><code class="docutils literal notranslate"><span class="pre">get_normalized_domain()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/threats_watcher_core.html#Watcher.threats_watcher.core.get_pre_redirect_domain"><code class="docutils literal notranslate"><span class="pre">get_pre_redirect_domain()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/threats_watcher_core.html#Watcher.threats_watcher.core.load_feeds"><code class="docutils literal notranslate"><span class="pre">load_feeds()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/threats_watcher_core.html#Watcher.threats_watcher.core.main_watch"><code class="docutils literal notranslate"><span class="pre">main_watch()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/threats_watcher_core.html#Watcher.threats_watcher.core.reliability_score"><code class="docutils literal notranslate"><span class="pre">reliability_score()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/threats_watcher_core.html#Watcher.threats_watcher.core.remove_banned_words"><code class="docutils literal notranslate"><span class="pre">remove_banned_words()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/threats_watcher_core.html#Watcher.threats_watcher.core.send_threats_watcher_notifications"><code class="docutils literal notranslate"><span class="pre">send_threats_watcher_notifications()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/threats_watcher_core.html#Watcher.threats_watcher.core.start_scheduler"><code class="docutils literal notranslate"><span class="pre">start_scheduler()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/threats_watcher_core.html#Watcher.threats_watcher.core.tokenize_count_urls"><code class="docutils literal notranslate"><span class="pre">tokenize_count_urls()</span></code></a></li>
-</ul>
-</li>
-<li class="toctree-l1"><a class="reference internal" href="modules/data_leak_core.html">Data Leak - Core Algorithm</a><ul>
-<li class="toctree-l2"><a class="reference internal" href="modules/data_leak_core.html#Watcher.data_leak.core.SearxError"><code class="docutils literal notranslate"><span class="pre">SearxError</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/data_leak_core.html#Watcher.data_leak.core.check_keywords"><code class="docutils literal notranslate"><span class="pre">check_keywords()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/data_leak_core.html#Watcher.data_leak.core.check_pastebin"><code class="docutils literal notranslate"><span class="pre">check_pastebin()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/data_leak_core.html#Watcher.data_leak.core.check_searx"><code class="docutils literal notranslate"><span class="pre">check_searx()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/data_leak_core.html#Watcher.data_leak.core.check_urls"><code class="docutils literal notranslate"><span class="pre">check_urls()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/data_leak_core.html#Watcher.data_leak.core.cleanup"><code class="docutils literal notranslate"><span class="pre">cleanup()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/data_leak_core.html#Watcher.data_leak.core.main_data_leak"><code class="docutils literal notranslate"><span class="pre">main_data_leak()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/data_leak_core.html#Watcher.data_leak.core.send_data_leak_notifications"><code class="docutils literal notranslate"><span class="pre">send_data_leak_notifications()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/data_leak_core.html#Watcher.data_leak.core.send_data_leak_notifications_group"><code class="docutils literal notranslate"><span class="pre">send_data_leak_notifications_group()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/data_leak_core.html#Watcher.data_leak.core.start_scheduler"><code class="docutils literal notranslate"><span class="pre">start_scheduler()</span></code></a></li>
-</ul>
-</li>
-<li class="toctree-l1"><a class="reference internal" href="modules/site_monitoring_core.html">Site Monitoring - Core Algorithm</a><ul>
-<li class="toctree-l2"><a class="reference internal" href="modules/site_monitoring_core.html#Watcher.site_monitoring.core.check_content"><code class="docutils literal notranslate"><span class="pre">check_content()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/site_monitoring_core.html#Watcher.site_monitoring.core.check_ip"><code class="docutils literal notranslate"><span class="pre">check_ip()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/site_monitoring_core.html#Watcher.site_monitoring.core.check_mail"><code class="docutils literal notranslate"><span class="pre">check_mail()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/site_monitoring_core.html#Watcher.site_monitoring.core.content_fingerprint"><code class="docutils literal notranslate"><span class="pre">content_fingerprint()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/site_monitoring_core.html#Watcher.site_monitoring.core.create_alert"><code class="docutils literal notranslate"><span class="pre">create_alert()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/site_monitoring_core.html#Watcher.site_monitoring.core.create_banner_alert"><code class="docutils literal notranslate"><span class="pre">create_banner_alert()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/site_monitoring_core.html#Watcher.site_monitoring.core.create_rdap_alert"><code class="docutils literal notranslate"><span class="pre">create_rdap_alert()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/site_monitoring_core.html#Watcher.site_monitoring.core.known_networks"><code class="docutils literal notranslate"><span class="pre">known_networks()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/site_monitoring_core.html#Watcher.site_monitoring.core.monitoring_check"><code class="docutils literal notranslate"><span class="pre">monitoring_check()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/site_monitoring_core.html#Watcher.site_monitoring.core.monitoring_init"><code class="docutils literal notranslate"><span class="pre">monitoring_init()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/site_monitoring_core.html#Watcher.site_monitoring.core.perform_site_rdap_lookup"><code class="docutils literal notranslate"><span class="pre">perform_site_rdap_lookup()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/site_monitoring_core.html#Watcher.site_monitoring.core.previous_alert"><code class="docutils literal notranslate"><span class="pre">previous_alert()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/site_monitoring_core.html#Watcher.site_monitoring.core.remember_networks"><code class="docutils literal notranslate"><span class="pre">remember_networks()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/site_monitoring_core.html#Watcher.site_monitoring.core.send_website_monitoring_notifications"><code class="docutils literal notranslate"><span class="pre">send_website_monitoring_notifications()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/site_monitoring_core.html#Watcher.site_monitoring.core.sites_initializing"><code class="docutils literal notranslate"><span class="pre">sites_initializing()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/site_monitoring_core.html#Watcher.site_monitoring.core.start_scheduler"><code class="docutils literal notranslate"><span class="pre">start_scheduler()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/site_monitoring_core.html#Watcher.site_monitoring.core.tlsh_score"><code class="docutils literal notranslate"><span class="pre">tlsh_score()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/site_monitoring_core.html#Watcher.site_monitoring.core.update_site_monitoring_rdap_data"><code class="docutils literal notranslate"><span class="pre">update_site_monitoring_rdap_data()</span></code></a></li>
-</ul>
-</li>
-<li class="toctree-l1"><a class="reference internal" href="modules/dns_finder_core.html">DNS Finder - Core Algorithm</a><ul>
-<li class="toctree-l2"><a class="reference internal" href="modules/dns_finder_core.html#Watcher.dns_finder.core.certificate_domains"><code class="docutils literal notranslate"><span class="pre">certificate_domains()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/dns_finder_core.html#Watcher.dns_finder.core.check_dangling_status"><code class="docutils literal notranslate"><span class="pre">check_dangling_status()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/dns_finder_core.html#Watcher.dns_finder.core.check_dnstwist"><code class="docutils literal notranslate"><span class="pre">check_dnstwist()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/dns_finder_core.html#Watcher.dns_finder.core.clean_wildcard_domain"><code class="docutils literal notranslate"><span class="pre">clean_wildcard_domain()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/dns_finder_core.html#Watcher.dns_finder.core.evaluate_dangling_subdomain"><code class="docutils literal notranslate"><span class="pre">evaluate_dangling_subdomain()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/dns_finder_core.html#Watcher.dns_finder.core.extract_certificate_metadata"><code class="docutils literal notranslate"><span class="pre">extract_certificate_metadata()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/dns_finder_core.html#Watcher.dns_finder.core.get_monitored"><code class="docutils literal notranslate"><span class="pre">get_monitored()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/dns_finder_core.html#Watcher.dns_finder.core.in_dns_monitored"><code class="docutils literal notranslate"><span class="pre">in_dns_monitored()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/dns_finder_core.html#Watcher.dns_finder.core.invalidate_monitored_cache"><code class="docutils literal notranslate"><span class="pre">invalidate_monitored_cache()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/dns_finder_core.html#Watcher.dns_finder.core.is_legitimate_domain"><code class="docutils literal notranslate"><span class="pre">is_legitimate_domain()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/dns_finder_core.html#Watcher.dns_finder.core.load_dangling_fingerprints"><code class="docutils literal notranslate"><span class="pre">load_dangling_fingerprints()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/dns_finder_core.html#Watcher.dns_finder.core.main_certificate_transparency"><code class="docutils literal notranslate"><span class="pre">main_certificate_transparency()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/dns_finder_core.html#Watcher.dns_finder.core.main_dns_twist"><code class="docutils literal notranslate"><span class="pre">main_dns_twist()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/dns_finder_core.html#Watcher.dns_finder.core.match_fingerprint"><code class="docutils literal notranslate"><span class="pre">match_fingerprint()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/dns_finder_core.html#Watcher.dns_finder.core.print_callback"><code class="docutils literal notranslate"><span class="pre">print_callback()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/dns_finder_core.html#Watcher.dns_finder.core.recheck_dangling_subdomains"><code class="docutils literal notranslate"><span class="pre">recheck_dangling_subdomains()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/dns_finder_core.html#Watcher.dns_finder.core.resolve_cname_chain"><code class="docutils literal notranslate"><span class="pre">resolve_cname_chain()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/dns_finder_core.html#Watcher.dns_finder.core.scan_certificate_domain"><code class="docutils literal notranslate"><span class="pre">scan_certificate_domain()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/dns_finder_core.html#Watcher.dns_finder.core.send_dns_finder_notifications"><code class="docutils literal notranslate"><span class="pre">send_dns_finder_notifications()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/dns_finder_core.html#Watcher.dns_finder.core.send_dns_finder_notifications_group"><code class="docutils literal notranslate"><span class="pre">send_dns_finder_notifications_group()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/dns_finder_core.html#Watcher.dns_finder.core.start_scheduler"><code class="docutils literal notranslate"><span class="pre">start_scheduler()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/dns_finder_core.html#Watcher.dns_finder.core.track_dangling_subdomain"><code class="docutils literal notranslate"><span class="pre">track_dangling_subdomain()</span></code></a></li>
-</ul>
-</li>
-<li class="toctree-l1"><a class="reference internal" href="modules/cyber_watch_core.html">Cyber Watch - Core Algorithm</a><ul>
-<li class="toctree-l2"><a class="reference internal" href="modules/cyber_watch_core.html#Watcher.cyber_watch.core.fetch_latest_cves"><code class="docutils literal notranslate"><span class="pre">fetch_latest_cves()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/cyber_watch_core.html#Watcher.cyber_watch.core.fetch_ransomlook_data"><code class="docutils literal notranslate"><span class="pre">fetch_ransomlook_data()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/cyber_watch_core.html#Watcher.cyber_watch.core.fetch_ransomware_data"><code class="docutils literal notranslate"><span class="pre">fetch_ransomware_data()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/cyber_watch_core.html#Watcher.cyber_watch.core.send_cyber_watch_notifications"><code class="docutils literal notranslate"><span class="pre">send_cyber_watch_notifications()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="modules/cyber_watch_core.html#Watcher.cyber_watch.core.start_scheduler"><code class="docutils literal notranslate"><span class="pre">start_scheduler()</span></code></a></li>
-</ul>
-</li>
+<li><strong><a href="guide/install-watcher/launch-watcher/">Install</a></strong>: run Watcher with Docker in ten minutes.</li>
+<li><strong><a href="guide/use-watcher/user-enrollment/">Use</a></strong>: the modules, the connectors, the AI summaries.</li>
+<li><strong><a href="guide/update-watcher/">Update</a></strong>: move to a new version without losing data.</li>
+<li><strong><a href="guide/developers/">Developers</a></strong>: contribute, test, build the front.</li>
+<li><strong><a href="reference/">Code reference</a></strong>: the functions of every module.</li>
 </ul>
 </div>
-</section>
-</div><div class="flex justify-between items-center pt-6 mt-12 border-t border-border gap-4">
-<div class="ml-auto">
-<a class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors border border-input hover:bg-accent hover:text-accent-foreground py-2 px-4" href="README.html">
-        Install Watcher
-        <svg class="ml-2 h-4 w-4" fill="none" height="24" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg">
-<polyline points="9 18 15 12 9 6"></polyline>
-</svg>
-</a>
-</div>
-</div></div>
-</main>
-</div>
-</div><footer class="py-6 border-t border-border md:py-0">
-<div class="container flex flex-col items-center justify-between gap-4 md:h-24 md:flex-row">
-<div class="flex flex-col items-center gap-4 px-8 md:flex-row md:gap-2 md:px-0">
-<p class="text-sm leading-loose text-center text-muted-foreground md:text-left">© 2026 - Thales CERT Built with <a class="font-medium underline underline-offset-4" href="https://www.sphinx-doc.org" rel="noreferrer">Sphinx 9.1.0</a></p>
-</div>
-</div>
-</footer>
-</div><button :class="{'opacity-0 invisible' : !showScrollTop}" @click="window.scrollTo({top: 0, behavior: 'smooth'})" class="fixed bottom-8 right-8 p-2 z-10 rounded-sm bg-gray-700 text-xs text-white transition-all duration-1000 hover:bg-gray-950 focus:bg-gray-950" id="scrolltop" x-cloak="">
-<svg aria-hidden="true" class="inline fill-current mb-[2px]" height="14" viewbox="0 96 960 960" width="14" xmlns="http://www.w3.org/2000/svg">
-<path d="M450 896V370L202 618l-42-42 320-320 320 320-42 42-248-248v526h-60Z"></path>
-</svg>
+<p>Source and issues: <a href="https://github.com/thalesgroup-cert/Watcher">github.com/thalesgroup-cert/Watcher</a>.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
   Back to top
 </button>
-<script src="_static/documentation_options.js?v=948f11bf"></script>
-<script src="_static/doctools.js?v=fd6eb6e6"></script>
-<script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
-<script defer="defer" src="_static/theme.js?v=5db23cf8"></script>
-</body>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+        
+          
+          <a href="./guide/install-watcher/launch-watcher/" class="md-footer__link md-footer__link--next" aria-label="Next: Launch watcher">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Launch watcher
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      2026 - Thales CERT
+    </div>
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":".","features":["navigation.tabs","navigation.tabs.sticky","navigation.sections","navigation.top","navigation.footer","search.highlight","search.suggest","content.code.copy"],"redirect":null,"search":"./assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
+    
+    
+      <script src="./assets/javascripts/bundle.9e76c64c.min.js"></script>
+      
+      
+    
+  </body>
 </html>
