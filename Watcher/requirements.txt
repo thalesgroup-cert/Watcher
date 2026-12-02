@@ -1,7 +1,7 @@
 # Web Framework and Application Enhancements
 drf-spectacular==0.30.0
 mysqlclient==2.3.2
-django==6.0.10
+django==6.0.11
 django-mysql==4.19.0
 djangorestframework==3.18.3
 django-rest-knox==6.0.0

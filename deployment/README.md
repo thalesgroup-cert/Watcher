@@ -61,6 +61,21 @@ Equivalent manual start:
 docker compose --env-file .env up -d
 ```
 
+## Update
+
+Keep your `.env` files (never copy `.env.example` over them) and add the variables you miss by hand. Then:
+
+```bash
+make backup
+git fetch --tags && git checkout <release>
+make down
+make pull
+make migrate
+make up
+```
+
+`make deploy` does the same in one go (pull, build, stop, migrate, start). The notes of each release say what else to do.
+
 ## Project structure
 
 ```
@@ -118,8 +133,10 @@ start.
 - Set `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` in `deployment/.env`. That file is
   loaded **last**, so it wins over `${WATCHER_PATH}/.env` on every key they share, and it
   is the one the compose file reads for `${NO_PROXY}`.
-- The `watcher` container always bypasses the proxy for `searxng`, `db_watcher` and
-  `certstream`: there is no need to list them in `NO_PROXY`.
+- The `watcher` container always bypasses the proxy for `searxng`, `db_watcher`,
+  `certstream`, `screenshotter` and `llm`: there is no need to list them in `NO_PROXY`.
+- The `llm` container (local AI) downloads its model from Hugging Face at its first start:
+  behind a proxy, `HTTPS_PROXY` must let it through.
 - **SearxNG settings.** `SEARX_PATH` must be the directory that directly contains
   `settings.yml` (`../Searx/searx`). If it is not, SearxNG generates its own default
   `settings.yml`, which only allows the HTML format: it answers HTTP 403 to the JSON API
