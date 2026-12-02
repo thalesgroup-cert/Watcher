@@ -295,6 +295,7 @@ Threats Watcher reads the title of every article with a small entity model (`dsl
 - The end line of the job says what it did: `titles` (looked at), `titles_analyzed` (given to the model), `titles_cached` (already known), and `ner_unavailable` when the model could not be loaded (the words of the run are then not counted).
 - The jobs that run every 15 or 30 minutes start on their own minute (3, 6, 9, 11, 2...) instead of all on the same second, and the model uses at most `NER_TORCH_THREADS` cores: the web interface stays responsive while a run is under way.
 - To build a smaller image that downloads the models at their first use: `docker build --build-arg PRELOAD_HF_MODELS=false .`
+- **Another model for the local AI**: set `LOCAL_LLM_HF_REPO=<user>/<repository>:<quantisation>` in the `.env` that Compose reads (`deployment/.env` with `make`), then `docker compose up -d llm`. It takes any GGUF model of [Hugging Face](https://huggingface.co/models?pipeline_tag=text-generation&library=gguf&sort=trending); check that the quantisation exists in the **Files** tab of the repository. Qwen2.5-0.5B is used when it is not set. A bigger model needs more memory than the 2 GB of the container: set `LOCAL_LLM_MEMORY=4g` for 1.5 billion parameters. On Kubernetes: `llm.model` and `llm.resources`.
 
 ### Configurable Help Button
 
@@ -1462,6 +1463,20 @@ To update Watcher image please follow the instructions below:
   ```
 
 This will update the Watcher project.
+
+### With `make` (the `deployment/` folder)
+
+From the `deployment/` directory, after updating the repository to the new release (`git fetch --tags`, `git checkout <release>`) and keeping your `.env` files:
+
+```bash
+make backup
+make down
+make pull
+docker compose --env-file .env run --rm watcher python manage.py migrate
+make up
+```
+
+`make backup` writes a dump in `deployment/backups/`. Migrating before `make up` means the application never starts on an old schema. The notes of each release say what else to do, for example the first start of the local AI container, which downloads its model.
 
 ## Migrate & Populate the database (mandatory)
 

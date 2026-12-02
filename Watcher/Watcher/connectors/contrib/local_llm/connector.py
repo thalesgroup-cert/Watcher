@@ -11,7 +11,7 @@ DEFINITION = {
     'author': 'Thales CERT',
     'fields': [
         {'name': 'LOCAL_LLM_URL', 'label': 'Base URL', 'type': 'text', 'settings_key': 'LOCAL_LLM_URL', 'required': True, 'placeholder': 'http://llm:8080/v1'},
-        {'name': 'LOCAL_LLM_MODEL', 'label': 'Model Name', 'type': 'text', 'settings_key': 'LOCAL_LLM_MODEL', 'required': True, 'placeholder': 'openai/qwen2.5-0.5b-instruct'},
+        {'name': 'LOCAL_LLM_MODEL', 'label': 'Model Name', 'type': 'text', 'settings_key': 'LOCAL_LLM_MODEL', 'required': True, 'placeholder': 'openai/local-model', 'help': 'The model is chosen in the .env: see LOCAL_LLM_HF_REPO.'},
         {'name': 'LOCAL_LLM_KEY', 'label': 'API Key', 'type': 'password', 'settings_key': 'LOCAL_LLM_KEY', 'required': False, 'placeholder': 'Leave empty: the service needs none'},
     ],
 }

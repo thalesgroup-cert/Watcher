@@ -28,7 +28,7 @@ spec:
         - name: llm
           image: "{{ .Values.llm.image.repository }}:{{ .Values.llm.image.tag }}"
           imagePullPolicy: {{ .Values.llm.image.pullPolicy }}
-          args: ["-hf", {{ .Values.llm.model | quote }}, "--alias", "qwen2.5-0.5b-instruct", "--host", "0.0.0.0", "--port", "8080", "-c", "4096", "-np", "1"]
+          args: ["-hf", {{ .Values.llm.model | quote }}, "--alias", "local-model", "--host", "0.0.0.0", "--port", "8080", "-c", "4096", "-np", "1"]
           env:
             - name: LLAMA_CACHE
               value: /models

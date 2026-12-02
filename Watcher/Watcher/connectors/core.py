@@ -285,6 +285,7 @@ def _build_connector_dict(connector_id: str, reveal: bool = False) -> dict:
             'sensitive': sensitive,
             'required': field.get('required', False),
             'placeholder': field.get('placeholder', ''),
+            'help': field.get('help', ''),
             'settings_key': field.get('settings_key', field['name']),
             'litellm_provider': field.get('litellm_provider'),
             'from_default': from_default,

@@ -225,7 +225,7 @@ OLLAMA_API_KEY = os.environ.get('OLLAMA_API_KEY', '')
 
 # Local AI: the llm container (llama.cpp), used when no other AI answers
 LOCAL_LLM_URL = os.environ.get('LOCAL_LLM_URL', 'http://llm:8080/v1')
-LOCAL_LLM_MODEL = os.environ.get('LOCAL_LLM_MODEL', 'openai/qwen2.5-0.5b-instruct')
+LOCAL_LLM_MODEL = os.environ.get('LOCAL_LLM_MODEL', 'openai/local-model')
 LOCAL_LLM_KEY = os.environ.get('LOCAL_LLM_KEY', '')
 
 #Configuration LLM enterprise

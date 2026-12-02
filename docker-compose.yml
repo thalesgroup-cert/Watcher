@@ -95,12 +95,12 @@ services:
       SCREENSHOT_MAX_HEIGHT: "${SCREENSHOT_MAX_HEIGHT:-6000}"
       SCREENSHOT_LOAD_TIMEOUT: "${SCREENSHOT_LOAD_TIMEOUT:-30}"
 
-  # Local AI: llama.cpp downloads a small model (about 500 MB) from Hugging Face at the first start (HTTPS_PROXY if any)
+  # Local AI (llama.cpp): downloads its model (about 500 MB) at the first start
   llm:
     container_name: llm
     image: ghcr.io/ggml-org/llama.cpp:server
     restart: unless-stopped
-    command: ["-hf", "Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q4_K_M", "--alias", "qwen2.5-0.5b-instruct", "--host", "0.0.0.0", "--port", "8080", "-c", "4096", "-np", "1"]
+    command: ["-hf", "${LOCAL_LLM_HF_REPO:-Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q4_K_M}", "--alias", "local-model", "--host", "0.0.0.0", "--port", "8080", "-c", "4096", "-np", "1"]
     volumes:
       - llm_models:/models
     environment:
@@ -113,7 +113,7 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    mem_limit: 2g
+    mem_limit: ${LOCAL_LLM_MEMORY:-2g}
 
   watcher:
     container_name: watcher

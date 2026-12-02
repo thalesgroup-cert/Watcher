@@ -149,6 +149,7 @@ export function ConnectorConfigForm({ connector, onSaved }: ConnectorConfigFormP
                                     type={isSecret ? 'password' : 'text'}
                                     value={f.value ?? ''}
                                     placeholder={f.placeholder || undefined}
+                                    helperText={f.help || undefined}
                                     onChange={(e) => handleChange(f.name, e.target.value)}
                                     disabled={connector.readonly}
                                     autoComplete="off"

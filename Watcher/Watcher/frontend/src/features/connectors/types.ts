@@ -13,6 +13,8 @@ export interface ConnectorField {
     has_default?: boolean;
     /** An example of what goes in the field, shown while it is empty. */
     placeholder?: string;
+    /** One line under the field. */
+    help?: string;
     required?: boolean;
     type?: string;
     /** The name of the setting (settings.py / .env) the field reads. */

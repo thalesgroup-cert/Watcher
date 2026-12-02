@@ -122,7 +122,7 @@ Every page follows the same conventions: a `PageHeader` with tabs, a server-sort
 ### AI / ML
 
 - **LLM gateway** (`llm_gateway`, LiteLLM): the weekly report, the breaking news and the summaries of a word are written by the AI connectors (OpenAI, Anthropic, Gemini, Ollama, any OpenAI-compatible service) as **HTML** (clusters by severity). Slack, Citadel and the e-mail parse that exact markup (`html_to_slack_attachments`, `html_to_citadel_html`, `clean_html_for_email` in `common/core.py`), so do not change it without them; the page shows it through `ui/SafeHtml.tsx`, which rebuilds it from a whitelist and never injects it. The local models below are the fallback.
-- **Local AI** (`llm` container, llama.cpp, Qwen2.5-0.5B downloaded by itself at the first start): last connector of the `LLMRouter` chain (`local_llm`); `llm_gateway/local_ai.py` follows it and has the summaries written without AI written again.
+- **Local AI** (`llm` container, llama.cpp, Qwen2.5-0.5B by default, or the GGUF model of `LOCAL_LLM_HF_REPO`, downloaded by itself at the first start): last connector of the `LLMRouter` chain (`local_llm`); `llm_gateway/local_ai.py` follows it and has the summaries written without AI written again.
 - **`dslim/bert-base-NER`** — Named Entity Recognition for automatic CVE/threat-actor/IOC extraction from ingested RSS content (`threats_watcher/core.py:extract_entities_and_threats`).
 - **TLSH** (`python-tlsh`) — fuzzy hashing to detect content drift on monitored sites, not a neural model but part of the same detection pipeline.
 

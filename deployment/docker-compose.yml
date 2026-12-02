@@ -35,8 +35,15 @@ services:
     extends:
       file: compose_apps.yaml
       service: screenshotter
-    image: watcher-screenshotter:${SCREENSHOTTER_VERSION:-latest}
+    image: ghcr.io/thalesgroup-cert/watcher-screenshotter:${SCREENSHOTTER_VERSION:-latest}
     container_name: screenshotter
+
+  # Local AI (llama.cpp): downloads its model (about 500 MB) at the first start
+  llm:
+    extends:
+      file: compose_apps.yaml
+      service: llm
+    container_name: llm
 
   db_watcher:
     extends:
@@ -91,3 +98,6 @@ networks:
     name: ${NETWORK_NAME}
   # Watcher and the screenshot service only
   screenshots: {}
+
+volumes:
+  llm_models: {}
