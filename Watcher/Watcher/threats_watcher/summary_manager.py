@@ -1,24 +1,143 @@
+"""The AI summaries of the articles: the prompts, the call to the AI connector and the local fallback."""
 import logging
 import re
 import difflib
+from html import escape
+from html.parser import HTMLParser
 import json
 import time
 from typing import List, Set
+from urllib.parse import urljoin, urlparse
 from datetime import timedelta
-from llm_gateway.router import LLMRouter
 from concurrent.futures import ThreadPoolExecutor
 
 from django.utils import timezone
 from django.conf import settings
 
-from .models import TrendyWord, PostUrl, Summary
-from .model_manager import (
-    get_ner_pipeline,
-    get_summarizer_tokenizer,
-    get_summarizer_model,
-)
+from site_monitoring.core import PageError, is_public, page_session
+
+from .models import TrendyWord, Summary
+from .model_manager import get_ner_pipeline
 
 logger = logging.getLogger('watcher.threats_watcher')
+
+# ai_model of a summary made without AI (written again once the local AI is ready)
+TEMPLATE_MODEL = 'Template (no AI)'
+
+
+def _local_chat(messages, max_tokens, repeat_penalty=1.1):
+    """(text, model) from the local AI, or (None, None) when it does not answer."""
+    from llm_gateway.router import LLMRouter, LOCAL_AI
+    router = LLMRouter()
+    text = router.generate_text(prompt='', provider_name=LOCAL_AI, messages=messages, max_tokens=max_tokens,
+                                temperature=0, extra_body={'repeat_penalty': repeat_penalty})
+    return (text.strip(), router.model_used) if text and text.strip() else (None, None)
+
+
+def _first_words(text, limit):
+    """The text cut to `limit` words."""
+    words = text.split()
+    return text if len(words) <= limit else ' '.join(words[:limit])
+
+# The AI reads articles written by strangers: what it answers goes through sanitize_summary_html before it is stored, notified or shown
+ALLOWED_TAGS = {'div', 'p', 'span', 'strong', 'b', 'em', 'i', 'small', 'details', 'summary', 'a', 'h6', 'br', 'ul', 'ol', 'li'}
+VOID_TAGS = {'br'}
+# Dropped with what they hold: their content is code, not text
+SKIPPED_CONTENT = {'script', 'style', 'iframe', 'object', 'embed', 'template', 'noscript', 'svg', 'math', 'textarea', 'select'}
+ALLOWED_ATTRS = {'class', 'style', 'id', 'open', 'href', 'target'}
+# The only id Watcher writes: the "Collapse All" button of the weekly report
+ALLOWED_IDS = {'watcher-toggle-all'}
+
+_CLASS = re.compile(r'^[\w\- ]*$')
+_STYLE = re.compile(r'^[\w\s#%.,():;\-+/!]*$')
+_STYLE_FORBIDDEN = re.compile(r'url\s*\(|expression|javascript|@import|var\s*\(', re.I)
+_HREF = re.compile(r'^https?://[^\s<>"\']+$', re.I)
+
+
+def _attribute(name, value):
+    """The attribute as it is written back, or None when it is not kept."""
+    if name == 'open':
+        return 'open'
+    if value is None or name not in ALLOWED_ATTRS:
+        return None
+    if name == 'class':
+        return f"class='{value}'" if _CLASS.match(value) else None
+    if name == 'style':
+        return f"style='{value}'" if _STYLE.match(value) and not _STYLE_FORBIDDEN.search(value) else None
+    if name == 'id':
+        return f"id='{value}'" if value in ALLOWED_IDS else None
+    if name == 'target':
+        return "target='_blank'" if value == '_blank' else None
+    if name == 'href':
+        return f"href='{escape(value, quote=True)}'" if _HREF.match(value) else None
+    return None
+
+
+class _Sanitizer(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.out = []
+        self.stack = []
+        self.skipping = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in SKIPPED_CONTENT:
+            self.skipping += 1
+            return
+        if self.skipping or tag not in ALLOWED_TAGS:
+            return
+        kept = [a for a in (_attribute(name, value) for name, value in attrs) if a]
+        # A link with no safe address is only its text
+        if tag == 'a' and not any(a.startswith('href=') for a in kept):
+            return
+        self.out.append('<' + ' '.join([tag] + kept) + '>')
+        if tag not in VOID_TAGS:
+            self.stack.append(tag)
+
+    def handle_startendtag(self, tag, attrs):
+        if tag in SKIPPED_CONTENT:
+            return
+        self.handle_starttag(tag, attrs)
+        if tag in ALLOWED_TAGS and tag not in VOID_TAGS and self.stack and self.stack[-1] == tag and not self.skipping:
+            self.handle_endtag(tag)
+
+    def handle_endtag(self, tag):
+        if tag in SKIPPED_CONTENT:
+            self.skipping = max(0, self.skipping - 1)
+            return
+        if self.skipping or tag not in ALLOWED_TAGS or tag in VOID_TAGS:
+            return
+        # An end tag that closes nothing that is open is dropped; the ones left open are closed with it
+        if tag in self.stack:
+            while self.stack:
+                self.out.append(f'</{self.stack.pop()}>')
+                if self.out[-1] == f'</{tag}>':
+                    break
+        elif tag == 'a':
+            return
+
+    def handle_data(self, data):
+        if not self.skipping:
+            self.out.append(escape(data, quote=False))
+
+    def close_all(self):
+        while self.stack:
+            self.out.append(f'</{self.stack.pop()}>')
+
+
+def sanitize_summary_html(text):
+    """The summary with nothing but the markup Watcher writes; what it holds as text stays text."""
+    if not text:
+        return text
+    try:
+        parser = _Sanitizer()
+        parser.feed(str(text))
+        parser.close()
+        parser.close_all()
+        return ''.join(parser.out)
+    except Exception:
+        # Whatever it was, it goes out as plain text
+        return escape(str(text), quote=False)
 
 
 def normalize_text(text: str) -> str:
@@ -114,83 +233,6 @@ def clean_text_and_metadata(text: str) -> str:
     return text
 
 
-def is_duplicate_summary(summary: str, existing_summaries: List[str], threshold: float = 0.85) -> bool:
-    """Check if a summary is too similar to any existing summary."""
-    if not summary:
-        return False
-    norm_summary = normalize_text(summary)
-    if len(norm_summary) < 10:
-        return False
-
-    for existing in existing_summaries:
-        norm_existing = normalize_text(existing)
-        similarity = difflib.SequenceMatcher(None, norm_summary, norm_existing).ratio()
-        if similarity >= threshold:
-            logger.debug(f"Duplicate detected (similarity={similarity:.2f}): '{summary[:80]}...' vs '{existing[:80]}...'")
-            return True
-    return False
-
-
-def is_english(text: str, threshold: float = 0.80) -> bool:
-    """Detect if text is English with confidence threshold."""
-    if not text or len(text.strip()) < 20:
-        return False
-
-    try:
-        from langdetect import detect_langs
-        langs = detect_langs(text)
-
-        for lang in langs:
-            if lang.lang == 'en' and lang.prob >= threshold:
-                return True
-
-        if langs and langs[0].lang == 'en' and langs[0].prob >= (threshold - 0.1):
-            return True
-
-        return False
-
-    except Exception:
-        txt = text.lower()
-
-        spanish_markers = [" el ", " la ", " los ", " una ", " de ", " y ", " con ", " está ", " para "]
-        french_markers = [" le ", " la ", " les ", " un ", " une ", " avec ", " est ", " pour "]
-    
-        spanish_count = sum(1 for marker in spanish_markers if marker in txt)
-        french_count = sum(1 for marker in french_markers if marker in txt)
-
-        if spanish_count >= 3 or french_count >= 3:
-            return False
-
-        english_markers = [" the ", " and ", " with ", " this ", " that ", " from ", " have "]
-        english_count = sum(1 for marker in english_markers if marker in txt)
-
-        return english_count > max(spanish_count, french_count)
-
-
-def clean_attribution_text(text: str) -> str:
-    """Remove attribution phrases and metadata."""
-    if not text:
-        return ""
-    patterns = [
-        r"appeared first on [^\s.]+",
-        r"appeared on [^\s.]+",
-        r"This article was written by [^.]+\.",
-        r"This article originally appeared on [^.]+\.",
-        r"Read more at [^\s.]+",
-        r"Source: [^\s.]+",
-        r"Posted by [^.]+\.",
-        r"Originally published at [^\s.]+",
-        r"The post .+ appeared first on .+\.",
-        r"\[Continue reading\]",
-        r"\[Read more\.\.\.\]",
-    ]
-    
-    for pattern in patterns:
-        text = re.sub(pattern, "", text, flags=re.IGNORECASE)
-    
-    return text.strip()
-
-
 def deduplicate_titles(titles: List[str]) -> List[str]:
     """Remove duplicate titles using normalized comparison."""
     seen_normalized = set()
@@ -205,10 +247,33 @@ def deduplicate_titles(titles: List[str]) -> List[str]:
     return unique_titles
 
 
+ARTICLE_MAX_REDIRECTS = 5
+
+
+def _get_public_page(url, headers, timeout):
+    """
+    GET an address taken from a feed. The feeds are written by strangers: Watcher must not be made to read its own
+    network, so only public addresses are reached, each redirect is checked, and the connection goes to the address that
+    was checked (the same download as the web pages of Site Monitoring).
+    """
+    session = page_session()
+    current = url
+    for _ in range(ARTICLE_MAX_REDIRECTS + 1):
+        parsed = urlparse(current)
+        if parsed.scheme not in ('http', 'https') or not parsed.hostname or not is_public(parsed.hostname):
+            raise PageError("the address is not public")
+        response = session.get(current, headers=headers, timeout=timeout, allow_redirects=False)
+        if response.is_redirect and response.headers.get('Location'):
+            current = urljoin(current, response.headers['Location'])
+            response.close()
+            continue
+        return response
+    raise PageError("too many redirects")
+
+
 def get_article_title_or_summary(posturl_obj):
     """Extract article content from PostUrl using multiple fallback strategies."""
     import feedparser
-    import requests
     import re
     import json
     import html as _html
@@ -229,8 +294,7 @@ def get_article_title_or_summary(posturl_obj):
     timeout = getattr(settings, "THREATS_WATCHER_REQUEST_TIMEOUT", 10)
 
     try:
-        session = requests.Session()
-        resp = session.get(url, headers=headers, timeout=timeout, allow_redirects=True)
+        resp = _get_public_page(url, headers, timeout)
     except Exception as e:
         logger.warning(f"Failed fetching URL {url}: {e}")
         return ""
@@ -388,17 +452,21 @@ def _fetch_article_text(posturl_obj) -> str:
     return txt if len(txt) >= 30 else ""
 
 
-def fetch_article_texts(posturls, max_texts: int, max_workers: int = 5) -> List[str]:
+def fetch_article_texts(posturls, max_texts: int, max_workers: int = 5, urls: dict = None) -> List[str]:
     """
     Fetch article texts in parallel, most recent first, and return up to max_texts unique texts.
     Articles are fetched in batches of max_workers, so fetching stops as soon as enough unique texts are found.
+    If `urls` is given, it receives the address of each text (text -> url).
     """
     posturls = list(posturls)
     texts = []
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         for start in range(0, len(posturls), max_workers):
             batch = posturls[start:start + max_workers]
-            texts.extend(txt for txt in executor.map(_fetch_article_text, batch) if txt)
+            fetched = list(executor.map(_fetch_article_text, batch))
+            texts.extend(txt for txt in fetched if txt)
+            if urls is not None:
+                urls.update({txt: post.url for post, txt in zip(batch, fetched) if txt})
             texts = deduplicate_titles(texts)
             if len(texts) >= max_texts:
                 break
@@ -406,6 +474,22 @@ def fetch_article_texts(posturls, max_texts: int, max_workers: int = 5) -> List[
 
 
 _PLACEHOLDER_VALUES = {'', 'none', 'n/a', 'na', 'null', 'unknown'}
+
+
+def _source_links(ids, articles: dict, corpus: str, limit: int = 4) -> str:
+    """One link per site for the articles a cluster says it is based on; only the ones that were sent to the model."""
+    links, seen = [], set()
+    for raw in ids if isinstance(ids, list) else []:
+        key = str(raw).strip().strip('[]').upper()
+        url = articles.get(key)
+        host = (urlparse(url).hostname or '').removeprefix('www.') if url else ''
+        if not host or host in seen or f"[{key}]" not in corpus:
+            continue
+        seen.add(host)
+        links.append(f"<a href='{escape(url, quote=True)}' target='_blank' class='watcher-source'>{escape(host)}</a>")
+        if len(links) >= limit:
+            break
+    return ' '.join(links)
 
 
 def _grounded_cves(values, corpus: str) -> List[str]:
@@ -519,6 +603,102 @@ def extract_entities_and_threats(title: str) -> dict:
     }
 
 
+def _render_weekly(data, articles, full_corpus):
+    """The HTML of the weekly report: executive summary, then one block per cluster."""
+    lines = []
+
+    exec_sum = data.get('executive_summary', '')
+    lines.append("<div style='border-left: 3px solid #64748b; padding-left: 0.8em; margin-bottom: 24px;'>")
+
+    lines.append("<div class='d-flex justify-content-between align-items-center' style='margin-bottom: 1em;'>")
+    lines.append("<strong class='text-info text-uppercase' style='font-size: 0.85em; letter-spacing: 0.05em;'>Executive Summary</strong>")
+    lines.append("<span id='watcher-toggle-all' class='text-muted border rounded px-2 py-1' style='font-size: 0.75em; cursor: pointer; user-select: none; transition: background 0.2s;'>Collapse All</span>")
+    lines.append("</div>")
+
+    lines.append(f"<p class='mt-1 mb-0 text-body' style='line-height: 1.4; font-size: 0.9em;'>{exec_sum}</p>")
+    lines.append("</div>")
+
+    clusters = data.get('clusters', [])
+    for i, cluster in enumerate(clusters):
+        theme = cluster.get('theme', 'Threat Cluster')
+        severity = cluster.get('severity', 'Medium')
+        event_date = cluster.get('date', 'This Week')
+        summary_info = cluster.get('summary', '')
+        raw_date = cluster.get('date', '')
+        event_date = str(raw_date).strip().strip('"').strip("'") if raw_date else ""
+
+        if event_date.lower() in ['none', 'n/a', 'null', 'this week', 'unknown', '']:
+            event_date = ""
+
+
+        sev_upper = severity.upper()
+        if 'CRITICAL' in sev_upper:
+            color = "#ef4444"
+        elif 'HIGH' in sev_upper:
+            color = "#eab308"
+        elif 'MEDIUM' in sev_upper:
+            color = "#38bdf8"
+        else:
+            color = "#94a3b8"
+
+        lines.append(f"<details open class='watcher-cluster' style='border-left: 3px solid {color}; padding-left: 0.8em; margin-bottom: 1.5em;'>")
+
+        lines.append("<summary class='d-flex justify-content-between align-items-center mb-3' style='cursor: pointer; outline: none; user-select: none;'>")
+
+        lines.append(f"<div class='d-flex align-items-center'><span class='material-icons cluster-arrow' style='font-size: 1.2em; color: {color}; margin-right: 0.25em; margin-left: -0.25em; transition: transform 0.2s;'>arrow_drop_down</span><strong class='m-0 text-body' style='font-size: 0.95em;'>{theme}</strong></div>")
+
+        lines.append("<div class='d-flex align-items-center gap-2'>")
+        if event_date:
+            lines.append(f"<span class='text-muted fst-italic' style='font-size: 0.75em;'>{event_date}</span>")
+        lines.append(f"<span class='badge' style='font-size: 0.75em; padding: 0.15em 0.6em; color: {color}; border: 1px solid {color}60; background: transparent;'>{severity}</span>")
+        lines.append("</div>")
+        lines.append("</summary>")
+
+        lines.append(f"<p class='mb-3 text-body' style='font-size: 0.9em; line-height: 1.4;'>{summary_info}</p>")
+
+        meta_lines = []
+        raw_threats = cluster.get('actors_or_malware', [])
+        threats = _grounded_names(raw_threats, full_corpus)
+        raw_cves = cluster.get('cves', [])
+        cves = _grounded_cves(raw_cves, full_corpus)
+        logger.debug(f"Weekly cluster '{theme}': CVEs {raw_cves} -> {cves}, threats {raw_threats} -> {threats}")
+
+        if threats:
+            meta_lines.append(f"<div class='m-0'><strong class='text-muted'>Threats:</strong> <span class='badge bg-danger text-white'>{', '.join(threats)}</span></div>")
+
+        if cves:
+            cve_links = [f"<a href='https://nvd.nist.gov/vuln/detail/{c}' target='_blank' class='text-info text-decoration-underline'>{c}</a>" for c in cves]
+            meta_lines.append(f"<div class='m-0'><strong class='text-muted'>CVEs:</strong> {' | '.join(cve_links)}</div>")
+
+        sources = _source_links(cluster.get('source_ids'), articles, full_corpus)
+        if sources:
+            meta_lines.append(f"<div class='m-0'><strong class='text-muted'>Sources:</strong> {sources}</div>")
+
+        if meta_lines:
+            lines.append(f"<div class='d-flex flex-column mt-2 mb-0' style='gap: 0.3em; font-size: 0.85em;'>{''.join(meta_lines)}</div>")
+
+        lines.append("</details>")
+    return "\n".join(lines).strip()
+
+
+def _weekly_template(topics):
+    """The weekly report data without AI: one cluster per trending word, from its articles."""
+    names = ', '.join(t['theme'] for t in topics)
+    return {
+        'executive_summary': (f"{len(topics)} topics trended this week: {names}. No AI model was available, "
+                              "so this report lists the articles collected for each topic."),
+        'clusters': [{
+            'theme': t['theme'],
+            'date': t['date'],
+            'severity': 'Unrated',
+            'summary': escape(' '.join(f"{title.strip().rstrip('.')[:220]}." for title in t['titles'][:3]), quote=False),
+            'cves': sorted(extract_and_normalize_cves(' '.join(t['titles']))),
+            'actors_or_malware': [],
+            'source_ids': t['ids'],
+        } for t in topics],
+    }
+
+
 def generate_weekly_summary(notify=True):
     """Generate and send weekly threat summary (top-5 trending topics)."""
     logger.info("Starting weekly summary generation with Multi-LLM clustering")
@@ -541,23 +721,32 @@ def generate_weekly_summary(notify=True):
                 topics.append((tw, posturls))
 
         topic_texts = []
+        topic_urls = [{} for _ in topics]
         if topics:
             with ThreadPoolExecutor(max_workers=len(topics)) as executor:
                 topic_texts = list(executor.map(
-                    lambda topic: fetch_article_texts(topic[1], max_texts=5, max_workers=10), topics
+                    lambda topic, urls: fetch_article_texts(topic[1], max_texts=5, max_workers=10, urls=urls), topics, topic_urls
                 ))
 
-        valid_topics = [(tw, posturls, unique) for (tw, posturls), unique in zip(topics, topic_texts) if unique]
+        valid_topics = [(tw, posturls, unique, urls) for (tw, posturls), unique, urls in zip(topics, topic_texts, topic_urls) if unique]
         topic_budget = 6000 // len(valid_topics) if valid_topics else 0
 
-        for tw, posturls, unique in valid_topics:
+        articles = {}  # id of a news line ("A1") -> address of its article, for the sources of the clusters
+        template_topics = []  # the same topics, for the report written without AI
+        for tw, posturls, unique, urls in valid_topics:
             oldest_date = min(pu.created_at for pu in posturls)
             formatted_date = oldest_date.strftime("%b %d, %Y")
 
             header = f"Topic '{tw.name}' (First seen: {formatted_date}):\n"
-            body = "\n".join(f"- {t}" for t in unique)
+            news, ids = [], []
+            for t in unique:
+                articles[f"A{len(articles) + 1}"] = urls.get(t)
+                news.append(f"- [A{len(articles)}] {t}")
+                ids.append(f"A{len(articles)}")
+            body = "\n".join(news)
             weekly_context.append((header + body)[:topic_budget])
             keywords_used.append(tw.name)
+            template_topics.append({'theme': tw.name, 'date': formatted_date, 'titles': list(unique), 'ids': ids})
 
         if not weekly_context:
             logger.info("No valid data for weekly summary")
@@ -577,7 +766,7 @@ def generate_weekly_summary(notify=True):
             "Review the following trending cybersecurity topics and news from the past week.\n"
             "Group them into at most 5 threat clusters (e.g. 'Ransomware Operations', 'Critical Vulnerabilities'), most severe first.\n"
             "Only use facts written in the news below. Never invent CVE IDs, threat actors or malware names: "
-            "use an empty list when the news names none.\n\n"
+            "use an empty list when the news names none. Each news line starts with its id, like [A1].\n\n"
             "Respond ONLY with a valid JSON object with this structure:\n"
             "{\n"
             '  "executive_summary": "2 sentences on the week\'s major threats.",\n'
@@ -588,7 +777,8 @@ def generate_weekly_summary(notify=True):
             '      "severity": "Critical, High, Medium or Low",\n'
             '      "summary": "2 to 3 sentences: what happened, the impact, the recommended action.",\n'
             '      "cves": ["CVE IDs written in the news; [] if none"],\n'
-            '      "actors_or_malware": ["Threat actor or malware names written in the news; [] if none"]\n'
+            '      "actors_or_malware": ["Threat actor or malware names written in the news; [] if none"],\n'
+            '      "source_ids": ["Ids of the news lines the cluster is based on, like A1; [] if none"]\n'
             "    }\n"
             "  ]\n"
             "}\n\n"
@@ -599,7 +789,7 @@ def generate_weekly_summary(notify=True):
             from llm_gateway.router import LLMRouter
             router = LLMRouter()
             start = time.monotonic()
-            llm_response = router.generate_text(prompt=prompt)
+            llm_response = router.generate_text(prompt=prompt) if router.has_primary() else None
             logger.info(f"Weekly summary: LLM answered in {time.monotonic() - start:.1f}s")
             
             if llm_response:
@@ -607,76 +797,7 @@ def generate_weekly_summary(notify=True):
                 
                 if json_match:
                     data = json.loads(json_match.group(0))
-                    lines = []
-                    
-                    exec_sum = data.get('executive_summary', '')
-                    lines.append("<div style='border-left: 3px solid #64748b; padding-left: 0.8em; margin-bottom: 24px;'>")
-                    
-                    lines.append("<div class='d-flex justify-content-between align-items-center' style='margin-bottom: 1em;'>")
-                    lines.append("<strong class='text-info text-uppercase' style='font-size: 0.85em; letter-spacing: 0.05em;'>Executive Summary</strong>")
-                    lines.append("<span id='watcher-toggle-all' class='text-muted border rounded px-2 py-1' style='font-size: 0.75em; cursor: pointer; user-select: none; transition: background 0.2s;'>Collapse All</span>")
-                    lines.append("</div>")
-                    
-                    lines.append(f"<p class='mt-1 mb-0 text-body' style='line-height: 1.4; font-size: 0.9em;'>{exec_sum}</p>")
-                    lines.append("</div>")
-                    
-                    clusters = data.get('clusters', [])
-                    for i, cluster in enumerate(clusters):
-                        theme = cluster.get('theme', 'Threat Cluster')
-                        severity = cluster.get('severity', 'Medium')
-                        event_date = cluster.get('date', 'This Week')
-                        summary_info = cluster.get('summary', '')
-                        raw_date = cluster.get('date', '')
-                        event_date = str(raw_date).strip().strip('"').strip("'") if raw_date else ""
-                        
-                        if event_date.lower() in ['none', 'n/a', 'null', 'this week', 'unknown', '']:
-                            event_date = ""
-                        
-                        sev_upper = severity.upper()
-                        if 'CRITICAL' in sev_upper:
-                            color = "#ef4444"
-                        elif 'HIGH' in sev_upper:
-                            color = "#eab308"
-                        elif 'MEDIUM' in sev_upper:
-                            color = "#38bdf8"
-                        else:
-                            color = "#94a3b8"
-                            
-                        lines.append(f"<details open class='watcher-cluster' style='border-left: 3px solid {color}; padding-left: 0.8em; margin-bottom: 1.5em;'>")
-                        
-                        lines.append("<summary class='d-flex justify-content-between align-items-center mb-3' style='cursor: pointer; outline: none; user-select: none;'>")
-                        
-                        lines.append(f"<div class='d-flex align-items-center'><span class='material-icons cluster-arrow' style='font-size: 1.2em; color: {color}; margin-right: 0.25em; margin-left: -0.25em; transition: transform 0.2s;'>arrow_drop_down</span><strong class='m-0 text-body' style='font-size: 0.95em;'>{theme}</strong></div>")
-                        
-                        lines.append(f"<div class='d-flex align-items-center gap-2'>")
-                        if event_date:
-                            lines.append(f"<span class='text-muted fst-italic' style='font-size: 0.75em;'>{event_date}</span>")
-                        lines.append(f"<span class='badge' style='font-size: 0.75em; padding: 0.15em 0.6em; color: {color}; border: 1px solid {color}60; background: transparent;'>{severity}</span>")
-                        lines.append("</div>")
-                        lines.append("</summary>")
-                        
-                        lines.append(f"<p class='mb-3 text-body' style='font-size: 0.9em; line-height: 1.4;'>{summary_info}</p>")
-                        
-                        meta_lines = []
-                        raw_threats = cluster.get('actors_or_malware', [])
-                        threats = _grounded_names(raw_threats, full_corpus)
-                        raw_cves = cluster.get('cves', [])
-                        cves = _grounded_cves(raw_cves, full_corpus)
-                        logger.debug(f"Weekly cluster '{theme}': CVEs {raw_cves} -> {cves}, threats {raw_threats} -> {threats}")
-
-                        if threats:
-                            meta_lines.append(f"<div class='m-0'><strong class='text-muted'>Threats:</strong> <span class='badge bg-danger text-white'>{', '.join(threats)}</span></div>")
-                        
-                        if cves:
-                            cve_links = [f"<a href='https://nvd.nist.gov/vuln/detail/{c}' target='_blank' class='text-info text-decoration-underline'>{c}</a>" for c in cves]
-                            meta_lines.append(f"<div class='m-0'><strong class='text-muted'>CVEs:</strong> {' | '.join(cve_links)}</div>")
-                            
-                        if meta_lines:
-                            lines.append(f"<div class='d-flex flex-column mt-2 mb-0' style='gap: 0.3em; font-size: 0.85em;'>{''.join(meta_lines)}</div>")
-                        
-                        lines.append("</details>")
-                        
-                    summary_text = "\n".join(lines).strip()
+                    summary_text = _render_weekly(data, articles, full_corpus)
                     used_model = getattr(router, 'model_used', 'Primary LLM Router')
                     logger.info("Weekly summary successfully generated via LLM clustering.")
                 else:
@@ -687,92 +808,65 @@ def generate_weekly_summary(notify=True):
             summary_text = None
 
         if not summary_text:
-            logger.warning("LLM clustering failed. Falling back to local PyTorch CausalLM engine for weekly summary.")
-            
-            model, model_tokenizer = get_summarizer_model()
-            if model and model_tokenizer:
-                import torch
-                try:
-                    fallback_prompt = f"Summarize the top 3 cybersecurity threats from the news below.\n\nNews:\n{full_corpus[:3000]}"
-                    
-                    messages = [
-                        {
-                            "role": "system", 
-                            "content": "You are a CTI analyst. Output exactly 3 bullet points starting with '•'. Each bullet must be a full sentence (15-30 words) explaining the vendor, the vulnerability, and the impact."
-                        },
-                        {
-                            "role": "user",
-                            "content": "Summarize the top 3 cybersecurity threats from the news below.\n\nNews:\nAcmeCorp routers have a critical SQL injection flaw leading to data theft. BetaTech firewalls are vulnerable to DoS attacks causing network crashes. GammaSoft VPNs have an auth bypass allowing remote access."
-                        },
-                        {
-                            "role": "assistant",
-                            "content": "• AcmeCorp has disclosed a critical SQL injection vulnerability in their routing software that allows attackers to steal sensitive data.\n• BetaTech firewalls are currently vulnerable to Denial of Service (DoS) attacks, which can cause severe network crashes and downtime.\n• GammaSoft VPN gateways contain an authentication bypass flaw that enables unauthorized users to gain remote access to internal networks."
-                        },
-                        {
-                            "role": "user", 
-                            "content": fallback_prompt
-                        }
-                    ]
-                    
-                    chat_prompt = model_tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
-                    inputs = model_tokenizer(chat_prompt, return_tensors="pt", truncation=True, max_length=2048)
-                    
-                    logger.info("Starting safe local Qwen-Instruct inference for weekly summary...")
-                    
-                    with torch.no_grad():
-                        outputs = model.generate(
-                            inputs["input_ids"], 
-                            max_new_tokens=250, 
-                            do_sample=False, 
-                            repetition_penalty=1.15
-                        )
-                    
-                    input_length = inputs["input_ids"].shape[1]
-                    res_raw = model_tokenizer.decode(outputs[0][input_length:], skip_special_tokens=True).strip()
-                    
-                    if res_raw and not res_raw.endswith(('.', '!', '?')):
-                        last_dot = max(res_raw.rfind('.'), res_raw.rfind('!'), res_raw.rfind('?'))
-                        if last_dot != -1:
-                            res_raw = res_raw[:last_dot + 1]
-                            
-                    logger.info("Local Qwen weekly inference finished successfully.")
-                    
-                    fallback_lines = []
-                    valid_bullets_count = 0
-                    
-                    for line in res_raw.split('\n'):
-                        line = line.strip()
-                        if not line or len(line) < 15:
-                            continue
-                            
-                        if line.startswith('**') and line.endswith('**'):
-                            continue
-                        if re.match(r'^\d+\.\s*\*\*', line):
-                            continue
-                            
-                        line = re.sub(r'^([•\-\*]+|\d+\.)\s*\*?\*?', '', line).strip()
-                        line = re.sub(r'^[A-Za-z0-9\s]+:\s*', '', line)
-                        line = line.replace('**', '')
-                    
-                        fallback_lines.append(f"<div class='mb-2'>• {line}</div>")
-                        valid_bullets_count += 1
-                        if valid_bullets_count >= 3:
-                            break
-                    if len(fallback_lines) > 1:
-                        summary_text = "".join(fallback_lines).strip()
-                        if model and hasattr(model, 'config') and hasattr(model.config, '_name_or_path'):
-                            model_path = model.config._name_or_path
-                            used_model = f"local/{model_path.split('/')[-1]}"
-                        else:
-                            used_model = getattr(settings, "HF_LOCAL_MODEL", "Local CausalLM Fallback")
-                        
-                except Exception as e:
-                    logger.error(f"Local CausalLM weekly summary generation failed safely: {e}")
-                    summary_text = f"<div class='text-danger fw-bold mb-2'>Weekly Threat Fallback Report:</div><div>• Generation skipped due to local resource limits.</div>"
-                    used_model = "Local Fallback (Error)"
+            # Local AI: a short prompt, the clusters are too much for a small model
+            fallback_prompt = f"Summarize the top 3 cybersecurity threats from the news below.\n\nNews:\n{full_corpus[:3000]}"
+            messages = [
+                {
+                    "role": "system", 
+                    "content": "You are a CTI analyst. Output exactly 3 bullet points starting with '•'. Each bullet must be a full sentence (15-30 words) explaining the vendor, the vulnerability, and the impact."
+                },
+                {
+                    "role": "user",
+                    "content": "Summarize the top 3 cybersecurity threats from the news below.\n\nNews:\nAcmeCorp routers have a critical SQL injection flaw leading to data theft. BetaTech firewalls are vulnerable to DoS attacks causing network crashes. GammaSoft VPNs have an auth bypass allowing remote access."
+                },
+                {
+                    "role": "assistant",
+                    "content": "• AcmeCorp has disclosed a critical SQL injection vulnerability in their routing software that allows attackers to steal sensitive data.\n• BetaTech firewalls are currently vulnerable to Denial of Service (DoS) attacks, which can cause severe network crashes and downtime.\n• GammaSoft VPN gateways contain an authentication bypass flaw that enables unauthorized users to gain remote access to internal networks."
+                },
+                {
+                    "role": "user", 
+                    "content": fallback_prompt
+                }
+            ]
+            res_raw, local_name = _local_chat(messages, 250, 1.15)
+            fallback_lines = []
+            if res_raw:
+                if not res_raw.endswith(('.', '!', '?')):
+                    last_dot = max(res_raw.rfind('.'), res_raw.rfind('!'), res_raw.rfind('?'))
+                    if last_dot != -1:
+                        res_raw = res_raw[:last_dot + 1]
+                fallback_lines = []
+                valid_bullets_count = 0
 
+                for line in res_raw.split('\n'):
+                    line = line.strip()
+                    if not line or len(line) < 15:
+                        continue
+
+                    if line.startswith('**') and line.endswith('**'):
+                        continue
+                    if re.match(r'^\d+\.\s*\*\*', line):
+                        continue
+
+                    line = re.sub(r'^([•\-\*]+|\d+\.)\s*\*?\*?', '', line).strip()
+                    line = re.sub(r'^[A-Za-z0-9\s]+:\s*', '', line)
+                    line = line.replace('**', '')
+
+                    fallback_lines.append(f"<div class='mb-2'>• {line}</div>")
+                    valid_bullets_count += 1
+                    if valid_bullets_count >= 3:
+                        break
+            if len(fallback_lines) > 1:
+                summary_text = "".join(fallback_lines).strip()
+                used_model = local_name
+            else:
+                logger.warning("No AI answered: the weekly summary lists the articles collected for each topic.")
+                summary_text = _render_weekly(_weekly_template(template_topics), articles, full_corpus)
+                used_model = TEMPLATE_MODEL
+
+        summary_text = sanitize_summary_html(summary_text)
         if summary_text:
-            summary_obj = Summary.objects.create(
+            Summary.objects.create(
                 type='weekly_summary',
                 keywords=', '.join(keywords_used),
                 summary_text=summary_text,
@@ -855,7 +949,6 @@ def analyze_threat_with_llm(keyword: str, corpus: str) -> dict:
 def generate_breaking_news(trendy_word, notify=True):
     """Generate a breaking-news style alert for a TrendyWord using multi-LLM abstraction with local fallback."""
     logger.info(f"Generating breaking news for '{trendy_word.name}' ({getattr(trendy_word, 'occurrences', 'n/a')} occurrences)")
-    tokenizer = get_summarizer_tokenizer()
 
     try:
         from .core import send_threats_watcher_notifications
@@ -926,7 +1019,7 @@ def generate_breaking_news(trendy_word, notify=True):
             if meta_lines:
                 html_lines.append(f"<div class='mt-3 p-3 rounded' style='background: rgba(128,128,128,0.15); border: 1px solid rgba(128,128,128,0.2);'><h6 class='text-uppercase text-muted mb-2' style='font-size: 0.75em; letter-spacing: 0.05em;'>Threat Context :</h6><div class='d-flex flex-column' style='gap: 0.4em; font-size: 0.85em;'>{''.join(meta_lines)}</div></div>")
 
-            summary_text = "".join(html_lines)
+            summary_text = sanitize_summary_html("".join(html_lines))
 
             used_model = llm_result.get("model_used", "Primary LLM Router")
             
@@ -970,54 +1063,15 @@ def generate_breaking_news(trendy_word, notify=True):
         )
         full_input = pre_prompt + corpus
 
-        max_input_tokens = getattr(settings, "THREATS_WATCHER_MAX_INPUT_TOKENS", 1024)
-        try:
-            tokens = tokenizer.encode(full_input)
-            input_tokens = len(tokens)
-            if input_tokens > max_input_tokens:
-                tokens = tokens[:max_input_tokens]
-                try:
-                    full_input = tokenizer.decode(tokens, skip_special_tokens=True, clean_up_tokenization_spaces=True)
-                except Exception:
-                    full_input = tokenizer.decode(tokens, skip_special_tokens=True)
-                input_tokens = len(tokens)
-        except Exception:
-            input_tokens = len(full_input.split())
-            if input_tokens > max_input_tokens:
-                words = full_input.split()[:max_input_tokens]
-                full_input = " ".join(words)
-                input_tokens = len(words)
+        full_input = _first_words(full_input, int(getattr(settings, "THREATS_WATCHER_MAX_INPUT_TOKENS", 1024) * 0.75))
 
         summary_raw = None
 
-        if not summary_raw:
-            try:
-                model, model_tokenizer = get_summarizer_model()
-                if model and model_tokenizer:
-                    import torch
-                    with torch.no_grad():
-                        # Enforce strict system instructions for concise breaking news output
-                        messages = [
-                            {"role": "system", "content": "You are a Cyber Threat Intelligence analyst. Provide a single short paragraph (1-3 sentences) summarizing the news factually. Do not add commentary or introductory phrases."},
-                            {"role": "user", "content": full_input}
-                        ]
-                        chat_prompt = model_tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
-                        inputs = model_tokenizer(chat_prompt, return_tensors="pt", truncation=True, max_length=2048)
-                        
-                        # Generate the fallback summary using greedy decoding
-                        outputs = model.generate(
-                            inputs["input_ids"], 
-                            max_new_tokens=120, 
-                            do_sample=False,
-                            repetition_penalty=1.1
-                        )
-                        
-                        # Isolate the newly generated tokens
-                        input_length = inputs["input_ids"].shape[1]
-                        summary_raw = model_tokenizer.decode(outputs[0][input_length:], skip_special_tokens=True, clean_up_tokenization_spaces=True).strip()
-            except Exception as e:
-                logger.warning(f"Local CausalLM fallback generation failed for '{trendy_word.name}': {e}")
-                summary_raw = None
+        # Local AI, strict instructions for a short paragraph
+        summary_raw, local_name = _local_chat([
+            {"role": "system", "content": "You are a Cyber Threat Intelligence analyst. Provide a single short paragraph (1-3 sentences) summarizing the news factually. Do not add commentary or introductory phrases."},
+            {"role": "user", "content": full_input}
+        ], 120, 1.1)
 
         summary_text = None
         if summary_raw and summary_raw.strip():
@@ -1062,6 +1116,7 @@ def generate_breaking_news(trendy_word, notify=True):
                 if wc < 15:
                     summary_text = None
 
+        used_model = local_name if summary_text else TEMPLATE_MODEL
         if not summary_text:
             products = {}
             orgs = {}
@@ -1150,12 +1205,7 @@ def generate_breaking_news(trendy_word, notify=True):
 
         summary_text = "".join(fallback_html_lines)
 
-        if model and hasattr(model, 'config') and hasattr(model.config, '_name_or_path'):
-            model_path = model.config._name_or_path
-            used_model = f"local/{model_path.split('/')[-1]}"
-        else:
-            used_model = getattr(settings, "HF_LOCAL_MODEL", "Local AI Model")
-
+        summary_text = sanitize_summary_html(summary_text)
         summary_obj = Summary.objects.create(
             type='breaking_news',
             keywords=trendy_word.name,
@@ -1270,7 +1320,7 @@ def _generate_summary_for_keyword_posts(keyword: str, posturls: list):
             if meta_lines:
                 summary_lines.append(f"<div class='mt-2 d-flex flex-column gap-1' style='font-size: 0.9em;'>{''.join(meta_lines)}</div>")
 
-            final_summary = "\n".join([line for line in summary_lines if line]).strip()
+            final_summary = sanitize_summary_html("\n".join([line for line in summary_lines if line]).strip())
 
             summary_obj, created = Summary.objects.update_or_create(
                 type='trendy_word_summary',
@@ -1283,61 +1333,24 @@ def _generate_summary_for_keyword_posts(keyword: str, posturls: list):
 
         logger.warning(f"LLM router unavailable/failed for '{keyword}', falling back to local PyTorch engine.")
         
-        summary_raw = None
+        fallback_prompt = (
+            f"Analyze the following cybersecurity news and extract the specific events related to the keyword '{keyword}'.\n"
+            f"Provide a concise, 3-sentence factual paragraph covering the threat, impact, and affected entities. "
+            f"Do not include introductory or concluding remarks.\n\n"
+            f"News:\n{corpus[:2000]}"
+        )
 
-        if not summary_raw:
-            try:
-                model, model_tokenizer = get_summarizer_model()
-                if model and model_tokenizer:
-                    import torch
-                    
-                    fallback_prompt = (
-                        f"Analyze the following cybersecurity news and extract the specific events related to the keyword '{keyword}'.\n"
-                        f"Provide a concise, 3-sentence factual paragraph covering the threat, impact, and affected entities. "
-                        f"Do not include introductory or concluding remarks.\n\n"
-                        f"News:\n{corpus[:2000]}"
-                    )
-                    
-                    with torch.no_grad():
-                        messages = [
-                            {
-                                "role": "system", 
-                                "content": "You are a strict Cyber Threat Intelligence parser. Output ONLY the factual summary paragraph. Never explain your reasoning, never use conversational filler."
-                            },
-                            {
-                                "role": "user", 
-                                "content": fallback_prompt
-                            }
-                        ]
-                        
-                        chat_prompt = model_tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
-                        inputs = model_tokenizer(chat_prompt, return_tensors="pt", truncation=True, max_length=2048)
-                        
-                        logger.info(f"Starting Qwen2.5 local inference for keyword '{keyword}'...")
-                        
-                        outputs = model.generate(
-                            inputs["input_ids"], 
-                            max_new_tokens=150, 
-                            do_sample=False,
-                            repetition_penalty=1.15
-                        )
-                        
-                        input_length = inputs["input_ids"].shape[1]
-                        summary_raw = model_tokenizer.decode(outputs[0][input_length:], skip_special_tokens=True).strip()
-                        
-                        if summary_raw and not summary_raw.endswith(('.', '!', '?')):
-                            last_dot = max(summary_raw.rfind('.'), summary_raw.rfind('!'), summary_raw.rfind('?'))
-                            if last_dot != -1:
-                                summary_raw = summary_raw[:last_dot + 1]
-                                
-                        logger.info(f"Local Qwen inference for '{keyword}' finished successfully.")
-                        
-            except Exception as e:
-                logger.error(f"Local CausalLM fallback generation failed for '{keyword}': {e}")
-                return None
+        summary_raw, local_name = _local_chat([
+            {"role": "system", "content": "You are a strict Cyber Threat Intelligence parser. Output ONLY the factual summary paragraph. Never explain your reasoning, never use conversational filler."},
+            {"role": "user", "content": fallback_prompt},
+        ], 150, 1.15)
+        if summary_raw and not summary_raw.endswith(('.', '!', '?')):
+            last_dot = max(summary_raw.rfind('.'), summary_raw.rfind('!'), summary_raw.rfind('?'))
+            if last_dot != -1:
+                summary_raw = summary_raw[:last_dot + 1]
 
         if not summary_raw or not summary_raw.strip():
-            logger.error(f"Empty summary after all attempts for '{keyword}'")
+            logger.info(f"No AI answered for '{keyword}': no summary for now")
             return None
 
         summary_text = clean_text_and_metadata(summary_raw.strip())
@@ -1395,12 +1408,9 @@ def _generate_summary_for_keyword_posts(keyword: str, posturls: list):
 
         final_summary = "\n".join([line for line in summary_lines if line]).strip()
 
-        if model and hasattr(model, 'config') and hasattr(model.config, '_name_or_path'):
-            model_path = model.config._name_or_path
-            used_model = f"local/{model_path.split('/')[-1]}"
-        else:
-            used_model = getattr(settings, "HF_LOCAL_MODEL", "Local AI Model")
+        used_model = local_name
 
+        final_summary = sanitize_summary_html(final_summary)
         summary_obj, created = Summary.objects.update_or_create(
             type='trendy_word_summary',
             keywords=keyword,

@@ -40,27 +40,22 @@ class KeywordMonitored(models.Model):
 
 
 class DnsTwisted(models.Model):
-    """
-    A detected domain: typosquatting/phishing (dnstwist), a newly-issued
-    certificate matching a corporate keyword (certstream_keyword), or a
-    dangling subdomain at takeover risk (subdomain_takeover) - see the
-    `source` choices on Alert, which owns the FK to this model. One table
-    for all three so the unified feed (threats.py) is a single query.
-    """
+    """A detected domain: typosquatting (dnstwist), keyword in a certificate (certstream_keyword) or dangling subdomain (subdomain_takeover); see Alert.source."""
     domain_name = models.CharField(max_length=100, unique=True)
     dns_monitored = models.ForeignKey(DnsMonitored, on_delete=models.CASCADE, blank=True, null=True)
     keyword_monitored = models.ForeignKey(KeywordMonitored, on_delete=models.CASCADE, blank=True, null=True)
     fuzzer = models.CharField(max_length=100, blank=True, null=True)
     created_at = models.DateTimeField(default=timezone.now)
-    # Populated for certstream_keyword-sourced rows from the CertStream leaf
-    # certificate/chain (see core.extract_certificate_metadata); always empty
-    # for dnstwist-sourced rows, which have no certificate to read from.
+    # Read from the certificate of a certstream_keyword row (core.extract_certificate_metadata); empty for dnstwist.
     issuer = models.CharField(max_length=255, blank=True, null=True)
     san_list = models.JSONField(blank=True, null=True)
     cname_target = models.CharField(max_length=255, blank=True, null=True)
     provider = models.CharField(max_length=100, blank=True, null=True)
     http_status_code = models.IntegerField(null=True, blank=True)
     last_checked_at = models.DateTimeField(null=True, blank=True)
+    suspicious_verdict = models.CharField(max_length=12, blank=True, null=True)
+    suspicious_analyzed_at = models.DateTimeField(blank=True, null=True)
+    suspicious_checked_at = models.DateTimeField(blank=True, null=True)
     timeline_events = GenericRelation('timeline.TimelineEvent', related_query_name='dnstwisted')
 
     class Meta:
@@ -114,6 +109,16 @@ class Alert(models.Model):
         ordering = ["-created_at"]
         verbose_name = 'Alert'
         verbose_name_plural = 'Alerts'
+        # The threats feed is sorted by date, usually filtered on status or source (read backwards for DESC).
+        indexes = [
+            models.Index(fields=['created_at'], name='dns_alert_created_idx'),
+            models.Index(fields=['status', 'created_at'], name='dns_alert_status_created_idx'),
+            models.Index(fields=['source', 'created_at'], name='dns_alert_source_created_idx'),
+        ]
+
+    def __str__(self):
+        # Name shown in the activity feed and the history (was "Alert object (N)").
+        return self.dns_twisted.domain_name
 
 
 class Subscriber(models.Model):
@@ -124,9 +129,6 @@ class Subscriber(models.Model):
     created_at = models.DateTimeField(default=timezone.now)
 
     email = models.BooleanField(default=False, verbose_name="E-mail")
-    thehive = models.BooleanField(default=False, verbose_name="TheHive")
-    slack = models.BooleanField(default=False, verbose_name="Slack")
-    citadel = models.BooleanField(default=False, verbose_name="Citadel")
 
     class Meta:
         verbose_name = 'Subscriber'

@@ -1,0 +1,89 @@
+{{- if .Values.llm.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "watcher.llmHost" . }}
+  labels:
+    {{- include "watcher.labels" . | nindent 4 }}
+    app.kubernetes.io/component: llm
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: llm
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: llm
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: llm
+          image: "{{ .Values.llm.image.repository }}:{{ .Values.llm.image.tag }}"
+          imagePullPolicy: {{ .Values.llm.image.pullPolicy }}
+          args: ["-hf", {{ .Values.llm.model | quote }}, "--alias", "local-model", "--host", "0.0.0.0", "--port", "8080", "-c", "4096", "-np", "1"]
+          env:
+            - name: LLAMA_CACHE
+              value: /models
+            {{- if .Values.proxy.httpsProxy }}
+            - name: https_proxy
+              value: {{ .Values.proxy.httpsProxy | quote }}
+            - name: no_proxy
+              value: "localhost,127.0.0.1"
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+          # Waits up to 30 minutes for the model download
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 180
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+          volumeMounts:
+            - name: models
+              mountPath: /models
+          {{- with .Values.llm.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+        - name: models
+          {{- if .Values.llm.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "watcher.llmHost" . }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+{{- if .Values.llm.persistence.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "watcher.llmHost" . }}
+  labels:
+    {{- include "watcher.labels" . | nindent 4 }}
+    app.kubernetes.io/component: llm
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with .Values.llm.persistence.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.llm.persistence.size }}
+{{- end }}
+{{- end }}

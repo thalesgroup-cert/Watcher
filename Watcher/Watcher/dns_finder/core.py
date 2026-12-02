@@ -1,17 +1,19 @@
 # coding=utf-8
 import os
-import six
 import subprocess
 import json
 import logging
 import re
 import time
+from datetime import timedelta
 import dns.resolver
 import dns.exception
 import requests
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+from django.db.models import F, Q
 from django.db import close_old_connections, InterfaceError, OperationalError
-from connectors.core import get_certstream_config
+from connectors.core import get_certstream_config, is_paused
 from apscheduler.schedulers.background import BackgroundScheduler
 import tzlocal
 from .models import Alert, DnsMonitored, DnsTwisted, Subscriber, KeywordMonitored
@@ -20,7 +22,7 @@ from . import certstream_client
 from common.core import send_app_specific_notifications
 from common.core import send_app_specific_notifications_group
 from common.core import send_only_thehive_notifications
-from django.db.models import Q
+from common.utils import job_log
 
 # Configure logger
 logger = logging.getLogger('watcher.dns_finder')
@@ -53,13 +55,11 @@ def get_monitored():
 
 
 def start_scheduler():
-    """
-    Launch multiple planning tasks in background:
-        - Fire main_dns_twist from Monday to Sunday: every 2 hours.
-        - Fire main_certificate_transparency from Monday to Sunday: every hour.
-        - Fire recheck_dangling_subdomains from Monday to Sunday: every 6 hours.
-    """
+    """Schedule the jobs: dnstwist every 2 hours, CertStream every hour, the dangling-subdomain recheck every 6 hours."""
     scheduler = BackgroundScheduler(timezone=str(tzlocal.get_localzone()))
+    # Tells the Scheduled jobs page when each job runs next
+    from common.utils.job_log import register_scheduler
+    register_scheduler(scheduler)
     scheduler.add_job(main_dns_twist, 'cron', day_of_week='mon-sun', hour='*/2', id='main_dns_twist',
                       max_instances=10,
                       replace_existing=True)
@@ -69,6 +69,11 @@ def start_scheduler():
                       replace_existing=True)
     scheduler.add_job(recheck_dangling_subdomains, 'cron', day_of_week='mon-sun', hour='*/6',
                       id='recheck_dangling_subdomains',
+                      max_instances=1,
+                      replace_existing=True)
+
+    scheduler.add_job(check_threats_with_suspicious, 'cron', day_of_week='mon-sun', minute='*/10',
+                      id='check_threats_with_suspicious',
                       max_instances=1,
                       replace_existing=True)
 
@@ -122,10 +127,7 @@ def clean_wildcard_domain(domain):
 
 def extract_certificate_metadata(message):
     """
-    Extract issuer/SAN from a CertStream certificate_update message's leaf
-    certificate and issuing chain. Every field is read defensively - a leaner
-    or differently-shaped certstream-server-go payload must never raise here,
-    only omit data.
+    Issuer and SAN of a CertStream certificate_update message. Every field is read defensively: a different payload omits data, never raises.
 
     :param message: CertStream event (Dict).
     :rtype: dict
@@ -239,9 +241,7 @@ def check_dangling_status(dns_twisted):
             new_status = 'dangling_confirmed'
         else:
             try:
-                # The probed host is attacker-controlled in the true-positive
-                # case: bound the connect/read time, refuse redirects and cap
-                # how much of the body we are willing to read into memory.
+                # The probed host may belong to an attacker: bound the time, refuse redirects, cap the body read.
                 response = requests.get(
                     f"https://{dns_twisted.domain_name}",
                     timeout=(3, 5),
@@ -278,16 +278,10 @@ DETECTION_TO_ALERT_STATUS = {
 
 def evaluate_dangling_subdomain(dns_twisted, source):
     """
-    Runs check_dangling_status and creates/updates the single
-    subdomain_takeover Alert for this domain, notifying when the status
-    transitions INTO 'confirmed' from some other status, or on the first
-    verdict ('pending' -> 'suspected').
+    Run check_dangling_status and create or update the subdomain_takeover Alert of the domain.
 
-    'suspected' (provider fingerprint matched but the HTTP probe failed) must
-    reach the channels too: teams triaging only from TheHive never open the
-    Watcher UI. It notifies once, from 'pending' only, so a flapping subdomain
-    or a confirmed one hitting a transient probe error does not re-page.
-    Escalating from 'suspected' to 'confirmed' notifies again.
+    Notifies on the first verdict ('pending' to 'suspected') and when the status becomes 'confirmed', not again
+    for a flapping subdomain.
 
     :param dns_twisted: DnsTwisted Object.
     :param source: 'certstream' or 'periodic_recheck' (Str).
@@ -313,21 +307,10 @@ def evaluate_dangling_subdomain(dns_twisted, source):
 
 def track_dangling_subdomain(domain):
     """
-    If domain is a genuine subdomain (not the root itself) of a monitored
-    corporate root domain, catalog it for dangling-DNS tracking (a DnsTwisted
-    row plus its subdomain_takeover Alert).
+    Catalog a subdomain of a monitored root domain for dangling-DNS tracking (a DnsTwisted row and its Alert).
 
-    Discovery is catalog-only in real time: nothing is probed here.
-    Verification (DNS resolution + HTTP probe, up to ~35s of blocking I/O) is
-    left to the periodic recheck_dangling_subdomains job, which already picks
-    up 'pending' rows. This runs on CertStream's single-threaded
-    message-reader callback, which has no queue: blocking it would make the
-    feed drop (not buffer) certificate-transparency events, degrading the
-    pre-existing typosquat detection that shares this callback.
-
-    Uses a strict suffix check (rather than in_dns_monitored's substring
-    check, which would also match unrelated domains sharing a substring)
-    since correctness matters here: this path writes new DB rows.
+    Nothing is probed here: the CertStream callback has no queue, so blocking it would drop certificates. The
+    recheck job verifies the 'pending' rows. The suffix check is strict (not a substring) because this writes rows.
 
     :param domain: Domain from a CertStream event (Str).
     """
@@ -348,6 +331,7 @@ def track_dangling_subdomain(domain):
             break
 
 
+@job_log.logged_job("Dangling DNS re-check", logger)
 def recheck_dangling_subdomains():
     """
     Re-check every subdomain_takeover Alert that hasn't been triaged as
@@ -364,21 +348,55 @@ def recheck_dangling_subdomains():
     for alert in alerts:
         try:
             evaluate_dangling_subdomain(alert.dns_twisted, 'periodic_recheck')
+            job_log.job_count('rechecked')
             time.sleep(1)  # Rate limiting
         except Exception as e:
+            job_log.job_count('errors')
             logger.error(f"Error rechecking dangling subdomain {alert.dns_twisted.domain_name}: {str(e)}")
 
     logger.info("Dangling DNS re-check completed")
 
 
+SUSPICIOUS_BATCH = 50  # domains asked per run: Suspicious allows a few thousand requests an hour
+SUSPICIOUS_RECENT_DAYS = 30  # only the threats of the last days are worth asking about
+SUSPICIOUS_RECHECK_HOURS = 24  # a domain with no verdict is asked again after this
+
+
+@job_log.logged_job("Suspicious check", logger)
+def check_threats_with_suspicious():
+    """Ask Suspicious, the phishing analysis platform, whether the recent threats were already judged in a reported phishing."""
+    from common.suspicious import SuspiciousUnavailable, domain_verdict, is_enabled
+    close_old_connections()
+    if not is_enabled():
+        return
+    now = timezone.now()
+    recent = Alert.objects.filter(created_at__gte=now - timedelta(days=SUSPICIOUS_RECENT_DAYS)).values('dns_twisted_id')
+    # Never asked first, then the oldest answer; a verdict already found is kept
+    todo = DnsTwisted.objects.filter(pk__in=recent).filter(
+        Q(suspicious_checked_at__isnull=True)
+        | Q(suspicious_verdict__isnull=True, suspicious_checked_at__lt=now - timedelta(hours=SUSPICIOUS_RECHECK_HOURS))
+        | Q(suspicious_verdict='', suspicious_checked_at__lt=now - timedelta(hours=SUSPICIOUS_RECHECK_HOURS))
+    ).order_by(F('suspicious_checked_at').asc(nulls_first=True))[:SUSPICIOUS_BATCH]
+    for threat in todo:
+        try:
+            found = domain_verdict(threat.domain_name)
+        except SuspiciousUnavailable as exc:
+            logger.warning(f"Suspicious not asked: {exc}")
+            job_log.job_count('errors')
+            break  # not reachable: the next run tries again
+        threat.suspicious_checked_at = now
+        threat.suspicious_verdict = found['verdict'] if found else None
+        analyzed = parse_datetime(found['last_analyzed']) if found and found.get('last_analyzed') else None
+        # The database keeps local dates (USE_TZ is off)
+        threat.suspicious_analyzed_at = timezone.make_naive(analyzed) if analyzed and timezone.is_aware(analyzed) else analyzed
+        threat.save(update_fields=['suspicious_checked_at', 'suspicious_verdict', 'suspicious_analyzed_at'])
+        job_log.job_count('found' if found else 'unknown')
+
+
 def certificate_domains(message):
     """
-    Domains a CertStream certificate_update is about: the subject CN or, for the
-    certificates that have none (CAs may omit it), their SAN list. Lowercased, without
-    the leading ``*.``.
-
-    A certificate with a CN is judged on its CN only: multi-tenant certificates list
-    hundreds of unrelated SAN names.
+    Domains a certificate is about: its CN, or its SAN list when it has none (multi-tenant certificates list hundreds of unrelated SANs).
+    Lowercased, without the leading ``*.``.
 
     :param message: CertStream event (Dict).
     :rtype: list[str]
@@ -390,6 +408,16 @@ def certificate_domains(message):
     return list(dict.fromkeys(domain for domain in domains if domain))
 
 
+_paused_check = {'at': 0.0, 'value': False}
+
+
+def certstream_paused():
+    """The pause of the connector, looked up at most every 5 seconds: the stream is one message after another."""
+    if time.monotonic() - _paused_check['at'] > 5:
+        _paused_check.update(at=time.monotonic(), value=is_paused('certstream'))
+    return _paused_check['value']
+
+
 def print_callback(message, context):
     """
     Runs CertStream scan.
@@ -398,6 +426,8 @@ def print_callback(message, context):
     :param context: parameter from CertStream.
     """
     try:
+        if certstream_paused():
+            return
         domains = certificate_domains(message)
         keywords = get_monitored()[1] if domains else ()
         for domain in domains:
@@ -445,6 +475,9 @@ def main_certificate_transparency():
     """
     Launch CertStream scan using internal certstream-server-go.
     """
+    if is_paused('certstream'):
+        logger.info("The certstream connector is paused: nothing to do.")
+        return
     certstream_url = get_certstream_config()['url']
     logger.info(f"Starting CertStream monitoring on {certstream_url}")
     try:
@@ -454,11 +487,13 @@ def main_certificate_transparency():
         raise
 
 
+@job_log.logged_job("DNS twist scan", logger)
 def main_dns_twist():
     """
     Launch dnstwist algorithm.
     """
     for dns_monitored in DnsMonitored.objects.all():
+        job_log.job_count('domains')
         check_dnstwist(dns_monitored)
 
 
@@ -478,7 +513,7 @@ def check_dnstwist(dns_monitored):
     if os.path.exists(filepath_out):
         os.remove(filepath_out)
 
-    subprocess.check_output(map(six.text_type, [
+    subprocess.check_output(map(str, [
         'dnstwist',
         '--registered',
         '--format={}'.format("json"),
@@ -538,20 +573,12 @@ def check_dnstwist(dns_monitored):
 
 def send_dns_finder_notifications(alert):
     """
-    Sends notifications to Slack, Citadel, TheHive or Email for a DNS Threats Monitored
-    alert, across all three sources. subdomain_takeover routes through the
-    dedicated 'dns_finder_dangling' templates; dnstwist/certstream_keyword
-    share 'dns_finder' and pick their template internally from `source`.
+    Notify a DNS Threats alert on Slack, Citadel, TheHive and e-mail: the first three follow the Notifications tab, the e-mail
+    goes to the subscribers who ticked it. A subdomain_takeover alert uses the 'dns_finder_dangling' notification.
 
     :param alert: Alert Object.
     """
-    subscribers = Subscriber.objects.filter(
-        (Q(slack=True) | Q(citadel=True) | Q(thehive=True) | Q(email=True))
-    )
-
-    if not subscribers.exists():
-        logger.info("No subscribers for DNS Threats Monitored, no message sent.")
-        return
+    subscribers = Subscriber.objects.all()
 
     if not alert or not alert.dns_twisted or not alert.dns_twisted.domain_name:
         logger.error(f"Invalid alert object or missing domain_name in dns_twisted for alert: {alert}")
@@ -574,17 +601,11 @@ def send_dns_finder_notifications_group(dns_monitored, alerts_number, alerts):
     Sends grouped notifications to Slack, Citadel, TheHive or Email based on dns_finder_group.
     If the application is TheHive, individual notifications are sent for each alert.
 
-    :param keyword: The keyword or term associated with the DNS Threats Monitored.
+    :param dns_monitored: The DNS Threats Monitored (the domain or keyword the alerts are about).
     :param alerts_number: The total number of alerts in the group.
     :param alerts: The list of individual alerts to be processed and sent to TheHive.
     """
-    subscribers = Subscriber.objects.filter(
-        Q(slack=True) | Q(citadel=True) | Q(thehive=True) | Q(email=True)
-    )
-
-    if not subscribers.exists():
-        logger.info("No subscribers for DNS Threats Monitored group, no message sent.")
-        return
+    subscribers = Subscriber.objects.all()
 
     context_data_group = {
         'dns_monitored': dns_monitored,
@@ -596,7 +617,7 @@ def send_dns_finder_notifications_group(dns_monitored, alerts_number, alerts):
     for alert in alerts:
 
         context_data_thehive = {
-            'alert': alert,  
+            'alert': alert,
         }
 
         send_only_thehive_notifications('dns_finder', context_data_thehive, subscribers)

@@ -8,9 +8,9 @@ DEFINITION = {
     'version': '1.0.0',
     'author': 'Thales CERT',
     'fields': [
-        {'name': 'AUTH_LDAP_SERVER_URI',   'label': 'Server URI',    'type': 'text',     'settings_key': 'AUTH_LDAP_SERVER_URI',   'required': True},
-        {'name': 'AUTH_LDAP_BIND_DN',      'label': 'Bind DN',       'type': 'text',     'settings_key': 'AUTH_LDAP_BIND_DN',      'required': False},
-        {'name': 'AUTH_LDAP_BIND_PASSWORD','label': 'Bind Password', 'type': 'password', 'settings_key': 'AUTH_LDAP_BIND_PASSWORD','required': False},
+        {'name': 'AUTH_LDAP_SERVER_URI', 'placeholder': 'ldap://ldap.example.com:389',   'label': 'Server URI',    'type': 'text',     'settings_key': 'AUTH_LDAP_SERVER_URI',   'required': True},
+        {'name': 'AUTH_LDAP_BIND_DN', 'placeholder': 'cn=watcher,ou=service,dc=example,dc=com',      'label': 'Bind DN',       'type': 'text',     'settings_key': 'AUTH_LDAP_BIND_DN',      'required': False},
+        {'name': 'AUTH_LDAP_BIND_PASSWORD', 'placeholder': 'ldap-bind-password','label': 'Bind Password', 'type': 'password', 'settings_key': 'AUTH_LDAP_BIND_PASSWORD','required': False},
         {'name': 'AUTH_LDAP_VERIFY_SSL',   'label': 'Verify SSL',    'type': 'boolean',  'settings_key': 'AUTH_LDAP_VERIFY_SSL',   'required': False, 'default': 'False'},
     ],
 }

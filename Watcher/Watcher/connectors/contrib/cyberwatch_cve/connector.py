@@ -10,7 +10,7 @@ DEFINITION = {
     'version': '1.0.0',
     'author': 'Thales CERT',
     'fields': [
-        {'name': 'CYBER_WATCH_CVE_API_URL', 'label': 'CVE API URL', 'type': 'text', 'settings_key': 'CYBER_WATCH_CVE_API_URL', 'required': True, 'default': 'https://cve.circl.lu/api/last'},
+        {'name': 'CYBER_WATCH_CVE_API_URL', 'placeholder': 'https://cve.circl.lu/api/last', 'label': 'CVE API URL', 'type': 'text', 'settings_key': 'CYBER_WATCH_CVE_API_URL', 'required': True, 'default': 'https://cve.circl.lu/api/last'},
     ],
 }
 

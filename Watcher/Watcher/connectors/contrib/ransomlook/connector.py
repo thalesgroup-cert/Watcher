@@ -10,9 +10,9 @@ DEFINITION = {
     'version': '1.0.0',
     'author': 'Thales CERT',
     'fields': [
-        {'name': 'CYBER_WATCH_RANSOMLOOK_GROUPS_URL', 'label': 'Groups URL',  'type': 'text', 'settings_key': 'CYBER_WATCH_RANSOMLOOK_GROUPS_URL', 'required': True, 'default': 'https://www.ransomlook.io/api/groups'},
-        {'name': 'CYBER_WATCH_RANSOMLOOK_RECENT_URL', 'label': 'Recent URL',  'type': 'text', 'settings_key': 'CYBER_WATCH_RANSOMLOOK_RECENT_URL', 'required': False, 'default': 'https://www.ransomlook.io/api/recent'},
-        {'name': 'CYBER_WATCH_RANSOMLOOK_ACTORS_URL', 'label': 'Actors URL',  'type': 'text', 'settings_key': 'CYBER_WATCH_RANSOMLOOK_ACTORS_URL', 'required': False, 'default': 'https://www.ransomlook.io/api/actors'},
+        {'name': 'CYBER_WATCH_RANSOMLOOK_GROUPS_URL', 'placeholder': 'https://www.ransomlook.io/api/groups', 'label': 'Groups URL',  'type': 'text', 'settings_key': 'CYBER_WATCH_RANSOMLOOK_GROUPS_URL', 'required': True, 'default': 'https://www.ransomlook.io/api/groups'},
+        {'name': 'CYBER_WATCH_RANSOMLOOK_RECENT_URL', 'placeholder': 'https://www.ransomlook.io/api/recent', 'label': 'Recent URL',  'type': 'text', 'settings_key': 'CYBER_WATCH_RANSOMLOOK_RECENT_URL', 'required': False, 'default': 'https://www.ransomlook.io/api/recent'},
+        {'name': 'CYBER_WATCH_RANSOMLOOK_ACTORS_URL', 'placeholder': 'https://www.ransomlook.io/api/actors', 'label': 'Actors URL',  'type': 'text', 'settings_key': 'CYBER_WATCH_RANSOMLOOK_ACTORS_URL', 'required': False, 'default': 'https://www.ransomlook.io/api/actors'},
     ],
 }
 

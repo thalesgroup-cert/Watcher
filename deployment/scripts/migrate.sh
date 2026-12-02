@@ -4,6 +4,6 @@ source .env
 
 echo "📦 Running Django migrations..."
 
-docker compose exec "${WEB_CONTAINER}" python manage.py migrate
+docker compose run --rm "${WEB_CONTAINER}" python manage.py migrate
 
 echo "✅ Migrations complete."

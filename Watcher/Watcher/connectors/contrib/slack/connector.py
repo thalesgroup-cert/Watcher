@@ -10,8 +10,8 @@ DEFINITION = {
     'version': '1.0.0',
     'author': 'Thales CERT',
     'fields': [
-        {'name': 'SLACK_API_TOKEN', 'label': 'Bot Token',   'type': 'password', 'settings_key': 'SLACK_API_TOKEN', 'required': True},
-        {'name': 'SLACK_CHANNEL',   'label': 'Channel ID',  'type': 'text',     'settings_key': 'SLACK_CHANNEL',   'required': True},
+        {'name': 'SLACK_API_TOKEN', 'placeholder': 'xoxb-your-slack-bot-token', 'label': 'Bot Token',   'type': 'password', 'settings_key': 'SLACK_API_TOKEN', 'required': True},
+        {'name': 'SLACK_CHANNEL', 'placeholder': '#watcher-alerts',   'label': 'Channel ID',  'type': 'text',     'settings_key': 'SLACK_CHANNEL',   'required': True},
     ],
 }
 
