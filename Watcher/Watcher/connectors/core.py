@@ -599,6 +599,15 @@ def get_certstream_config() -> dict:
     return {'url': get_config_value('certstream', 'CERT_STREAM_URL')}
 
 
+def get_suspicious_config() -> dict:
+    """Settings of the Suspicious connector (an empty address switches it off)."""
+    return {
+        'url': get_config_value('suspicious', 'SUSPICIOUS_URL'),
+        'api_key': get_config_value('suspicious', 'SUSPICIOUS_API_KEY'),
+        'verify_ssl': _as_bool(get_config_value('suspicious', 'SUSPICIOUS_VERIFY_SSL') or 'True'),
+    }
+
+
 def get_searxng_config() -> dict:
     """Settings of the SearXNG connector."""
     return {'url': get_config_value('searxng', 'DATA_LEAK_SEARX_URL')}

@@ -151,6 +151,11 @@ CERT_STREAM_URL = os.environ.get('CERT_STREAM_URL', 'wss://certstream.calidog.io
 # Link to SearxNG Server API
 DATA_LEAK_SEARX_URL = os.environ.get('DATA_LEAK_SEARX_URL', 'http://searxng:8080/')
 
+# Suspicious, the phishing analysis platform of the CERT (read only; an empty address switches it off)
+SUSPICIOUS_URL = os.environ.get('SUSPICIOUS_URL', '')
+SUSPICIOUS_API_KEY = os.environ.get('SUSPICIOUS_API_KEY', '')
+SUSPICIOUS_VERIFY_SSL = os.environ.get('SUSPICIOUS_VERIFY_SSL', 'True')
+
 # Cyber Watch - External Threat Intelligence APIs
 CYBER_WATCH_CVE_API_URL = os.environ.get('CYBER_WATCH_CVE_API_URL', 'https://cve.circl.lu/api/last')
 # CISA's catalogue of the vulnerabilities exploited in the wild (once a day) and FIRST.org's EPSS scores (once a day). Empty: off.

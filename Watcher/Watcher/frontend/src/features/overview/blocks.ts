@@ -3,7 +3,7 @@ import { useProfile, useUpdateProfile } from '../auth/hooks';
 import { selectIsAuthenticated, useAuthStore } from '../auth/store';
 
 /** The blocks of the home page, in order. What is kept is the list of hidden ones (account and browser), so a new block shows for everyone. */
-export type HomeBlockId = 'setup' | 'week' | 'brief' | 'attention' | 'modules' | 'locked' | 'feed' | 'vulnerabilities' | 'trending';
+export type HomeBlockId = 'setup' | 'week' | 'brief' | 'attention' | 'modules' | 'locked' | 'phishing' | 'feed' | 'vulnerabilities' | 'trending';
 
 export interface HomeBlock {
     id: HomeBlockId;
@@ -22,6 +22,7 @@ export const HOME_BLOCKS: HomeBlock[] = [
     { id: 'attention', label: 'Needs your attention', description: 'What waits for a decision: matches, alerts and approvals to review, domains about to expire', signedIn: true },
     { id: 'modules', label: 'Modules', description: 'One card per module: figures, trend and what is new' },
     { id: 'locked', label: 'More with an account', description: 'What the modules that need an account do, for someone who is not signed in', visitor: true },
+    { id: 'phishing', label: 'Phishing reported', description: 'The phishing reported to Suspicious this week: mails, dangerous share, campaigns (only when the Suspicious connector is set)', signedIn: true },
     { id: 'feed', label: 'Latest detections', description: 'The newest findings of every module, in one list', signedIn: true },
     { id: 'vulnerabilities', label: 'Top vulnerabilities', description: 'The CVEs with the highest score of the last 30 days' },
     { id: 'trending', label: 'Trending now', description: 'The most mentioned words, ranked, with their reliability' },

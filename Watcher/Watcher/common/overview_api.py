@@ -1,5 +1,6 @@
 import copy
 import logging
+import time
 from urllib.parse import urlencode
 
 from django.http import QueryDict
@@ -83,3 +84,27 @@ class OverviewView(APIView):
                 'changes': page(SiteAlertViewSet.as_view(LIST), 8, '-created_at', status='active'),
             },
         })
+
+
+class PhishingSummaryView(APIView):
+    """
+    The phishing reported to Suspicious this week, for the Overview of a signed-in person. Counts only: nothing of a mail, a
+    case or a reporter. `enabled` is false when the Suspicious connector is off (the block is then not shown).
+    """
+    permission_classes = [permissions.IsAuthenticated]
+    CACHE_SECONDS = 600  # Suspicious scans its message store for each answer
+    _cache = {'at': 0.0, 'data': None}
+
+    def get(self, request):
+        from .suspicious import SuspiciousUnavailable, is_enabled, phishing_summary
+        if not is_enabled():
+            return Response({'enabled': False})
+        now = time.monotonic()
+        cache = self._cache
+        if cache['data'] is None or now - cache['at'] > self.CACHE_SECONDS:
+            try:
+                cache['data'], cache['at'] = phishing_summary(7), now
+            except SuspiciousUnavailable as exc:
+                logger.warning('Overview: Suspicious not asked: %s', exc)
+                return Response({'enabled': True, 'available': False})
+        return Response({'enabled': True, 'available': True, **cache['data']})

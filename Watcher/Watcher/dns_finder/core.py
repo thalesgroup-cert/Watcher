@@ -5,10 +5,13 @@ import json
 import logging
 import re
 import time
+from datetime import timedelta
 import dns.resolver
 import dns.exception
 import requests
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+from django.db.models import F, Q
 from django.db import close_old_connections, InterfaceError, OperationalError
 from connectors.core import get_certstream_config, is_paused
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -66,6 +69,11 @@ def start_scheduler():
                       replace_existing=True)
     scheduler.add_job(recheck_dangling_subdomains, 'cron', day_of_week='mon-sun', hour='*/6',
                       id='recheck_dangling_subdomains',
+                      max_instances=1,
+                      replace_existing=True)
+
+    scheduler.add_job(check_threats_with_suspicious, 'cron', day_of_week='mon-sun', minute='*/10',
+                      id='check_threats_with_suspicious',
                       max_instances=1,
                       replace_existing=True)
 
@@ -347,6 +355,42 @@ def recheck_dangling_subdomains():
             logger.error(f"Error rechecking dangling subdomain {alert.dns_twisted.domain_name}: {str(e)}")
 
     logger.info("Dangling DNS re-check completed")
+
+
+SUSPICIOUS_BATCH = 50  # domains asked per run: Suspicious allows a few thousand requests an hour
+SUSPICIOUS_RECENT_DAYS = 30  # only the threats of the last days are worth asking about
+SUSPICIOUS_RECHECK_HOURS = 24  # a domain with no verdict is asked again after this
+
+
+@job_log.logged_job("Suspicious check", logger)
+def check_threats_with_suspicious():
+    """Ask Suspicious, the phishing analysis platform, whether the recent threats were already judged in a reported phishing."""
+    from common.suspicious import SuspiciousUnavailable, domain_verdict, is_enabled
+    close_old_connections()
+    if not is_enabled():
+        return
+    now = timezone.now()
+    recent = Alert.objects.filter(created_at__gte=now - timedelta(days=SUSPICIOUS_RECENT_DAYS)).values('dns_twisted_id')
+    # Never asked first, then the oldest answer; a verdict already found is kept
+    todo = DnsTwisted.objects.filter(pk__in=recent).filter(
+        Q(suspicious_checked_at__isnull=True)
+        | Q(suspicious_verdict__isnull=True, suspicious_checked_at__lt=now - timedelta(hours=SUSPICIOUS_RECHECK_HOURS))
+        | Q(suspicious_verdict='', suspicious_checked_at__lt=now - timedelta(hours=SUSPICIOUS_RECHECK_HOURS))
+    ).order_by(F('suspicious_checked_at').asc(nulls_first=True))[:SUSPICIOUS_BATCH]
+    for threat in todo:
+        try:
+            found = domain_verdict(threat.domain_name)
+        except SuspiciousUnavailable as exc:
+            logger.warning(f"Suspicious not asked: {exc}")
+            job_log.job_count('errors')
+            break  # not reachable: the next run tries again
+        threat.suspicious_checked_at = now
+        threat.suspicious_verdict = found['verdict'] if found else None
+        analyzed = parse_datetime(found['last_analyzed']) if found and found.get('last_analyzed') else None
+        # The database keeps local dates (USE_TZ is off)
+        threat.suspicious_analyzed_at = timezone.make_naive(analyzed) if analyzed and timezone.is_aware(analyzed) else analyzed
+        threat.save(update_fields=['suspicious_checked_at', 'suspicious_verdict', 'suspicious_analyzed_at'])
+        job_log.job_count('found' if found else 'unknown')
 
 
 def certificate_domains(message):

@@ -24,6 +24,7 @@ import { AttentionCard } from './AttentionCard';
 import { BriefCard, Headline, LatestFeed, TopVulnerabilities, TrendingList } from './HomeBlocks';
 import { ModuleCards } from './ModuleCards';
 import { LockedModulesRow } from '../visitor/LockedModulesRow';
+import { PhishingCard, usePhishing } from './PhishingCard';
 
 /** Columns of a row of cards: the number of cards on it, as wide as the screen allows. */
 const WIDE = '@media (min-width: 992px)';
@@ -45,6 +46,7 @@ export default function OverviewPage() {
 
     // One request for the whole page: each module answers with the person's own rights, so a visitor gets the public parts only
     const overview = useOverview(signedIn);
+    const phishing = usePhishing(signedIn);
     const all = overview.data;
     const part = <T,>(value: T | null | undefined) => ({ data: value ?? undefined, isPending: overview.isPending });
     const threats = part(all?.threats);
@@ -154,6 +156,12 @@ export default function OverviewPage() {
                             data={{ threats: threats.data, cyber: cyber.data, domains: domains.data, leaks: leaks.data, dns: dns.data, sites: sites.data }}
                             loading={{ threats: threats.isPending, cyber: cyber.isPending, domains: domains.isPending, leaks: leaks.isPending, dns: dns.isPending, sites: sites.isPending }}
                         />
+                    </Box>
+                )}
+
+                {signedIn && show('phishing') && phishing.data && (phishing.data.enabled || user?.is_superuser) && (
+                    <Box data-testid="home-block-phishing">
+                        <PhishingCard data={phishing.data} />
                     </Box>
                 )}
 

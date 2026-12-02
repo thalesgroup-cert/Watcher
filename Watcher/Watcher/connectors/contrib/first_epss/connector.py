@@ -10,7 +10,7 @@ DEFINITION = {
     'version': '1.0.0',
     'author': 'Thales CERT',
     'fields': [
-        {'name': 'CYBER_WATCH_EPSS_API_URL', 'label': 'EPSS API URL', 'type': 'text', 'settings_key': 'CYBER_WATCH_EPSS_API_URL', 'required': False, 'default': 'https://api.first.org/data/v1/epss'},
+        {'name': 'CYBER_WATCH_EPSS_API_URL', 'placeholder': 'https://api.first.org/data/v1/epss', 'label': 'EPSS API URL', 'type': 'text', 'settings_key': 'CYBER_WATCH_EPSS_API_URL', 'required': False, 'default': 'https://api.first.org/data/v1/epss'},
     ],
 }
 

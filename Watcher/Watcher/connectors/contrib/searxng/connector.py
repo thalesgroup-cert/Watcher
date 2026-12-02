@@ -10,7 +10,7 @@ DEFINITION = {
     'version': '1.0.0',
     'author': 'Thales CERT',
     'fields': [
-        {'name': 'DATA_LEAK_SEARX_URL', 'label': 'SearxNG URL', 'type': 'text', 'settings_key': 'DATA_LEAK_SEARX_URL', 'required': True, 'default': 'http://searxng:8080/'},
+        {'name': 'DATA_LEAK_SEARX_URL', 'placeholder': 'http://searxng:8080/', 'label': 'SearxNG URL', 'type': 'text', 'settings_key': 'DATA_LEAK_SEARX_URL', 'required': True, 'default': 'http://searxng:8080/'},
     ],
 }
 

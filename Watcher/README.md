@@ -210,6 +210,10 @@ In the `.env` file:
 
     # CyberWatch Setup
     CYBER_WATCH_CVE_API_URL=https://cve.circl.lu/api/last
+    # Suspicious (phishing analysis, read only): leave the address empty to switch it off
+    SUSPICIOUS_URL=
+    SUSPICIOUS_API_KEY=
+    SUSPICIOUS_VERIFY_SSL=True
     # CISA KEV (vulnerabilities exploited in the wild) and FIRST EPSS (probability of exploitation): two connectors, with their
     # own Test button in Connectors. Leave the address empty to switch one off.
     CYBER_WATCH_KEV_URL=https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
@@ -1067,7 +1071,7 @@ In fact, if you are using an outdated MISP instance, the client API version will
     <img alt="DNS Threats" src="static/suspicious-domain-names-detection.gif" width="90%">
 </p>
 
-**DNS Threats** looks for domains that imitate yours, before they are used against you.
+**DNS Threats** looks for domains that imitate yours, before they are used against you. When the [Suspicious](#suspicious) connector is set, a threat that was already judged **Dangerous** or **Suspicious** in a phishing reported to Suspicious says so in its details.
 
 - Give the **domains** and the **keywords** of your organisation (**Monitored domains** and **Keywords** tabs).
 - Watcher tries the look-alikes of each domain (dnstwist permutations, every two hours) and listens to the **Certificate Transparency** stream for new certificates that contain one of your keywords.
@@ -1117,6 +1121,7 @@ The home page (`/#/`) gathers the best of every module. **Customise**, in the he
 - **This week**: a greeting and the new detections of the last 7 days in one figure, with the count of each module (click one to open it).
 - **Intelligence brief**: the latest AI summary, the breaking news of the last 24 hours or else the weekly report.
 - **Modules**: one card per module with its figures, what is new this week and a red dot when something needs a look. Click a card to open the module. A visitor who is not signed in sees the public modules only.
+- **Phishing reported** (signed in, when the [Suspicious](#suspicious) connector is set): the mails reported to Suspicious in the last 7 days, the share judged dangerous and the campaigns going on.
 - **Latest detections** (signed in): the newest findings of every module in one list, newest first. The list scrolls.
 - **Top vulnerabilities**: the CVEs with the highest score of the last 30 days.
 - **Trending now**: the most mentioned words, with a dot for the reliability of their sources.
@@ -1224,7 +1229,7 @@ A dedicated `/profile` route provides a centralised settings and preferences hub
     <img alt="Connectors and notifications" src="static/notifications.gif" width="90%">
 </p>
 
-A dedicated `/connectors` page (**superusers**; everyone else only sees their own **Notifications**, see below) centralises configuration and health-check testing for every external integration Watcher can talk to: SMTP, Slack, Citadel, TheHive, MISP, LDAP, SSO/OIDC, CertStream, SearxNG, the CyberWatch feeds (CVE, Ransomware.live, RansomLook), WIPO UDRP, the LLM providers (OpenAI, Anthropic, Gemini, Ollama, Generic LLM Provider), and the primary MySQL database.
+A dedicated `/connectors` page (**superusers**; everyone else only sees their own **Notifications**, see below) centralises configuration and health-check testing for every external integration Watcher can talk to: SMTP, Slack, Citadel, TheHive, MISP, LDAP, SSO/OIDC, CertStream, SearxNG, Suspicious, the CyberWatch feeds (CVE, Ransomware.live, RansomLook), WIPO UDRP, the LLM providers (OpenAI, Anthropic, Gemini, Ollama, Generic LLM Provider), and the primary MySQL database.
 
 ### How it works
 
@@ -1271,6 +1276,14 @@ The **Notifications** tab lists every notification Watcher can send, by module, 
 ### Notifications for everyone
 
 A user without the administration opens **Notifications** from the menu: for each module, an **E-mail** switch (and the kinds of alert it sends) says what Watcher mails them. Only a module whose e-mail an administrator switched on sends anything.
+
+### Suspicious
+
+The **Suspicious** connector (**Threat Intelligence** category) reads [Suspicious](https://github.com/thalesgroup-cert/suspicious), the phishing analysis platform of the CERT. It is read only: nothing is sent to Suspicious, and only a verdict or a count comes back, never a reporter, a mail or a case.
+
+- **Set it up**: give its address and the API token of an account of Suspicious that may read verdicts and statistics through the API (the CERT, CISO or Admin group), then click **Test**. Leave the address empty to switch it off. In the `.env` file: `SUSPICIOUS_URL`, `SUSPICIOUS_API_KEY`, `SUSPICIOUS_VERIFY_SSL`.
+- **DNS Threats**: every ten minutes, the domains detected in the last 30 days are asked (50 at a time) and a domain already judged **Dangerous** or **Suspicious** in a reported phishing says so in the details of its threat. A domain without a verdict is asked again after a day. Nothing is created from what Suspicious knows: **Website Monitoring** keeps only the domains of your organisation.
+- **Overview**: the block **Phishing reported** shows the mails reported in the last 7 days, the share judged dangerous and the campaigns going on. It is asked every ten minutes at most, and is not shown while the connector is off or paused.
 
 ### Connector Panel and Deliveries
 

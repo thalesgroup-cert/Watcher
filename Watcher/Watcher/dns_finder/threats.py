@@ -52,6 +52,8 @@ def serialize_alert(alert, misp_uuid_map=None):
             'cname_target': dns_twisted.cname_target,
             'http_status_code': dns_twisted.http_status_code,
             'last_checked_at': dns_twisted.last_checked_at,
+            'suspicious_verdict': dns_twisted.suspicious_verdict,
+            'suspicious_analyzed_at': dns_twisted.suspicious_analyzed_at,
             'detected_at': alert.created_at,
             'dns_twisted_id': dns_twisted.id,
         },

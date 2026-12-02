@@ -10,7 +10,7 @@ DEFINITION = {
     'version': '1.0.0',
     'author': 'Thales CERT',
     'fields': [
-        {'name': 'CYBER_WATCH_KEV_URL', 'label': 'Catalogue URL', 'type': 'text', 'settings_key': 'CYBER_WATCH_KEV_URL', 'required': False, 'default': 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json'},
+        {'name': 'CYBER_WATCH_KEV_URL', 'placeholder': 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json', 'label': 'Catalogue URL', 'type': 'text', 'settings_key': 'CYBER_WATCH_KEV_URL', 'required': False, 'default': 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json'},
     ],
 }
 

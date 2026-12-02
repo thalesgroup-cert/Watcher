@@ -59,6 +59,8 @@ describe('Overview', () => {
     cy.intercept('GET', '/api/overview/', (req) => req.reply({ statusCode: 200, body: { ...overviewBody(signedIn), ...patch } })).as('overview');
   };
 
+  let phishing = { enabled: false };
+
   describe('signed in', () => {
     beforeEach(() => {
       cy.on('uncaught:exception', () => false);
@@ -71,6 +73,9 @@ describe('Overview', () => {
       cy.intercept('GET', '/api/threats_watcher/trendyword/1/', { statusCode: 200, body: { ...NODES[0], created_at: ago(30), posts: [], monitored: false } });
       cy.intercept('GET', '/api/cyber_watch/cves/1/', { statusCode: 200, body: CVES[0] });
       cy.intercept('GET', '/api/cyber_watch/watch-rule-hits/?*', { statusCode: 200, body: page([]) });
+      // The Suspicious connector: off unless a test says otherwise
+      phishing = { enabled: false };
+      cy.intercept('GET', '/api/overview/phishing/', (req) => req.reply({ statusCode: 200, body: phishing })).as('phishing');
       cy.visit('/#/', { onBeforeLoad: (win) => win.document.cookie = 'session_active=1' });
       cy.contains('h1', 'Overview', { timeout: 20000 });
     });
@@ -320,6 +325,47 @@ describe('Overview', () => {
           expect(modules.top).to.be.greaterThan(week.bottom - 4);
         });
         cy.get('[data-testid="home-lists"]').children().should('have.length', 3);
+      });
+    });
+
+    describe('the phishing reported to Suspicious', () => {
+      const SUMMARY = {
+        enabled: true, available: true, days: 7, messages: 40, previous_messages: 30, dangerous: 8, previous_dangerous: 3, dangerous_share: 0.2,
+        active_campaigns: 2, campaigns_total: 5,
+        campaigns: [{ name: 'sender-a.example, cluster-1', messages: 7, dangerous: 4, last_seen: new Date(Date.now() - 3_600_000).toISOString().slice(0, 19), active: true }],
+      };
+
+      it('tells a superuser how to switch the block on while the connector is off', () => {
+        cy.get('[data-testid="phishing-off"]', { timeout: 20000 }).should('contain', 'not connected yet').and('contain', 'Suspicious connector');
+        cy.get('[data-testid^="phishing-"]').should('have.length', 1);
+      });
+
+      it('shows the week of phishing reported, with the campaigns going on', () => {
+        phishing = SUMMARY;
+        cy.reload();
+        cy.get('[data-testid="home-block-phishing"]', { timeout: 20000 }).should('exist');
+        cy.get('[data-testid="phishing-messages"]').should('contain', '40').and('contain', '+10 vs the week before');
+        cy.get('[data-testid="phishing-dangerous"]').should('contain', '8');
+        cy.get('[data-testid="phishing-share"]').should('contain', '20 %');
+        cy.get('[data-testid="phishing-active"]').should('contain', '2').and('contain', '5 in the period');
+        cy.get('[data-testid="phishing-campaign"]').should('have.length', 1).and('contain', 'sender-a.example, cluster-1').and('contain', 'Going on');
+      });
+
+      it('says so when Suspicious does not answer', () => {
+        phishing = { enabled: true, available: false };
+        cy.reload();
+        cy.get('[data-testid="phishing-away"]', { timeout: 20000 }).should('contain', 'did not answer');
+      });
+
+      it('is a block to hide from the Customise window', () => {
+        phishing = SUMMARY;
+        cy.reload();
+        cy.get('[data-testid="home-block-phishing"]', { timeout: 20000 }).should('exist');
+        cy.contains('button', 'Customise').click();
+        cy.get('[role="dialog"]').within(() => {
+          cy.get('input[aria-label="Phishing reported"]').should('be.checked').uncheck();
+        });
+        cy.get('[data-testid="home-block-phishing"]').should('not.exist');
       });
     });
 

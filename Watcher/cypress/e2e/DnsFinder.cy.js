@@ -19,7 +19,7 @@ describe('DNS threats', () => {
     }),
     threat(3, {
       source: 'subdomain_takeover', domain_name: 'old.acme.com', status: 'confirmed', monitored: true,
-      technical_details: { fuzzer: null, issuer: null, san_list: null, provider: 'Amazon S3', cname_target: 'bucket.s3.amazonaws.com', http_status_code: 404, last_checked_at: ago(30), dns_twisted_id: 103 },
+      technical_details: { fuzzer: null, issuer: null, san_list: null, provider: 'Amazon S3', cname_target: 'bucket.s3.amazonaws.com', http_status_code: 404, last_checked_at: ago(30), suspicious_verdict: 'Dangerous', suspicious_analyzed_at: ago(120), dns_twisted_id: 103 },
     }),
   ];
   const DOMAINS = [{ id: 7, domain_name: 'acme.com', created_at: ago(9000), last_event: null, threats_count: 2, open_threats_count: 2, takeover_count: 1, last_threat_at: ago(1) }];
@@ -86,6 +86,8 @@ describe('DNS threats', () => {
         cy.contains('bucket.s3.amazonaws.com');
         cy.contains('404');
         cy.contains('In Website Monitoring');
+        // What Suspicious already judged about the domain
+        cy.get('[data-testid="threat-suspicious"]').should('contain', 'Seen in a reported phishing').and('contain', 'Dangerous');
         cy.contains('[role="group"][aria-label="Status"] button', 'Confirmed').should('have.attr', 'aria-pressed', 'true');
       });
       // `should` retries until both histories have been asked for.
@@ -93,6 +95,14 @@ describe('DNS threats', () => {
         const urls = calls.map((c) => c.request.url).join(' ');
         expect(urls).to.include('content_type=dns_finder.alert').and.include('content_type=dns_finder.dnstwisted');
       });
+    });
+
+    it('says nothing about Suspicious for a domain it does not know', () => {
+      cy.get('[data-testid="threat-row"]').eq(0).click();
+      cy.get('.MuiDrawer-paper').contains('#threat-drawer-title', 'acrne-1.com');
+      cy.get('[data-testid="threat-suspicious"]').should('not.exist');
+      // In the list, only the domain Suspicious knows carries the mark
+      cy.get('[data-testid="threat-suspicious-chip"]').should('have.length', 1).and('contain', 'Phishing: Dangerous');
     });
 
     it('resolving a threat moves on to the next one', () => {

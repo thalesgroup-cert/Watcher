@@ -10,9 +10,9 @@ DEFINITION = {
     'version': '1.0.0',
     'author': 'Thales CERT',
     'fields': [
-        {'name': 'CITADEL_URL',       'label': 'URL',       'type': 'text',     'settings_key': 'CITADEL_URL',       'required': True},
-        {'name': 'CITADEL_API_TOKEN', 'label': 'API Token', 'type': 'password', 'settings_key': 'CITADEL_API_TOKEN', 'required': True},
-        {'name': 'CITADEL_ROOM_ID',   'label': 'Room ID',   'type': 'text',     'settings_key': 'CITADEL_ROOM_ID',   'required': True},
+        {'name': 'CITADEL_URL', 'placeholder': 'https://citadel.example.com',       'label': 'URL',       'type': 'text',     'settings_key': 'CITADEL_URL',       'required': True},
+        {'name': 'CITADEL_API_TOKEN', 'placeholder': 'syt_d2F0Y2hlcg_AbCdEfGhIjKlMnOpQrSt_0aBcDe', 'label': 'API Token', 'type': 'password', 'settings_key': 'CITADEL_API_TOKEN', 'required': True},
+        {'name': 'CITADEL_ROOM_ID', 'placeholder': '!AbCdEfGhIjKlMnOpQr:citadel.example.com',   'label': 'Room ID',   'type': 'text',     'settings_key': 'CITADEL_ROOM_ID',   'required': True},
     ],
 }
 

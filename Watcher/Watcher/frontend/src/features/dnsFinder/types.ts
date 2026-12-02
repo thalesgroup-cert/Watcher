@@ -23,6 +23,9 @@ export interface Threat {
         cname_target: string | null;
         http_status_code: number | null;
         last_checked_at: string | null;
+        /** What Suspicious (the phishing analysis platform) already judged about this domain; only Dangerous or Suspicious. */
+        suspicious_verdict?: 'Dangerous' | 'Suspicious' | null;
+        suspicious_analyzed_at?: string | null;
         dns_twisted_id: number;
     };
     /** Already in Website Monitoring / Legitimate Domains. */

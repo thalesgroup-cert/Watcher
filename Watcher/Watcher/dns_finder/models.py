@@ -53,6 +53,9 @@ class DnsTwisted(models.Model):
     provider = models.CharField(max_length=100, blank=True, null=True)
     http_status_code = models.IntegerField(null=True, blank=True)
     last_checked_at = models.DateTimeField(null=True, blank=True)
+    suspicious_verdict = models.CharField(max_length=12, blank=True, null=True)
+    suspicious_analyzed_at = models.DateTimeField(blank=True, null=True)
+    suspicious_checked_at = models.DateTimeField(blank=True, null=True)
     timeline_events = GenericRelation('timeline.TimelineEvent', related_query_name='dnstwisted')
 
     class Meta:

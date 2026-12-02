@@ -228,6 +228,15 @@ export function ThreatDrawer({ open, id, initial, onClose, previous, next, onNav
                                     ['Provider', d.provider],
                                     ['CNAME target', d.cname_target && <CopyValue value={d.cname_target} label="CNAME target"><Box component="span" sx={{ fontFamily: fonts.mono, fontSize: 12 }}>{d.cname_target}</Box></CopyValue>],
                                     ['HTTP status', d.http_status_code],
+                                    [
+                                        'Suspicious',
+                                        d.suspicious_verdict && (
+                                            <Box component="span" data-testid="threat-suspicious">
+                                                Seen in a reported phishing, judged <b>{d.suspicious_verdict}</b>
+                                                {d.suspicious_analyzed_at ? ` (${dateAgo(d.suspicious_analyzed_at)})` : ''}
+                                            </Box>
+                                        ),
+                                    ],
                                     ['Last checked', d.last_checked_at && dateAgo(d.last_checked_at)],
                                     ['Detected', dateAgo(threat.created_at)],
                                     [

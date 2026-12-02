@@ -166,7 +166,7 @@ class CoreAPITest(TestCase):
     def test_underscore_prefixed_packages_are_excluded_from_discovery(self):
         """contrib/_template must never be auto-registered as a real connector."""
         self.assertFalse(connector_exists('my_service'))
-        self.assertEqual(get_connector_count(), 22)  # 16 before the LLM gateway + OpenAI, Anthropic, Gemini, Ollama, the generic provider and the local AI
+        self.assertEqual(get_connector_count(), 23)  # 16 before the LLM gateway + OpenAI, Anthropic, Gemini, Ollama, the generic provider and the local AI, then Suspicious
 
     def test_get_connector_by_id_returns_correct_connector(self):
         connector = get_connector_by_id('smtp')

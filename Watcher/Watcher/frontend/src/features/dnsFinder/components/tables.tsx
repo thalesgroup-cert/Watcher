@@ -38,6 +38,18 @@ const THREAT_COLUMNS: Column<Threat>[] = [
                         <Typography sx={{ fontWeight: 600 }} noWrap>
                             {t.domain_name}
                         </Typography>
+                        {t.technical_details.suspicious_verdict && (
+                            <Tooltip title={`Already judged ${t.technical_details.suspicious_verdict} in a phishing reported to Suspicious`}>
+                                <Chip
+                                    data-testid="threat-suspicious-chip"
+                                    size="small"
+                                    variant="outlined"
+                                    color={t.technical_details.suspicious_verdict === 'Dangerous' ? 'error' : 'warning'}
+                                    label={`Phishing: ${t.technical_details.suspicious_verdict}`}
+                                    sx={{ height: 20, fontSize: 11.5, flexShrink: 0 }}
+                                />
+                            </Tooltip>
+                        )}
                         {parseEventUuids(t.misp_event_uuid).length > 0 && (
                             <Tooltip title="Exported to MISP">
                                 <CloudDoneOutlined sx={{ fontSize: 15, color: 'text.secondary' }} aria-label="Exported to MISP" />

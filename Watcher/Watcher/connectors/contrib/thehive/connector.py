@@ -10,12 +10,12 @@ DEFINITION = {
     'version': '1.0.0',
     'author': 'Thales CERT',
     'fields': [
-        {'name': 'THE_HIVE_URL',          'label': 'URL',              'type': 'text',     'settings_key': 'THE_HIVE_URL',          'required': True},
-        {'name': 'THE_HIVE_KEY',          'label': 'API Key',          'type': 'password', 'settings_key': 'THE_HIVE_KEY',          'required': True},
+        {'name': 'THE_HIVE_URL', 'placeholder': 'https://thehive.example.com',          'label': 'URL',              'type': 'text',     'settings_key': 'THE_HIVE_URL',          'required': True},
+        {'name': 'THE_HIVE_KEY', 'placeholder': 'a3f9c2d1e84b7a6059f1c3d8e2b47a60',          'label': 'API Key',          'type': 'password', 'settings_key': 'THE_HIVE_KEY',          'required': True},
         {'name': 'THE_HIVE_VERIFY_SSL',   'label': 'Verify SSL',       'type': 'boolean',  'settings_key': 'THE_HIVE_VERIFY_SSL',   'required': False, 'default': 'False'},
-        {'name': 'THE_HIVE_CUSTOM_FIELD', 'label': 'Custom Field',     'type': 'text',     'settings_key': 'THE_HIVE_CUSTOM_FIELD', 'required': False, 'default': 'watcher-id'},
-        {'name': 'THE_HIVE_EMAIL_SENDER', 'label': 'Email Sender',     'type': 'text',     'settings_key': 'THE_HIVE_EMAIL_SENDER', 'required': False},
-        {'name': 'THE_HIVE_TAGS',         'label': 'Tags (comma-sep)', 'type': 'text',     'settings_key': 'THE_HIVE_TAGS',         'required': False},
+        {'name': 'THE_HIVE_CUSTOM_FIELD', 'placeholder': 'watcher-id', 'label': 'Custom Field',     'type': 'text',     'settings_key': 'THE_HIVE_CUSTOM_FIELD', 'required': False, 'default': 'watcher-id'},
+        {'name': 'THE_HIVE_EMAIL_SENDER', 'placeholder': 'watcher@example.com', 'label': 'Email Sender',     'type': 'text',     'settings_key': 'THE_HIVE_EMAIL_SENDER', 'required': False},
+        {'name': 'THE_HIVE_TAGS', 'placeholder': 'watcher,phishing',         'label': 'Tags (comma-sep)', 'type': 'text',     'settings_key': 'THE_HIVE_TAGS',         'required': False},
     ],
 }
 
