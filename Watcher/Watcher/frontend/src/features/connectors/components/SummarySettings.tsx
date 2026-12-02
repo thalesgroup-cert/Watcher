@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { Box, FormControlLabel, Slider, Stack, Switch, Typography } from '@mui/material';
 import { useSaveSummaryCooldown, useSummaryConfig } from '../../threatsWatcher/hooks';
-import { useProfile, useUpdateProfile } from '../hooks';
-import { selectUser, useAuthStore } from '../store';
+import { useProfile, useUpdateProfile } from '../../auth/hooks';
+import { selectUser, useAuthStore } from '../../auth/store';
 
 const COOLDOWNS = [1, 5, 10, 15, 30, 60, 120, 240, 480, 720, 1440];
 const cooldownText = (minutes: number) => (minutes >= 60 ? `${minutes / 60} h` : `${minutes} min`);
 
-/** How the AI summaries appear (typewriter), and, for superusers, how often anyone may write one again. */
-export function AiPreferences() {
+/** How the AI summaries appear (typewriter), and how often anyone may write one again. */
+export function SummarySettings() {
     const profile = useProfile().data;
     const update = useUpdateProfile();
     const isSuperuser = !!useAuthStore(selectUser)?.is_superuser;

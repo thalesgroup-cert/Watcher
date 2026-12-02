@@ -28,6 +28,7 @@ import { checkedText, formatDay, noDateReason } from '../../legitimateDomains/ex
 import { parseEventUuids } from '../../misp/MispExportDialog';
 import { ObjectHistory } from '../../timeline/components/ObjectHistory';
 import { dateAgo } from '../../timeline/format';
+import { SitePages } from './SiteLinks';
 import { ACTIONS, CHECKS, changeKinds, mxList, siteExpiryInfo, UDRP_STATUS } from '../catalog';
 import { SITE_TYPE, useChanges, useSite } from '../hooks';
 import type { Site, SiteChange } from '../types';
@@ -83,18 +84,21 @@ function RecentChanges({ site, onOpenChange, onShowChanges }: { site: Site; onOp
     }
     if (!data) return <Skeleton height={80} />;
     return (
-        <Stack spacing={0.5}>
+        <Stack spacing={0.5} data-testid="site-changes">
             {data.results.map((c) => (
                 <ButtonBase
                     key={c.id}
                     onClick={() => onOpenChange(c)}
-                    sx={{ justifyContent: 'space-between', gap: 1, px: 1, py: 0.75, borderRadius: 1, textAlign: 'left', '&:hover': { bgcolor: 'action.hover' } }}
+                    sx={{ justifyContent: 'flex-start', alignItems: 'center', gap: 1, px: 1, py: 0.75, borderRadius: 1, textAlign: 'left', '&:hover': { bgcolor: 'action.hover' } }}
                 >
-                    <Typography variant="body2" sx={{ fontWeight: c.status ? 600 : 400 }} noWrap>
+                    <Box
+                        aria-label={c.status ? 'To review' : 'Archived'}
+                        sx={{ width: 8, height: 8, borderRadius: '50%', flexShrink: 0, bgcolor: c.status ? 'warning.main' : 'transparent', border: 1, borderColor: c.status ? 'warning.main' : 'divider' }}
+                    />
+                    <Typography variant="body2" noWrap sx={{ minWidth: 0, flexGrow: 1, fontWeight: c.status ? 600 : 400, color: c.status ? 'text.primary' : 'text.secondary' }}>
                         {changeKinds(c).map((k) => k.label).join(' + ') || c.type}
                     </Typography>
                     <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>
-                        {c.status ? 'To review - ' : ''}
                         <When iso={c.created_at} inline />
                     </Typography>
                 </ButtonBase>
@@ -132,6 +136,22 @@ export function SiteDrawer({ open, id, initial, onClose, onOpenChange, onShowCha
         setMenu(null);
         if (site) onExport(site, target);
     };
+
+    // What waits for a review comes first; with nothing to review the changes keep their place
+    const changes = (s: Site) => (
+        <Section
+            title={`Changes (${s.open_alerts_count} to review)`}
+            action={
+                s.open_alerts_count > 0 ? (
+                    <Button size="small" onClick={() => onShowChanges(s)}>
+                        Review
+                    </Button>
+                ) : undefined
+            }
+        >
+            <RecentChanges site={s} onOpenChange={onOpenChange} onShowChanges={() => onShowChanges(s)} />
+        </Section>
+    );
 
     return (
         <SideDrawer open={open} onClose={onClose} labelledBy="site-drawer-title" width={600}>
@@ -197,6 +217,7 @@ export function SiteDrawer({ open, id, initial, onClose, onOpenChange, onShowCha
                     </Box>
                 ) : (
                     <>
+                        {site.open_alerts_count > 0 && changes(site)}
                         <Section title="Now">
                             <Details
                                 rows={[
@@ -229,8 +250,9 @@ export function SiteDrawer({ open, id, initial, onClose, onOpenChange, onShowCha
                                 </Typography>
                             </Section>
                         )}
-                        <Section title={`Changes (${site.open_alerts_count} to review)`}>
-                            <RecentChanges site={site} onOpenChange={onOpenChange} onShowChanges={() => onShowChanges(site)} />
+                        {site.open_alerts_count === 0 && changes(site)}
+                        <Section title="Monitored pages">
+                            <SitePages domain={site.domain_name} />
                         </Section>
                         <Section title="Hosting">
                             <Details

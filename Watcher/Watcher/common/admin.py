@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import JobRun, LegitimateDomain, PendingAction
+from .models import JobRun, LegitimateDomain, PendingAction, Screenshot
 from import_export.admin import ImportExportModelAdmin
 
 
@@ -12,7 +12,11 @@ class LegitimateDomainAdmin(ImportExportModelAdmin):
     )
     search_fields = ('domain_name', 'ticket_id', 'contact')
     list_filter = ('repurchased', 'expiry_check', 'expiry', 'ssl_expiry')
-    readonly_fields = ('created_at',)
+    # What the expiry checks keep about the date: where it comes from and what the last lookup said
+    readonly_fields = (
+        'created_at', 'expiry_source', 'expiry_check', 'expiry_checked_at',
+        'expiry_pending', 'expiry_pending_source', 'expiry_pending_at', 'expiry_alerted',
+    )
 
 
 @admin.register(PendingAction)
@@ -21,6 +25,21 @@ class PendingActionAdmin(admin.ModelAdmin):
     list_filter   = ('action_type', 'status')
     search_fields = ('title', 'description')
     readonly_fields = ('created_at', 'resolved_at', 'resolved_by')
+
+
+@admin.register(Screenshot)
+class ScreenshotAdmin(admin.ModelAdmin):
+    """The screenshots taken on demand (the image itself is not listed): read only."""
+    list_display = ('target', 'target_id', 'url', 'size', 'created_at', 'taken_by')
+    list_filter = ('target', 'created_at')
+    search_fields = ('url',)
+    exclude = ('image',)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(JobRun)

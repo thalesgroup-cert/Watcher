@@ -101,3 +101,26 @@ class ConnectorEvent(models.Model):
 
     def __str__(self):
         return f"{self.connector_id} {self.kind} {'ok' if self.ok else 'failed'}"
+
+
+class AIUsage(models.Model):
+    """What an AI connector used in a day (calls, tokens, estimated cost): the figures of its Overview."""
+    KEEP_DAYS = 400
+
+    connector_id = models.CharField(max_length=100)
+    day = models.DateField()
+    calls = models.PositiveIntegerField(default=0)
+    failed = models.PositiveIntegerField(default=0)
+    prompt_tokens = models.PositiveBigIntegerField(default=0)
+    completion_tokens = models.PositiveBigIntegerField(default=0)
+    # In dollars, from the LiteLLM price list: an estimate, 0 for a model it does not price (the local AI)
+    cost = models.FloatField(default=0)
+
+    class Meta:
+        ordering = ['-day']
+        constraints = [models.UniqueConstraint(fields=['connector_id', 'day'], name='unique_ai_usage_per_day')]
+        verbose_name = 'AI Usage'
+        verbose_name_plural = 'AI Usage'
+
+    def __str__(self):
+        return f"{self.connector_id} {self.day}"

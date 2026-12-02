@@ -20,6 +20,7 @@ import { getErrorMessage } from '../../../api/client';
 import { EmptyState } from '../../../ui/EmptyState';
 import { SearchField } from '../../../ui/SearchField';
 import { ACTIONS, MODULES } from '../catalog';
+import { withoutOpenBurst } from '../format';
 import { useActivityFeed } from '../hooks';
 import type { Actor, FeedFilters, Period, TimelineAction, TimelineEvent } from '../types';
 import { EventFeed } from './EventFeed';
@@ -55,6 +56,8 @@ interface ActivityFeedProps {
 export function ActivityFeed({ filters, onFiltersChange, lockActor = false, periods = false, defaultPeriod = '' }: ActivityFeedProps) {
     const { data, error, isPending, isFetchingNextPage, hasNextPage, fetchNextPage } = useActivityFeed(filters);
     const events = useMemo(() => data?.pages.flatMap((p) => p.results) ?? [], [data]);
+    // The burst at the end waits for the rest of it
+    const shown = useMemo(() => (hasNextPage ? withoutOpenBurst(events) : events), [events, hasNextPage]);
     // `selected` outlives `historyOpen` so the drawer keeps its content while sliding out.
     const [selected, setSelected] = useState<TimelineEvent | null>(null);
     const [historyOpen, setHistoryOpen] = useState(false);
@@ -69,6 +72,12 @@ export function ActivityFeed({ filters, onFiltersChange, lockActor = false, peri
         set({ actions: filters.actions.includes(action) ? filters.actions.filter((a) => a !== action) : [...filters.actions, action] });
     const isFiltered =
         !!filters.module || filters.actions.length > 0 || !!filters.search || (!lockActor && filters.actor !== 'people') || (periods && filters.period !== defaultPeriod);
+
+    // Nothing to show but a burst that is not over: read on until it is
+    const waiting = hasNextPage && events.length > 0 && shown.length === 0;
+    useEffect(() => {
+        if (waiting && !isFetchingNextPage) void fetchNextPage();
+    }, [waiting, isFetchingNextPage, fetchNextPage]);
 
     // Infinite scroll: load the next page when the end of the list comes into view.
     useEffect(() => {
@@ -165,7 +174,7 @@ export function ActivityFeed({ filters, onFiltersChange, lockActor = false, peri
             </Stack>
 
             <Card sx={{ px: { xs: 1.5, sm: 2.5 }, pb: 1 }}>
-                {isPending ? (
+                {isPending || (events.length > 0 && shown.length === 0) ? (
                     <Stack spacing={2} sx={{ py: 2 }} aria-label="Loading activity">
                         {[0, 1, 2, 3, 4].map((i) => (
                             <Stack key={i} direction="row" spacing={1.5}>
@@ -191,17 +200,18 @@ export function ActivityFeed({ filters, onFiltersChange, lockActor = false, peri
                     </EmptyState>
                 ) : (
                     <>
-                        <EventFeed events={events} mode="feed" onOpen={openHistory} />
-                        <Box ref={sentinel} sx={{ display: 'flex', justifyContent: 'center', py: 1.5 }}>
+                        <EventFeed events={shown} mode="feed" onOpen={openHistory} />
+                        <Box ref={sentinel} sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: 56 }}>
                             {hasNextPage ? (
                                 <Button
                                     size="small"
                                     color="inherit"
                                     onClick={() => fetchNextPage()}
                                     disabled={isFetchingNextPage}
-                                    startIcon={isFetchingNextPage ? <CircularProgress size={14} /> : undefined}
+                                    startIcon={<CircularProgress size={14} sx={{ visibility: isFetchingNextPage ? 'visible' : 'hidden' }} />}
+                                    aria-busy={isFetchingNextPage}
                                 >
-                                    {isFetchingNextPage ? 'Loading…' : 'Load more'}
+                                    Load more
                                 </Button>
                             ) : (
                                 <Typography variant="caption" color="text.secondary">

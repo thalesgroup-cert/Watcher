@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Alert, MonitoredPage, PageVersion, Site, Subscriber
+from .models import Alert, MonitoredPage, PageScreenshot, PageVersion, Site, Subscriber
 from import_export import resources
 from import_export.admin import ExportMixin
 from common.misp import get_misp_uuid
@@ -78,7 +78,11 @@ class Site(ExportMixin, admin.ModelAdmin):
                    'takedown_request', 'legal_team', 'blocking_request']
     search_fields = ['rtir', 'domain_name', 'ip', 'ip_second', 'registrar']
     resource_class = SiteResource
-    readonly_fields = ['display_misp_uuid']
+    # What the checks keep: where the domain expiry comes from, what the last lookup said, the network seen so far
+    readonly_fields = [
+        'display_misp_uuid', 'domain_expiry_source', 'domain_expiry_check', 'domain_expiry_checked_at', 'domain_expiry_pending',
+        'domain_expiry_pending_source', 'domain_expiry_pending_at', 'domain_expiry_alerted', 'mx_missed', 'network_history',
+    ]
 
     def has_add_permission(self, request):
         return False
@@ -117,6 +121,20 @@ class MonitoredPageAdmin(admin.ModelAdmin):
                     'last_changed']
     list_filter = ('is_active', 'last_status')
     search_fields = ['name', 'url']
+
+
+@admin.register(PageScreenshot)
+class PageScreenshotAdmin(admin.ModelAdmin):
+    """The screenshot kept with a version of a page (the image itself is not listed): read only."""
+    list_display = ['id', 'version', 'size', 'created_at']
+    list_filter = ('created_at',)
+    exclude = ('image',)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(PageVersion)

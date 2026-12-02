@@ -1,10 +1,12 @@
 from django.middleware.csrf import get_token
 from rest_framework import generics, permissions, viewsets
+from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from django.http import Http404, HttpResponse
 from knox.models import AuthToken
 from django.contrib.auth.signals import user_logged_out
-from .core import clear_auth_cookies, set_auth_cookies
+from .core import AVATAR_MAX_BYTES, InvalidAvatarImage, clear_auth_cookies, process_avatar_image, set_auth_cookies, upload_config
 from .serializers import UserSerializer, LoginSerializer, UserPasswordChangeSerializer, UserProfileSerializer
 from .models import UserProfile
 from django.utils import timezone
@@ -96,3 +98,43 @@ class ProfileAPI(generics.RetrieveUpdateAPIView):
     def partial_update(self, request, *args, **kwargs):
         kwargs['partial'] = True
         return self.update(request, *args, **kwargs)
+
+# The photo of the profile: sent as a file, kept as a small JPEG, shown to the signed-in users
+class AvatarUploadAPI(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+    parser_classes = [MultiPartParser]
+
+    def post(self, request):
+        upload = request.FILES.get('file')
+        if upload is None:
+            return Response({'detail': 'Send the photo in the "file" field.'}, status=400)
+        try:
+            image = process_avatar_image(upload.read(AVATAR_MAX_BYTES + 1))
+        except InvalidAvatarImage as exc:
+            return Response({'detail': str(exc)}, status=400)
+        profile, _ = UserProfile.objects.get_or_create(user=request.user)
+        profile.avatar_image = image
+        profile.avatar = upload_config(image)
+        profile.save(update_fields=['avatar_image', 'avatar'])
+        return Response(UserProfileSerializer(profile).data)
+
+    def delete(self, request):
+        profile, _ = UserProfile.objects.get_or_create(user=request.user)
+        profile.avatar_image = None
+        profile.avatar = None
+        profile.save(update_fields=['avatar_image', 'avatar'])
+        return Response(UserProfileSerializer(profile).data)
+
+
+class AvatarImageAPI(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, username):
+        profile = UserProfile.objects.filter(user__username=username, avatar_image__isnull=False).first()
+        if profile is None or not profile.avatar_image:
+            raise Http404
+        response = HttpResponse(bytes(profile.avatar_image), content_type='image/jpeg')
+        # The address carries the version of the photo (?v=): it can be kept for long
+        response['Cache-Control'] = 'private, max-age=86400'
+        response['X-Content-Type-Options'] = 'nosniff'
+        return response

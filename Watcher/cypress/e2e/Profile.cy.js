@@ -147,6 +147,20 @@ describe('Profile Page - E2E Test Suite', () => {
       cy.get('[role="dialog"]').should('not.exist');
     });
 
+    it('uploads a photo, and refuses a file that is not a small image', () => {
+      cy.intercept('POST', '/api/auth/profile/avatar', { statusCode: 200, body: { ...PROFILE, avatar: { style: 'upload', seed: 'abc123abc123', options: {} } } }).as('photo');
+      cy.get('[data-testid="change-avatar"]').click();
+      cy.get('[data-testid="photo-input"]').selectFile({ contents: Cypress.Buffer.from('not a photo'), fileName: 'notes.txt', mimeType: 'text/plain' }, { force: true });
+      cy.contains('must be a JPEG, PNG or WebP').should('be.visible');
+      cy.get('[data-testid="photo-input"]').selectFile({ contents: Cypress.Buffer.alloc(2 * 1024 * 1024 + 1), fileName: 'big.png', mimeType: 'image/png' }, { force: true });
+      cy.contains('larger than 2 MB').should('be.visible');
+      cy.get('@photo.all').should('have.length', 0);
+      cy.get('[data-testid="photo-input"]').selectFile({ contents: Cypress.Buffer.from('small'), fileName: 'me.png', mimeType: 'image/png' }, { force: true });
+      cy.wait('@photo').its('request.headers.content-type').should('include', 'multipart/form-data');
+      cy.contains('Photo saved').should('be.visible');
+      cy.get('[role="dialog"]').should('not.exist');
+    });
+
     it('goes back to the initials', () => {
       cy.intercept('GET', '/api/auth/profile', { statusCode: 200, body: { ...PROFILE, avatar: { style: 'bottts', seed: 'watcher', options: {} } } });
       cy.reload(); // the same address: visiting it again would not reload the page
@@ -247,30 +261,10 @@ describe('Profile Page - E2E Test Suite', () => {
       cy.get('[role="radiogroup"][aria-label="Row density"] [role="radio"][aria-checked="true"]').should('contain', 'Comfortable');
     });
 
-    it('turns the typewriter effect of the AI summaries off, kept in the profile', () => {
-      cy.intercept('GET', '/api/threats_watcher/summary/config/', { statusCode: 200, body: { regenerate_cooldown_minutes: 60 } });
-      cy.contains('label', 'Typewriter effect').find('input').should('be.checked').click();
-      cy.wait('@patchProfile').its('request.body').should('deep.equal', { typewriter_enabled: false });
-    });
-
     it('has the very small text size, in Display, as the only way to shrink the interface', () => {
       cy.get('[role="radiogroup"][aria-label="Text size"] [role="radio"]').contains('Very small').click();
       cy.wait('@patchProfile');
       cy.get('[aria-label="Interface size"]').should('not.exist');
-    });
-
-    it('lets a superuser set the waiting time between two regenerations of an AI summary', () => {
-      cy.intercept('GET', '/api/threats_watcher/summary/config/', { statusCode: 200, body: { regenerate_cooldown_minutes: 60 } });
-      cy.intercept('POST', '/api/threats_watcher/summary/config/', { statusCode: 200, body: { success: true, regenerate_cooldown_minutes: 15 } }).as('cooldown');
-      cy.reload();
-      // 60 minutes is the sixth step of the slider; a range input cannot be typed into, so it is set as the browser would
-      cy.get('input[aria-label="Regeneration cooldown"]', { timeout: 20000 }).should('have.attr', 'aria-valuenow', '5').then(($input) => {
-        const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-        set.call($input[0], '3');
-        $input[0].dispatchEvent(new Event('input', { bubbles: true }));
-        $input[0].dispatchEvent(new Event('change', { bubbles: true }));
-      });
-      cy.wait('@cooldown').its('request.body').should('deep.equal', { regenerate_cooldown_minutes: 15 });
     });
 
     it('has no backdrop and no effects to set with a theme that has none', () => {

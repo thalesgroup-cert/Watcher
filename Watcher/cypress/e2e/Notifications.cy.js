@@ -86,7 +86,7 @@ describe('Connectors - Notifications tab', () => {
     cy.get('[data-testid="module-count-data_leak"]', { timeout: 20000 }).should('contain', '1/1 active');
     cy.get('[data-testid="module-count-threats_watcher"]').should('contain', '0/1 active');
     cy.contains('tr', 'Data leak alert').should('be.visible');
-    cy.contains('tr', 'Data Leak').click();
+    cy.contains('tr', 'Data Leak').find('[data-testid="module-count-data_leak"]').click();
     cy.contains('tr', 'Data leak alert').should('not.exist');
     cy.get('[data-testid="module-count-data_leak"]').should('contain', '1/1 active');
     cy.contains('button', 'Collapse all').click();
@@ -131,7 +131,7 @@ describe('Connectors - Notifications tab', () => {
     pill('Data leak alert on Slack').should('have.attr', 'aria-checked', 'true');
   });
 
-  it('switches on every notification of a module, then switches them all off', () => {
+  it('switches a module on one channel, with its counter, then off', () => {
     const on = { ...weekly, channels: { slack: { ...weekly.channels.slack, enabled: true } } };
     cy.intercept('POST', '/api/connectors/notifications/module/threats_watcher/', { statusCode: 200, body: [on] }).as('moduleOn');
     cy.intercept('POST', '/api/connectors/notifications/module/data_leak/', { statusCode: 200, body: [leak()].map((t) => ({
@@ -139,15 +139,22 @@ describe('Connectors - Notifications tab', () => {
     })) }).as('moduleOff');
     visitTab();
     cy.get('[data-testid="module-count-threats_watcher"]', { timeout: 20000 }).should('contain', '0/1 active');
-    cy.get('[data-testid="module-off-threats_watcher"]').should('be.disabled');
-    cy.get('[data-testid="module-on-threats_watcher"]').click();
-    cy.wait('@moduleOn').its('request.body').should('deep.equal', { enabled: true });
+    cy.get('[data-testid="module-threats_watcher-slack"]').should('contain', '0/1');
+    cy.get('[data-testid="module-threats_watcher-slack"]').click();
+    cy.wait('@moduleOn').its('request.body').should('deep.equal', { enabled: true, channel: 'slack' });
     cy.get('[data-testid="module-count-threats_watcher"]').should('contain', '1/1 active');
-    // The module stays open: the click on its buttons does not fold it
+    cy.get('[data-testid="module-threats_watcher-slack"]').should('contain', '1/1');
+    // The module stays open: the click on its counters does not fold it
     cy.contains('tr', 'Weekly threat summary').should('be.visible');
-    cy.get('[data-testid="module-off-data_leak"]').click();
-    cy.wait('@moduleOff').its('request.body').should('deep.equal', { enabled: false });
-    cy.get('[data-testid="module-count-data_leak"]').should('contain', '0/1 active');
+    cy.get('[data-testid="module-data_leak-email"]').click();
+    cy.wait('@moduleOff').its('request.body').should('deep.equal', { enabled: false, channel: 'email' });
+  });
+
+  it('switches a whole column from its header', () => {
+    cy.intercept('POST', '/api/connectors/notifications/channel/slack/', { statusCode: 200, body: [] }).as('column');
+    visitTab();
+    cy.get('[data-testid="channel-all-slack"]', { timeout: 20000 }).should('contain', 'All off').click();
+    cy.wait('@column').its('request.body').should('deep.equal', { enabled: true });
   });
 
   it('warns when a switched-on channel has no working connector', () => {
@@ -213,5 +220,45 @@ describe('Connectors - Notifications tab', () => {
     cy.get('[role="complementary"]').find('button[aria-label="Close details"]').click();
     cy.location('hash').should('not.include', 'ntype=');
     cy.location('hash').should('include', 'tab=notifications');
+  });
+});
+
+// Someone without the administration: the same address shows their own e-mail subscriptions, nothing of the instance.
+describe('Notifications of someone who is not an administrator', () => {
+  const USER = { id: 2, username: 'ana', first_name: 'Ana', last_name: 'Lyst', email: 'ana@example.org', is_superuser: false, is_staff: false, groups: [], permissions: [] };
+  const item = (module, label, extra = {}) => ({ module, label, available: true, email: false, flags: [], ...extra });
+  let mine;
+
+  beforeEach(() => {
+    mine = [
+      item('threats_watcher', 'Threats Watcher', { email: true, flags: [{ name: 'notify_weekly_summary', label: 'Weekly Summary', value: true }, { name: 'notify_breaking_news', label: 'Breaking News', value: true }] }),
+      item('data_leak', 'Data Leak'),
+      item('dns_finder', 'DNS Finder', { available: false }),
+    ];
+    cy.intercept('GET', '/api/auth/user', { statusCode: 200, body: USER });
+    cy.intercept('GET', '/api/auth/profile', { statusCode: 200, body: { theme: '', preferences: {}, avatar_color: null } });
+    cy.intercept('GET', '/api/connectors/notifications/mine/', (req) => req.reply({ statusCode: 200, body: mine })).as('mine');
+    cy.intercept('PATCH', '/api/connectors/notifications/mine/', (req) => req.reply({ statusCode: 200, body: { ...mine.find((m) => m.module === req.body.module), ...(req.body.email === undefined ? {} : { email: req.body.email }) } })).as('save');
+    cy.visit('/#/connectors', { onBeforeLoad: (win) => (win.document.cookie = 'session_active=1') });
+  });
+
+  it('shows the modules and the kinds of alert, not the connectors of the instance', () => {
+    cy.get('[data-testid="my-notifications-threats_watcher"]', { timeout: 20000 }).should('contain', 'Weekly Summary').and('contain', 'Breaking News');
+    cy.contains('Access Restricted').should('not.exist');
+    cy.contains('[role="tab"]', 'Scheduled jobs').should('not.exist');
+    cy.get('aside[aria-label="Sidebar"] a[aria-label="Notifications"]').should('exist');
+    cy.get('aside[aria-label="Sidebar"] a[aria-label="Connectors"]').should('not.exist');
+  });
+
+  it('subscribes and unsubscribes, and says when a module sends no e-mail', () => {
+    cy.get('input[aria-label="E-mail from Data Leak"]', { timeout: 20000 }).should('not.be.checked').click();
+    cy.wait('@save').its('request.body').should('deep.equal', { module: 'data_leak', email: true });
+    cy.get('input[aria-label="E-mail from DNS Finder"]').should('be.disabled');
+    cy.get('[data-testid="my-notifications-dns_finder"]').should('contain', 'No e-mail is sent');
+  });
+
+  it('chooses the kinds of alert of a module', () => {
+    cy.contains('[data-testid="my-notifications-threats_watcher"] label', 'Weekly Summary', { timeout: 20000 }).find('input').click();
+    cy.wait('@save').its('request.body').should('deep.equal', { module: 'threats_watcher', flags: { notify_weekly_summary: false } });
   });
 });

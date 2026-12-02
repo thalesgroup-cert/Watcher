@@ -268,12 +268,13 @@ function saveExpanded(expanded: boolean) {
     }
 }
 
-export function SafeHtml({ html, typewriter = false }: { html: string; typewriter?: boolean }) {
+/** `firstOpen`: only the first cluster starts open, whatever was chosen before (to push the reader to open the others). */
+export function SafeHtml({ html, typewriter = false, firstOpen = false, fontSize = '0.875rem' }: { html: string; typewriter?: boolean; firstOpen?: boolean; fontSize?: string | number }) {
     const doc = useMemo(() => new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html'), [html]);
     const defaults = useMemo(() => {
         const expanded = readExpanded();
-        return Array.from(doc.querySelectorAll('details')).map(() => expanded);
-    }, [doc]);
+        return Array.from(doc.querySelectorAll('details')).map((_, i) => (firstOpen ? i === 0 : expanded));
+    }, [doc, firstOpen]);
     const [overrides, setOverrides] = useState<Record<number, boolean>>({});
 
     // Typewriter: shows the text a few characters at a time, once per summary and never with reduced motion
@@ -302,8 +303,8 @@ export function SafeHtml({ html, typewriter = false }: { html: string; typewrite
     const allOpen = defaults.every((_, i) => isOpen(i));
     const touched = Object.keys(overrides).length > 0;
     useEffect(() => {
-        if (touched) saveExpanded(allOpen);
-    }, [touched, allOpen]);
+        if (touched && !firstOpen) saveExpanded(allOpen);
+    }, [touched, allOpen, firstOpen]);
     const ctx: Ctx = {
         isOpen,
         toggle: (i) => setOverrides((o) => ({ ...o, [i]: !(o[i] ?? defaults[i] ?? true) })),
@@ -315,7 +316,7 @@ export function SafeHtml({ html, typewriter = false }: { html: string; typewrite
     };
 
     return (
-        <Box data-testid="summary-html" sx={{ fontSize: '0.875rem', lineHeight: 1.6, overflowWrap: 'anywhere', '& p': { lineHeight: 1.6 } }}>
+        <Box data-testid="summary-html" sx={{ fontSize, lineHeight: 1.6, overflowWrap: 'anywhere', '& p': { lineHeight: 1.6 } }}>
             {Array.from(doc.body.childNodes).map((node, i) => build(node, ctx, 0, String(i)))}
         </Box>
     );
@@ -327,6 +328,31 @@ export function summaryPreview(text: string): string {
     const doc = new DOMParser().parseFromString(`<body>${text}</body>`, 'text/html');
     const first = doc.querySelector('p');
     return (first?.textContent ?? doc.body.textContent ?? '').replace(/\s+/g, ' ').trim();
+}
+
+const cutText = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max).replace(/s+S*$/, '')}...`);
+
+/**
+ * The HTML of a report for a card that hints at it: the executive summary and the start of the first topic, each cut to a
+ * few characters. The other topics, their lists and the buttons that go with them are left out.
+ */
+export function summaryPreviewHtml(text: string, { intro = 240, topic = 280 } = {}): string {
+    const doc = new DOMParser().parseFromString(`<body>${text}</body>`, 'text/html');
+    doc.querySelectorAll('#watcher-toggle-all, script, img').forEach((el) => el.remove());
+    const topics = Array.from(doc.querySelectorAll('details'));
+    topics.slice(1).forEach((el) => el.remove());
+    const first = topics[0];
+    if (first) {
+        first.setAttribute('open', '');
+        const kept = first.querySelector('p');
+        Array.from(first.children).forEach((el) => {
+            if (el.tagName.toLowerCase() !== 'summary' && el !== kept) el.remove();
+        });
+        if (kept) kept.textContent = cutText(kept.textContent ?? '', topic);
+    }
+    const lead = Array.from(doc.body.querySelectorAll('p')).find((p) => !first?.contains(p));
+    if (lead) lead.textContent = cutText(lead.textContent ?? '', intro);
+    return doc.body.innerHTML;
 }
 
 export interface SummarySource {

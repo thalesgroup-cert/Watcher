@@ -21,14 +21,14 @@ describe('Connectors', () => {
         shot('connectors');
     });
 
-    it('opens a connector in the panel on the right, on its Overview, and keeps it in the address', () => {
+    it('opens a connector in the panel on the right, on its configuration, and keeps it in the address', () => {
         cy.visit('/#/connectors');
         cy.contains('button', 'Edit', { timeout: 15000 }).first().click();
         cy.get('#connector-drawer-title').should('be.visible');
         cy.get('.MuiDialog-root').should('not.exist');
-        cy.location('hash').should('include', 'connector=').and('not.include', 'ctab=');
+        cy.location('hash').should('include', 'connector=').and('include', 'ctab=configuration');
         cy.get('[aria-label="Connector sections"]').within(() => {
-          cy.contains('[role="tab"]', 'Overview').should('have.attr', 'aria-selected', 'true');
+          cy.contains('[role="tab"]', 'Configuration').should('have.attr', 'aria-selected', 'true');
           cy.contains('[role="tab"]', 'Configuration');
           cy.contains('[role="tab"]', 'Deliveries');
         });
@@ -76,6 +76,46 @@ describe('Connectors - the default AI', () => {
         cy.get('input[aria-label="Use OpenAI as the default AI"]').should('not.be.checked');
     });
 
+    describe('usage and summary settings, on the Overview of an AI', () => {
+        const USAGE = (days) => ({
+            windowDays: days, calls: 42, failed: 2, promptTokens: 120000, completionTokens: 30000, cost: 0.37,
+            perDay: Array.from({ length: days }, (_, i) => ({ date: new Date(Date.now() - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10), calls: i % 5, tokens: 1000, cost: 0.01 })),
+        });
+        beforeEach(() => {
+            cy.intercept('GET', new RegExp('/api/connectors/openai/usage/'), (req) => req.reply({ statusCode: 200, body: USAGE(Number(new URL(req.url).searchParams.get('days') ?? 30)) })).as('usage');
+            cy.intercept('GET', '/api/threats_watcher/summary/config/', { statusCode: 200, body: { regenerate_cooldown_minutes: 60 } });
+            cy.intercept('PATCH', '/api/auth/profile', { statusCode: 200, body: { theme: '', preferences: {}, avatar_color: null, typewriter_enabled: false } }).as('patchProfile');
+            cy.intercept('POST', '/api/threats_watcher/summary/config/', { statusCode: 200, body: { success: true, regenerate_cooldown_minutes: 15 } }).as('cooldown');
+            cy.contains('[data-light]', 'OpenAI', { timeout: 20000 }).contains('button', 'Edit').click();
+            cy.contains('[role="tab"]', 'Overview').click();
+        });
+
+        it('shows the calls, the tokens and the estimated cost, over the window chosen', () => {
+            cy.get('[data-testid="ai-usage"]', { timeout: 20000 }).should('contain', '42').and('contain', '2 failed').and('contain', '120K').and('contain', '30K').and('contain', '$0.37');
+            cy.get('[data-testid="ai-usage-chart"] svg').should('exist');
+            cy.wait('@usage'); // the first display
+            cy.contains('[data-testid="insights-window"] button', '7 days').click();
+            cy.wait('@usage').its('request.url').should('include', 'days=7');
+            cy.location('hash').should('include', 'idays=7');
+        });
+
+        it('keeps the typewriter effect of the summaries here, in the profile of the person', () => {
+            cy.contains('label', 'Typewriter effect').find('input').should('be.checked').click();
+            cy.wait('@patchProfile').its('request.body').should('deep.equal', { typewriter_enabled: false });
+        });
+
+        it('sets the waiting time between two regenerations of a summary', () => {
+            // 60 minutes is the sixth step of the slider; a range input cannot be typed into, so it is set as the browser would
+            cy.get('input[aria-label="Regeneration cooldown"]', { timeout: 20000 }).should('have.attr', 'aria-valuenow', '5').then(($input) => {
+                const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                set.call($input[0], '3');
+                $input[0].dispatchEvent(new Event('input', { bubbles: true }));
+                $input[0].dispatchEvent(new Event('change', { bubbles: true }));
+            });
+            cy.wait('@cooldown').its('request.body').should('deep.equal', { regenerate_cooldown_minutes: 15 });
+        });
+    });
+
     it('says that a field still holds the default of the library, and shows its example while it is empty', () => {
         cy.contains('button', 'Edit', { timeout: 20000 }).first().click();
         cy.contains('[role="tab"]', 'Configuration').click();
@@ -98,8 +138,9 @@ describe('Connectors - the default AI', () => {
 
     it('tells what a connector is and what it reads, on its Overview tab', () => {
         cy.contains('button', 'Edit', { timeout: 20000 }).first().click();
+        cy.contains('[role="tab"]', 'Overview').click();
         cy.location('hash').should('not.include', 'ctab=');
-        cy.contains('Thales CERT').should('be.visible');
+        cy.contains('Thales CERT').scrollIntoView().should('be.visible');
         cy.get('[data-testid="connector-settings"]').within(() => {
           cy.contains('OPENAI_BASE_URL');
           cy.contains('LiteLLM default');
@@ -339,6 +380,7 @@ describe('Connectors - pause', () => {
 
     it('pauses a connector, shows it paused, then resumes it', () => {
         cy.contains('button', 'Edit', { timeout: 20000 }).first().click();
+        cy.contains('[role="tab"]', 'Overview').click();
         cy.get('[data-testid="pause-connector"]').should('contain', 'Pause').click();
         cy.wait('@pause').its('request.body').should('deep.equal', { paused: true });
         cy.get('[data-testid="pause-connector"]').should('contain', 'Resume');

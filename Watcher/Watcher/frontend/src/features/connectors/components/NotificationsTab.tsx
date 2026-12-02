@@ -7,7 +7,7 @@ import SearchRounded from '@mui/icons-material/SearchRounded';
 import WarningAmberOutlined from '@mui/icons-material/WarningAmberOutlined';
 import { getErrorMessage } from '../../../api/client';
 import { useUrlParams } from '../../../lib/useUrlParams';
-import { useNotifications, useSwitchModule, useUpdateNotification } from '../hooks';
+import { useNotifications, useSwitchChannel, useSwitchModule, useUpdateNotification } from '../hooks';
 import { CHANNELS, CHANNEL_LABELS, MODULES, connectorProblem } from '../notifications';
 import type { NotificationChannel, NotificationChannelSetting, NotificationType } from '../types';
 import { NotificationDrawer } from './NotificationDrawer';
@@ -83,6 +83,7 @@ export function NotificationsTab() {
     const { data: types = [], isLoading, error } = useNotifications(true);
     const toggle = useUpdateNotification();
     const switchModule = useSwitchModule();
+    const switchChannel = useSwitchChannel();
     const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
     const query = params.get('nq') ?? '';
@@ -115,7 +116,7 @@ export function NotificationsTab() {
             const active = all.filter((t) => CHANNELS.some((c) => t.channels[c]?.enabled)).length;
             const rows = all.filter((t) => (!needle || t.label.toLowerCase().includes(needle)) && (!activeOnly || CHANNELS.some((c) => t.channels[c]?.enabled)));
             const allOn = all.length > 0 && all.every((t) => CHANNELS.every((c) => !t.channels[c] || t.channels[c].enabled));
-            return { module, total: all.length, active, allOn, rows };
+            return { module, total: all.length, active, allOn, rows, all };
         }).filter((s) => s.total > 0 && (!filtering || s.rows.length > 0));
     }, [types, query, activeOnly, filtering]);
 
@@ -175,16 +176,36 @@ export function NotificationsTab() {
                     <TableHead>
                         <TableRow>
                             <TableCell>Notification</TableCell>
-                            {CHANNELS.map((c) => (
-                                <TableCell key={c} align="center">
-                                    <Tooltip title={states[c].text}>
-                                        <Box component="span" data-testid={`channel-state-${c}`} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
-                                            <Box component="span" aria-hidden sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: `${states[c].color}.main` }} />
-                                            {CHANNEL_LABELS[c]}
+                            {CHANNELS.map((c) => {
+                                const every = types.filter((t) => t.channels[c]);
+                                const allOn = every.length > 0 && every.every((t) => t.channels[c]?.enabled);
+                                return (
+                                    <TableCell key={c} align="center">
+                                        <Tooltip title={states[c].text}>
+                                            <Box component="span" data-testid={`channel-state-${c}`} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+                                                <Box component="span" aria-hidden sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: `${states[c].color}.main` }} />
+                                                {CHANNEL_LABELS[c]}
+                                            </Box>
+                                        </Tooltip>
+                                        <Box sx={{ mt: 0.5 }}>
+                                            <Chip
+                                                size="small"
+                                                role="switch"
+                                                aria-checked={allOn}
+                                                aria-label={`${allOn ? 'Disable' : 'Enable'} every notification on ${CHANNEL_LABELS[c]}`}
+                                                data-testid={`channel-all-${c}`}
+                                                clickable
+                                                disabled={switchChannel.isPending || every.length === 0}
+                                                onClick={() => switchChannel.mutate({ channel: c, enabled: !allOn })}
+                                                variant={allOn ? 'filled' : 'outlined'}
+                                                color={allOn ? 'success' : 'default'}
+                                                label={allOn ? 'All on' : 'All off'}
+                                                sx={{ fontSize: 11, height: 22 }}
+                                            />
                                         </Box>
-                                    </Tooltip>
-                                </TableCell>
-                            ))}
+                                    </TableCell>
+                                );
+                            })}
                         </TableRow>
                     </TableHead>
                     <TableBody>
@@ -195,7 +216,7 @@ export function NotificationsTab() {
                                 </TableCell>
                             </TableRow>
                         )}
-                        {sections.map(({ module, total, active, allOn, rows }) => {
+                        {sections.map(({ module, total, active, rows, all }) => {
                             const open = filtering || !collapsed.has(module.id);
                             return [
                                 <TableRow
@@ -204,33 +225,43 @@ export function NotificationsTab() {
                                     onClick={() => !filtering && setCollapsed((prev) => { const next = new Set(prev); if (next.has(module.id)) next.delete(module.id); else next.add(module.id); return next; })}
                                     sx={{ cursor: filtering ? 'default' : 'pointer' }}
                                 >
-                                    <TableCell colSpan={CHANNELS.length + 1} sx={{ bgcolor: 'action.hover', fontWeight: 700 }}>
+                                    <TableCell sx={{ bgcolor: 'action.hover', fontWeight: 700 }}>
                                         <Stack direction="row" sx={{ alignItems: 'center', gap: 0.75 }}>
                                             {!filtering && (open ? <ExpandMoreRounded fontSize="small" /> : <ChevronRightRounded fontSize="small" />)}
                                             {module.label}
                                             <Typography component="span" variant="caption" color="text.secondary" data-testid={`module-count-${module.id}`} sx={{ fontWeight: 500 }}>
                                                 {active}/{total} active
                                             </Typography>
-                                            <Box sx={{ flexGrow: 1 }} />
-                                            <Button
-                                                size="small"
-                                                data-testid={`module-on-${module.id}`}
-                                                disabled={switchModule.isPending || allOn}
-                                                onClick={(e) => { e.stopPropagation(); switchModule.mutate({ module: module.id, enabled: true }); }}
-                                            >
-                                                Enable all
-                                            </Button>
-                                            <Button
-                                                size="small"
-                                                color="inherit"
-                                                data-testid={`module-off-${module.id}`}
-                                                disabled={switchModule.isPending || active === 0}
-                                                onClick={(e) => { e.stopPropagation(); switchModule.mutate({ module: module.id, enabled: false }); }}
-                                            >
-                                                Disable all
-                                            </Button>
                                         </Stack>
                                     </TableCell>
+                                    {CHANNELS.map((c) => {
+                                        const those = all.filter((t) => t.channels[c]);
+                                        const on = those.filter((t) => t.channels[c]?.enabled).length;
+                                        return (
+                                            <TableCell key={c} align="center" sx={{ bgcolor: 'action.hover' }} onClick={(e) => e.stopPropagation()}>
+                                                {those.length === 0 ? (
+                                                    <Typography variant="body2" color="text.disabled" aria-label="No such message">
+                                                        -
+                                                    </Typography>
+                                                ) : (
+                                                    <Chip
+                                                        size="small"
+                                                        role="switch"
+                                                        aria-checked={on === those.length}
+                                                        aria-label={`${module.label} on ${CHANNEL_LABELS[c]}: ${on} of ${those.length} on`}
+                                                        data-testid={`module-${module.id}-${c}`}
+                                                        clickable
+                                                        disabled={switchModule.isPending}
+                                                        onClick={() => switchModule.mutate({ module: module.id, enabled: on !== those.length, channel: c })}
+                                                        variant={on === 0 ? 'outlined' : 'filled'}
+                                                        color={on === those.length ? 'success' : on === 0 ? 'default' : 'warning'}
+                                                        label={`${on}/${those.length}`}
+                                                        sx={{ minWidth: 56, fontWeight: 700 }}
+                                                    />
+                                                )}
+                                            </TableCell>
+                                        );
+                                    })}
                                 </TableRow>,
                                 ...(open
                                     ? rows.map((type) => (

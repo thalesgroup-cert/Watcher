@@ -149,7 +149,6 @@ describe('Threats Watcher', () => {
         });
         cy.get('[data-testid="weekly-summary"] [data-testid="read-more"]').click();
         cy.get('[data-testid="briefing-reader"]', { timeout: 20000 }).within(() => {
-          cy.contains('Atlassian flaws').click();
           cy.get('[data-testid="source-chip"]').should('have.length', 2).first().should('contain', 'bleepingcomputer.com').and('have.attr', 'href', 'https://www.bleepingcomputer.com/a');
         });
       });
@@ -227,11 +226,67 @@ describe('Threats Watcher', () => {
         });
       });
 
-      it('shows the executive summary as the beginning of the report, cut to the card, with Read more', () => {
+      it('shows the executive summary and the first topic open on the card, with Read more', () => {
         showHtmlWeekly();
-        cy.get('[data-testid="weekly-summary"] [data-testid="summary-preview"]').should('contain', 'Surge of threats this week.').and('have.css', 'overflow', 'hidden');
-        cy.get('[data-testid="weekly-summary"] [data-testid="summary-html"]').should('not.exist');
+        cy.get('[data-testid="weekly-summary"] [data-testid="summary-preview"]').should('not.exist');
+        cy.get('[data-testid="weekly-summary"] [data-testid="summary-html"]').should('contain', 'Surge of threats this week.').and('contain', 'Atlassian disclosed several flaws.');
         cy.contains('[data-testid="weekly-summary"] button', 'Read more').should('be.visible');
+      });
+
+      it('writes the two cards in the same size', () => {
+        showHtmlWeekly(true);
+        cy.get('[data-testid="breaking-news"] [data-testid="summary-preview"]', { timeout: 20000 }).then(($b) => {
+          const breaking = getComputedStyle($b[0]).fontSize;
+          cy.get('[data-testid="weekly-summary"] [data-testid="summary-html"] p').first().should(($p) => expect(getComputedStyle($p[0]).fontSize).to.equal(breaking));
+        });
+      });
+
+      it('keeps the card short: the introduction and the start of the first topic, the other topics are left out', () => {
+        const LONG = 'Atlassian disclosed several flaws. ' + 'More detail on the flaw. '.repeat(30);
+        const SECOND = "<details class='watcher-cluster'><summary><strong>Second topic</strong></summary><p>Second topic text.</p></details>";
+        cy.intercept('GET', `${API}summary/?*`, (req) => req.reply({
+          statusCode: 200,
+          body: req.query.type === 'weekly_summary' ? [{ ...HTML_WEEKLY, summary_text: HTML_WEEKLY.summary_text.replace('Atlassian disclosed several flaws.', LONG).replace('<script>', SECOND + '<script>') }] : [],
+        }));
+        cy.reload();
+        cy.get('[data-testid="weekly-summary"] [data-testid="summary-html"]', { timeout: 20000 }).within(() => {
+          cy.contains('Atlassian flaws');
+          cy.contains('Atlassian disclosed several flaws.');
+          cy.contains('Second topic').should('not.exist');
+          cy.contains('Collapse All').should('not.exist');
+          cy.contains('CVE-2023-1111').should('not.exist');
+        });
+        cy.get('[data-testid="weekly-summary"] [data-testid="summary-html"]').invoke('text').its('length').should('be.lessThan', 700);
+      });
+
+      it('opens the summary from anywhere on the card, but not from its controls', () => {
+        showHtmlWeekly(true);
+        cy.get('[data-testid="weekly-summary"] [data-testid="summary-footer"]').click('left');
+        cy.get('[data-testid="briefing-reader"]', { timeout: 20000 }).should('be.visible');
+        cy.location('hash').should('include', 'read=weekly');
+        cy.get('[aria-label="Close"]').click();
+        cy.get('[data-testid="briefing-reader"]').should('not.exist');
+        cy.get('[data-testid="weekly-summary"]').contains('Atlassian flaws').click();
+        cy.get('[data-testid="briefing-reader"]').should('not.exist');
+        cy.get('[data-testid="breaking-news"] [data-testid="summary-footer"]').click('left');
+        cy.location('hash').should('include', 'read=breaking');
+      });
+
+      it('opens only the first topic in the panel, and Expand All opens the others', () => {
+        const SECOND = "<details class='watcher-cluster'><summary><strong>Second topic</strong></summary><p>Second topic text.</p></details>";
+        cy.intercept('GET', `${API}summary/?*`, (req) => req.reply({
+          statusCode: 200,
+          body: req.query.type === 'weekly_summary' ? [{ ...HTML_WEEKLY, summary_text: HTML_WEEKLY.summary_text.replace('<script>', SECOND + '<script>') }] : [],
+        }));
+        cy.reload();
+        readWeekly();
+        cy.get('[data-testid="briefing-reader"]').within(() => {
+          cy.contains('Atlassian disclosed several flaws.').should('be.visible');
+          cy.contains('Second topic').should('be.visible');
+          cy.contains('Second topic text.').should('not.exist');
+          cy.contains('[role="button"]', 'Expand All').click();
+          cy.contains('Second topic text.').should('be.visible');
+        });
       });
 
       it('puts the breaking news and the weekly report half and half on a wide screen', () => {
@@ -275,8 +330,6 @@ describe('Threats Watcher', () => {
       it('draws the clusters and never what could run', () => {
         showHtmlWeekly();
         readWeekly();
-        // The clusters start folded: unfold them to read them
-        cy.contains('[role="button"]', 'Expand All').click();
         cy.get('[data-testid="briefing-reader"]').within(() => {
           cy.contains('Executive Summary');
           cy.contains('Atlassian flaws');
@@ -290,15 +343,16 @@ describe('Threats Watcher', () => {
       it('folds a cluster, and all of them with the button of the executive summary', () => {
         showHtmlWeekly();
         readWeekly();
-        cy.contains('Atlassian disclosed several flaws.').should('not.exist');
-        cy.contains('Atlassian flaws').click();
-        cy.contains('Atlassian disclosed several flaws.').should('be.visible');
-        cy.contains('Atlassian flaws').click();
-        cy.contains('Atlassian disclosed several flaws.').should('not.exist');
-        cy.contains('[role="button"]', 'Expand All').click();
-        cy.contains('Atlassian disclosed several flaws.').should('be.visible');
-        cy.contains('[role="button"]', 'Collapse All').click();
-        cy.contains('Atlassian disclosed several flaws.').should('not.exist');
+        // The first one starts open
+        cy.get('[data-testid="briefing-reader"]').contains('Atlassian disclosed several flaws.').should('be.visible');
+        cy.get('[data-testid="briefing-reader"]').contains('Atlassian flaws').click();
+        cy.contains('[data-testid="briefing-reader"]', 'Atlassian disclosed several flaws.').should('not.exist');
+        cy.get('[data-testid="briefing-reader"]').contains('Atlassian flaws').click();
+        cy.get('[data-testid="briefing-reader"]').contains('Atlassian disclosed several flaws.').should('be.visible');
+        cy.get('[data-testid="briefing-reader"]').contains('[role="button"]', 'Collapse All').click();
+        cy.contains('[data-testid="briefing-reader"]', 'Atlassian disclosed several flaws.').should('not.exist');
+        cy.get('[data-testid="briefing-reader"]').contains('[role="button"]', 'Expand All').click();
+        cy.get('[data-testid="briefing-reader"]').contains('Atlassian disclosed several flaws.').should('be.visible');
       });
 
       it('writes the weekly report again, and says when the waiting time is not over', () => {

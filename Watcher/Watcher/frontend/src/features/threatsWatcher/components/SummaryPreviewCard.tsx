@@ -1,10 +1,11 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router';
+import { useTheme } from '@mui/material/styles';
 import { Box, Button, Card, CardContent, Chip, Stack, Tooltip, Typography } from '@mui/material';
 import ArrowForward from '@mui/icons-material/ArrowForward';
 import ArticleOutlined from '@mui/icons-material/ArticleOutlined';
 import CampaignOutlined from '@mui/icons-material/CampaignOutlined';
-import { summaryOutline, summaryPreview, type SummarySource } from '../../../ui/SafeHtml';
+import { isHtmlSummary, SafeHtml, summaryOutline, summaryPreview, summaryPreviewHtml, type SummarySource } from '../../../ui/SafeHtml';
 import { Favicon } from './Favicon';
 import { When } from '../../../ui/When';
 import type { Summary } from '../types';
@@ -160,6 +161,8 @@ interface SummaryPreviewCardProps {
     empty?: ReactNode;
     onReadMore?: () => void;
     readMoreTo?: string;
+    /** The report itself rather than its first lines: the executive summary and the first topic open. */
+    fullPreview?: boolean;
     onRegenerate?: () => void;
     regenerating?: boolean;
 }
@@ -168,26 +171,42 @@ interface SummaryPreviewCardProps {
  * An AI summary at a glance: who it is about, when, the beginning of it and "Read more". The same card on the Overview
  * and on Threats Watcher; on the second one it also writes the summary again.
  */
-export function SummaryPreviewCard({ kind, summary, testId, maxWords = 3, toggle, empty, onReadMore, readMoreTo, onRegenerate, regenerating = false }: SummaryPreviewCardProps) {
+export function SummaryPreviewCard({ kind, summary, testId, maxWords = 3, toggle, empty, onReadMore, readMoreTo, fullPreview = false, onRegenerate, regenerating = false }: SummaryPreviewCardProps) {
     const [box, text, lines, cut] = useFitLines(summary?.summary_text ?? '');
     const hasMore = Boolean(summary) && (cut || summaryOutline(summary!.summary_text).more);
+    const theme = useTheme();
+    const full = fullPreview && Boolean(summary) && isHtmlSummary(summary!.summary_text);
+    // The whole card opens the summary, except what is a control in it (Regenerate, a link, a topic to unfold)
+    const open = (e: React.MouseEvent) => {
+        if (onReadMore && !(e.target as HTMLElement).closest('a, button, [role="button"]')) onReadMore();
+    };
     return (
-        <Card variant="outlined" data-testid={testId} sx={{ height: '100%', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+        <Card
+            variant="outlined"
+            data-testid={testId}
+            onClick={open}
+            sx={{
+                height: '100%', display: 'flex', flexDirection: 'column', minWidth: 0,
+                ...(onReadMore && { cursor: 'pointer', transition: 'transform 0.15s ease, border-color 0.15s ease', '&:hover': { transform: 'translateY(-2px)', borderColor: 'primary.main' }, '&:hover [data-testid="read-more"] svg': { transform: 'translateX(3px)' } }),
+            }}
+        >
             <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 1.25, minHeight: 0, '&:last-child': { pb: 2 } }}>
                 {toggle}
                 <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
-                    <Stack direction="row" sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap', minWidth: 0 }}>
+                    <Stack direction="row" sx={{ alignItems: 'center', gap: 1, flexWrap: 'nowrap', minWidth: 0, overflow: 'hidden', '& > *': { flexShrink: 0 }, '& h2': { flexShrink: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }}>
                         <CardTitle kind={kind} summary={summary} maxWords={maxWords} />
                     </Stack>
                     {summary && (
-                        <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+                        <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
                             <When iso={summary.created_at} inline />
                         </Typography>
                     )}
                 </Stack>
 
                 <Box ref={box} sx={{ position: 'relative', flex: 1, minHeight: `${MIN_LINES * 1.6}em`, fontSize: '0.875rem' }}>
-                    {summary ? (
+                    {summary && full ? (
+                        <SafeHtml html={summaryPreviewHtml(summary.summary_text)} firstOpen fontSize={theme.typography.body2.fontSize} />
+                    ) : summary ? (
                         <Typography
                             ref={text}
                             variant="body2"

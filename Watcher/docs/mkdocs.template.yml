@@ -1,6 +1,6 @@
 # The menu of the guide is written by build_pages.py from the README (it replaces the marker below); run it before zensical.
 site_name: Watcher
-site_description: Threat detection and monitoring platform of the Thales Group CERT
+site_description: AI-powered Cyber Threat Intelligence & Hunting Platform of the Thales Group CERT
 site_url: https://thalesgroup-cert.github.io/Watcher/
 repo_url: https://github.com/thalesgroup-cert/Watcher
 repo_name: thalesgroup-cert/Watcher

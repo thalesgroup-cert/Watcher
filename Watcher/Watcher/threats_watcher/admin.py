@@ -2,7 +2,7 @@
 from __future__ import unicode_literals
 
 from django.contrib import admin
-from .models import Source, TrendyWord, BannedWord, Summary, Subscriber, MonitoredKeyword, KeywordHit, WatcherConfiguration
+from .models import Source, PostUrl, TrendyWord, BannedWord, Summary, Subscriber, MonitoredKeyword, KeywordHit, WatcherConfiguration
 from import_export import resources
 from import_export.admin import ImportExportModelAdmin, ExportMixin
 
@@ -43,10 +43,18 @@ class MonitoredKeywordAdmin(admin.ModelAdmin):
     readonly_fields = ['occurrences', 'last_seen', 'created_at']
 
 
+@admin.register(PostUrl)
+class PostUrlAdmin(admin.ModelAdmin):
+    """The articles collected for the trending words."""
+    list_display = ['url', 'created_at']
+    list_filter = ['created_at']
+    search_fields = ['url']
+
+
 @admin.register(Summary)
 class SummaryAdmin(admin.ModelAdmin):
-    list_display = ('type', 'keywords', 'created_at')
-    list_filter = ('type', 'created_at')
+    list_display = ('type', 'keywords', 'ai_model', 'created_at')
+    list_filter = ('type', 'ai_model', 'created_at')
     search_fields = ('keywords', 'summary_text')
     readonly_fields = ('created_at', 'updated_at')
 

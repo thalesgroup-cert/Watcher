@@ -1,5 +1,6 @@
 from django.contrib import admin
-from .models import ConnectorEvent, ConnectorHealthCheck, ConnectorOverride, NotificationSetting
+from .contrib.common_llm import LLM_FIELDS
+from .models import AIUsage, ConnectorEvent, ConnectorHealthCheck, ConnectorOverride, NotificationSetting
 from django import forms
 
 
@@ -12,12 +13,7 @@ class ConnectorOverrideForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         
         if self.instance and self.instance.pk:
-            ai_connectors = [
-                'openai', 'anthropic', 'gemini', 'ollama', 
-                'generic_llm_provider'
-            ]
-            
-            if self.instance.connector_id not in ai_connectors:
+            if self.instance.connector_id not in LLM_FIELDS:
                 self.fields['is_default_llm'].disabled = True
                 self.fields['is_default_llm'].widget.attrs['style'] = 'display: none;'
 
@@ -53,6 +49,17 @@ class NotificationSettingAdmin(NoAddModelAdmin):
     list_display = ('notification_type', 'channel', 'enabled')
     list_filter = ('channel', 'enabled')
     search_fields = ('notification_type',)
+
+
+@admin.register(AIUsage)
+class AIUsageAdmin(NoAddModelAdmin):
+    """What each AI connector used each day (the Usage of its Overview): read only."""
+    list_display = ('day', 'connector_id', 'calls', 'failed', 'prompt_tokens', 'completion_tokens', 'cost')
+    list_filter = ('connector_id', 'day')
+    date_hierarchy = 'day'
+
+    def has_change_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(ConnectorEvent)

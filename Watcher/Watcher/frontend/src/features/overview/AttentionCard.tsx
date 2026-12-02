@@ -93,7 +93,7 @@ export function AttentionCard({ data, loading, onApprovals }: { data: OverviewDa
                                         display: 'grid',
                                         placeItems: 'center',
                                         borderRadius: '8px',
-                                        color: item.tone === 'default' ? 'primary.main' : `${item.tone}.main`,
+                                        color: item.tone === 'default' ? 'brand' : `${item.tone}.main`,
                                         bgcolor: alpha(item.tone === 'default' ? theme.palette.primary.main : theme.palette[item.tone].main, 0.12),
                                         '& svg': { fontSize: 17 },
                                     }}

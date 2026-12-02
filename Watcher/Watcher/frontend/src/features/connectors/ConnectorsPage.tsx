@@ -21,6 +21,7 @@ import CategoryOutlined from '@mui/icons-material/CategoryOutlined';
 import ExpandLess from '@mui/icons-material/ExpandLess';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import LockOutlined from '@mui/icons-material/LockOutlined';
+import NotificationsOutlined from '@mui/icons-material/NotificationsOutlined';
 import PowerOffOutlined from '@mui/icons-material/PowerOffOutlined';
 import PowerOutlined from '@mui/icons-material/PowerOutlined';
 import Search from '@mui/icons-material/Search';
@@ -31,6 +32,7 @@ import { ConnectorCard } from './components/ConnectorCard';
 import { ConnectorDrawer, type ConnectorTab } from './components/ConnectorDrawer';
 import { LightBoard } from './components/LightBoard';
 import { JobsTab } from '../jobs/JobsTab';
+import { MyNotifications } from './components/MyNotifications';
 import { NotificationsTab } from './components/NotificationsTab';
 import { Page, PageHeader } from '../../ui/Page';
 import { TourButton } from '../onboarding/TourButton';
@@ -201,6 +203,16 @@ export default function ConnectorsPage() {
     const visible = useMemo(() => paginate(filtered, currentPage), [filtered, currentPage]);
     const categories = useMemo(() => [...new Set(connectors.map((c) => c.category))].sort(), [connectors]);
 
+    // Someone signed in without the administration only chooses their own e-mails
+    if (!isSuperuser && user) {
+        return (
+            <Page>
+                <PageHeader icon={<NotificationsOutlined />} title="Notifications" subtitle="What Watcher sends you by e-mail." />
+                <MyNotifications />
+            </Page>
+        );
+    }
+
     if (!isSuperuser) {
         return (
             <Box sx={{ mt: 8, textAlign: 'center' }}>
@@ -347,7 +359,7 @@ export default function ConnectorsPage() {
                         </ToggleButton>
                     </Box>
 
-                    <ConnectorsGrid data={visible} grouped={grouped} onEdit={(c) => update({ connector: c.id, ctab: null })} />
+                    <ConnectorsGrid data={visible} grouped={grouped} onEdit={(c) => update({ connector: c.id, ctab: c.readonly ? null : 'configuration' })} />
 
                     {pageCount > 1 && (
                         <Box sx={{ display: 'flex', justifyContent: 'center', mt: 3 }}>

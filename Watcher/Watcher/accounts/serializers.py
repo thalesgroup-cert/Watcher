@@ -47,6 +47,12 @@ class UserProfileSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({'effects': f'One of: {", ".join(EFFECT_LEVELS)}.'})
         return value
 
+    def update(self, instance, validated_data):
+        # Another avatar (or none) replaces the uploaded photo
+        if 'avatar' in validated_data:
+            instance.avatar_image = None
+        return super().update(instance, validated_data)
+
     class Meta:
         model = UserProfile
         fields = ('theme', 'preferences', 'avatar_color', 'avatar', 'typewriter_enabled', 'ui_zoom_level')

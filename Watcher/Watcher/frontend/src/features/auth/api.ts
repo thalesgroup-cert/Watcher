@@ -13,5 +13,11 @@ export const changePassword = (old_password: string, password: string) =>
 
 export const fetchProfile = () => api.get<Profile>('/api/auth/profile').then((res) => res.data);
 
+export const uploadAvatar = (file: File) => {
+    const body = new FormData();
+    body.append('file', file);
+    return api.post<Profile>('/api/auth/profile/avatar', body, { headers: { 'Content-Type': undefined } }).then((res) => res.data);
+};
+
 export const updateProfile = (data: Partial<Profile>) =>
     api.patch<Profile>('/api/auth/profile', data).then((res) => res.data);

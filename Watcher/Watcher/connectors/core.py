@@ -30,6 +30,25 @@ def record_event(connector_id, kind, ok, message='', subject='', duration=None):
     except Exception as exc:
         logger.debug("Could not keep the event of connector '%s': %s", connector_id, exc)
 
+def record_ai_usage(connector_id, ok, prompt_tokens=0, completion_tokens=0, cost=0.0):
+    """Add one AI call to the figures of its day. It never raises, like record_event."""
+    try:
+        from datetime import date, timedelta
+        from django.db.models import F
+        from .models import AIUsage
+        today = date.today()
+        row, created = AIUsage.objects.get_or_create(connector_id=connector_id, day=today)
+        AIUsage.objects.filter(pk=row.pk).update(
+            calls=F('calls') + 1, failed=F('failed') + (0 if ok else 1),
+            prompt_tokens=F('prompt_tokens') + int(prompt_tokens or 0), completion_tokens=F('completion_tokens') + int(completion_tokens or 0),
+            cost=F('cost') + float(cost or 0),
+        )
+        if created:
+            AIUsage.objects.filter(day__lt=today - timedelta(days=AIUsage.KEEP_DAYS)).delete()
+    except Exception as exc:
+        logger.debug("Could not keep the usage of connector '%s': %s", connector_id, exc)
+
+
 # Process-level cache, filled on the first call to _get_registry(): each worker has its own copy, and a race on the
 # one-time seed only repeats an upsert.
 _REGISTRY = {}

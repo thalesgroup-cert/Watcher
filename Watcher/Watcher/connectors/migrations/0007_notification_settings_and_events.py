@@ -118,4 +118,23 @@ class Migration(migrations.Migration):
                 'indexes': [models.Index(fields=['connector_id', '-created_at'], name='connectors__connect_32e28b_idx')],
             },
         ),
+        migrations.CreateModel(
+            name='AIUsage',
+            fields=[
+                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('connector_id', models.CharField(max_length=100)),
+                ('day', models.DateField()),
+                ('calls', models.PositiveIntegerField(default=0)),
+                ('failed', models.PositiveIntegerField(default=0)),
+                ('prompt_tokens', models.PositiveBigIntegerField(default=0)),
+                ('completion_tokens', models.PositiveBigIntegerField(default=0)),
+                ('cost', models.FloatField(default=0)),
+            ],
+            options={
+                'verbose_name': 'AI Usage',
+                'verbose_name_plural': 'AI Usage',
+                'ordering': ['-day'],
+                'constraints': [models.UniqueConstraint(fields=('connector_id', 'day'), name='unique_ai_usage_per_day')],
+            },
+        ),
     ]

@@ -1,4 +1,4 @@
-import { renderAvatar, type AvatarConfig } from '../../features/auth/avatar';
+import { photoUrl, renderAvatar, type AvatarConfig } from '../../features/auth/avatar';
 
 export function displayName(firstName?: string, lastName?: string, username?: string): string {
     if (firstName && lastName) return `${firstName} ${lastName}`;
@@ -34,7 +34,7 @@ export default function UserAvatar({
     size = 32,
     tooltip = true,
 }: UserAvatarProps) {
-    const picture = avatar ? renderAvatar(avatar) : '';
+    const picture = avatar ? (avatar.style === 'upload' ? (username ? photoUrl(username, avatar) : '') : renderAvatar(avatar)) : '';
     return (
         <div
             title={tooltip ? displayName(firstName, lastName, username) : undefined}

@@ -373,6 +373,7 @@ Watcher/Watcher/frontend/static/frontend/assets/
 
 # Documentation (built from the README and the docstrings)
 Watcher/docs/content/guide/
+Watcher/docs/content/assets/gifs/
 Watcher/docs/content/index.md
 Watcher/docs/content/reference/
 Watcher/docs/mkdocs.yml

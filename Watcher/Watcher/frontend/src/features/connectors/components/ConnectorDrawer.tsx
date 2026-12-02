@@ -33,9 +33,11 @@ import { SideDrawer } from '../../../ui/SideDrawer';
 import { When } from '../../../ui/When';
 import { useDeliveries, usePauseConnector, useSetDefaultLlm, useTestConnector } from '../hooks';
 import type { Connector, ConnectorField, Delivery, DeliveryKind, TestResult } from '../types';
+import { AiUsagePanel } from './AiUsagePanel';
 import { ConnectorConfigForm } from './ConnectorConfigForm';
 import { ConnectorLogo } from './ConnectorLogo';
 import { checkedText, connectorLight, StateIcon, useLight } from './State';
+import { SummarySettings } from './SummarySettings';
 
 export type ConnectorTab = 'overview' | 'configuration' | 'deliveries';
 
@@ -147,6 +149,16 @@ function OverviewTab({ connector }: { connector: Connector }) {
                     }
                     label={<Typography variant="body2">Use as the default AI (the others take over when it fails)</Typography>}
                 />
+            )}
+
+            {isAi && (
+                <>
+                    <AiUsagePanel id={connector.id} />
+                    <Typography variant="overline" color="text.secondary" component="h3" sx={{ display: 'block', mt: 3, mb: 1 }}>
+                        AI summaries
+                    </Typography>
+                    <SummarySettings />
+                </>
             )}
 
             <Divider sx={{ my: 2 }} />

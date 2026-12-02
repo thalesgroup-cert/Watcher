@@ -36,7 +36,7 @@ export function SectionCard({ icon, title, link, children, maxHeight, testId }: 
         <Card sx={{ height: '100%' }} data-testid={testId}>
             <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1.5, mb: 1.25 }}>
-                    <Typography component="h2" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1, fontWeight: 650, fontSize: 15, '& svg': { fontSize: 19, color: 'primary.main' } }}>
+                    <Typography component="h2" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1, fontWeight: 650, fontSize: 15, '& svg': { fontSize: 19, color: 'brand' } }}>
                         {icon}
                         {title}
                     </Typography>
@@ -170,7 +170,7 @@ export function Headline({
                                 fontSize: 12.5,
                                 color: 'text.secondary',
                                 textDecoration: 'none',
-                                '& svg': { fontSize: 16, color: 'primary.main' },
+                                '& svg': { fontSize: 16, color: 'brand' },
                                 '& b': { color: 'text.primary', fontWeight: 700 },
                                 '&:hover': { borderColor: 'primary.main', color: 'text.primary' },
                             }}
@@ -264,7 +264,7 @@ export function LatestFeed({ latest, loading }: { latest: OverviewData['latest']
                     {items.map((item) => (
                         <Box component="li" key={item.key} sx={{ '& + &': { borderTop: 1, borderColor: 'divider' } }}>
                             <Box component={RouterLink} to={item.to} sx={{ display: 'flex', alignItems: 'center', gap: 1.25, py: 0.7, px: 0.5, borderRadius: 1.5, '&:hover': { bgcolor: 'action.hover' } , textDecoration: 'none', color: 'inherit' }}>
-                                <Box sx={{ width: 28, height: 28, flexShrink: 0, display: 'grid', placeItems: 'center', borderRadius: '8px', color: 'primary.main', bgcolor: alpha(theme.palette.primary.main, 0.12), '& svg': { fontSize: 16 } }}>{item.icon}</Box>
+                                <Box sx={{ width: 28, height: 28, flexShrink: 0, display: 'grid', placeItems: 'center', borderRadius: '8px', color: 'brand', bgcolor: alpha(theme.palette.primary.main, 0.12), '& svg': { fontSize: 16 } }}>{item.icon}</Box>
                                 <Box sx={{ minWidth: 0, flexGrow: 1 }}>
                                     <Typography variant="body2" noWrap sx={{ fontWeight: 650 }}>
                                         {item.title}

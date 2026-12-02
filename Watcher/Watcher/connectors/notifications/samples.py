@@ -69,6 +69,8 @@ def website_monitoring():
         'new_ip': '203.0.113.7', 'old_ip': '198.51.100.4', 'new_ip_second': '203.0.113.8', 'old_ip_second': '198.51.100.5',
         'new_mx_records': 'mx2.example.com', 'old_mx_records': 'mx1.example.com',
         'new_mail_A_record_ip': '203.0.113.20', 'old_mail_A_record_ip': '198.51.100.20',
+        'new_server_banner': 'nginx/1.27.1', 'old_server_banner': 'nginx/1.24.0', 'new_x_powered_by': 'PHP/8.3', 'old_x_powered_by': 'PHP/8.1',
+        'new_registrar': 'NameCheap', 'old_registrar': 'GoDaddy', 'new_expiry_date': '2028-01-01', 'old_expiry_date': '2027-01-01',
         'details_url': URL + '#/website_monitoring/', 'app_name': 'website_monitoring', 'alert_data': alert_data,
     }
 

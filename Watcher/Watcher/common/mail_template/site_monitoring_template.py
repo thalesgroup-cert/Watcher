@@ -24,6 +24,10 @@ def get_site_monitoring_template(website_status, website_url, alert_id, link_url
         ('New second IP address', 'new_ip_second'), ('Previous second IP address', 'old_ip_second'),
         ('New MX records', 'new_MX_records'), ('Previous MX records', 'old_MX_records'),
         ('New mail server address', 'new_mail_A_record_ip'), ('Previous mail server address', 'old_mail_A_record_ip'),
+        ('New server', 'new_server_banner'), ('Previous server', 'old_server_banner'),
+        ('New X-Powered-By', 'new_x_powered_by'), ('Previous X-Powered-By', 'old_x_powered_by'),
+        ('New registrar', 'new_registrar'), ('Previous registrar', 'old_registrar'),
+        ('New expiry date', 'new_expiry_date'), ('Previous expiry date', 'old_expiry_date'),
     ):
         rows.append((label, _joined(data.get(key))))
     return render_email(

@@ -48,7 +48,11 @@ MODULES = [
 
 HOME = """# Watcher
 
-Watcher is the threat detection and monitoring platform of the [Thales Group CERT](https://github.com/thalesgroup-cert). It watches what is aimed at an organisation: trending vulnerabilities and ransomware, advisories from the CERTs, look-alike domains, data leaks and changes on the sites it follows, then sends what it finds to TheHive, MISP, Slack, Citadel or by e-mail.
+Watcher is the AI-powered Cyber Threat Intelligence & Hunting Platform of the [Thales Group CERT](https://github.com/thalesgroup-cert). It watches what is aimed at an organisation: trending vulnerabilities and ransomware, advisories from the CERTs, look-alike domains, data leaks and changes on the sites it follows, then sends what it finds to TheHive, MISP, Slack, Citadel or by e-mail.
+
+<p align="center">
+    <img alt="A tour of Watcher" src="assets/gifs/watcher-demo.gif" width="90%">
+</p>
 
 <div class="grid cards" markdown>
 
@@ -217,13 +221,21 @@ def main():
             return f"]({up}{target}#{anchor})"
         return re.sub(r'\]\(#([^)\s]+)\)', repl, text)
 
+    def pictures(text, here):
+        """The tours of the README are in `static/`: the site keeps them in `assets/gifs/`, above the page."""
+        up = '../' * (here.count('/') + (1 if here.endswith('index.md') else 2))
+        return text.replace('src="static/', f'src="{up}assets/gifs/')
+
     def write(path, title, body, here):
         text = '\n'.join(tidy_lists(demote(body)) if body else [])
-        text = relink(text, here)
+        text = pictures(relink(text, here), here)
         target = OUT / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(f"# {title}\n\n{text.strip()}\n", encoding='utf-8')
 
+    gifs = HERE / 'content' / 'assets' / 'gifs'
+    shutil.rmtree(gifs, ignore_errors=True)
+    shutil.copytree(README.parent / 'static', gifs, ignore=shutil.ignore_patterns('*.png', '*.ico'))
     if OUT.exists():
         shutil.rmtree(OUT)
     nav = []

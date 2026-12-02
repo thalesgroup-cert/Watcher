@@ -691,7 +691,7 @@ def _weekly_template(topics):
             'theme': t['theme'],
             'date': t['date'],
             'severity': 'Unrated',
-            'summary': escape(' '.join(f"{title.strip().rstrip('.')[:220]}." for title in t['titles'][:3])),
+            'summary': escape(' '.join(f"{title.strip().rstrip('.')[:220]}." for title in t['titles'][:3]), quote=False),
             'cves': sorted(extract_and_normalize_cves(' '.join(t['titles']))),
             'actors_or_malware': [],
             'source_ids': t['ids'],

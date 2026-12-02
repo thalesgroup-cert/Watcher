@@ -210,10 +210,31 @@ Direct access on `WATCHER_PORT` (9020) worked immediately: HTTP 200, real React 
 
 Same rule as any Compose stack using `env_file:` — a plain `docker compose restart` does **not** reload `env_file:` values, only `up -d` (which recreates a container whose config changed) does. If a config change doesn't seem to take effect: `docker compose --env-file .env up -d --force-recreate watcher`.
 
+## Security
+
+The repository is public: keep it free of anything private.
+
+### Rules for agents
+
+- Never commit a secret or the real `.env` (only `.env.example`); never paste one in an issue, a PR or a log.
+- Tests, screenshots and GIFs use fictional data (`*.example` domains), never real domain names or people.
+- No call to an internal service: Watcher only reaches the connectors an admin configured.
+- A new endpoint is authenticated and permission-checked like its neighbours; a visitor gets a 403 on anything that writes.
+- Vulnerabilities go through GitHub Security Advisories (`SECURITY.md`), not public issues.
+
+### What not to break
+
+- **Authentication**: Knox token in an `httpOnly` cookie (`accounts.core.KnoxCookieAuthentication`); a visitor can only read.
+- **Connector credentials**: encrypted at rest (`connector_encrypt`), masked in the API.
+- **AI summaries**: the HTML is cleaned by an allow-list (`sanitize_summary_html`) before it is stored, notified or shown.
+- **TLS**: certificates are verified by default (`LITELLM_VERIFY_SSL`, `CA_PATH`).
+- **Downloads of third-party pages** (website monitoring, articles): public addresses only (`_PublicOnlyHTTPSPool`), no internal range.
+- **Screenshots**: only through the isolated `screenshotter` service (own network, read-only, no capability).
+- **Images and files uploaded by users**: type and size checked, re-encoded, never served as sent.
+
 ## Conventions
 
 - Commit messages and PRs follow **Conventional Commits** (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`) — see `CONTRIBUTING.md`.
 - Branch naming: `feature/`, `fix/`, `docs/`, `refactor/`.
 - PRs merge into `test` first, then later into `master`. Minimum 80% test coverage expected for new code.
-- Security vulnerabilities go through GitHub Security Advisories, not public issues (see `SECURITY.md`).
 - Full user/admin documentation is built with Zensical (MkDocs-compatible) from `Watcher/README.md` (cut into pages by `Watcher/docs/build_pages.py`), and the docstrings (`mkdocstrings`, the Code reference pages that `build_pages.py` writes), then published to https://thalesgroup-cert.github.io/Watcher/ by the `github-pages` workflow. Nothing built is committed. The notes of a release are written on its GitHub release page (same layout as the previous releases). Keep a blank line before a list and four spaces to nest one in the README, and write docstrings with `:param:` / `:return:`.

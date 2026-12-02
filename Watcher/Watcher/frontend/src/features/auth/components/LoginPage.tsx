@@ -250,7 +250,7 @@ export default function LoginPage() {
             >
                 <Box sx={{ display: { xs: 'none', md: 'block' } }}>
                     <Typography variant="overline" color="primary" sx={{ fontWeight: 700, letterSpacing: '0.12em' }}>
-                        Cyber threat intelligence
+                        Cyber Threat Intelligence & Hunting Platform
                     </Typography>
                     <Typography component="h2" sx={{ fontSize: 40, fontWeight: 800, lineHeight: 1.1, letterSpacing: '-0.03em', mt: 1, mb: 1.5 }}>
                         See the threats coming

@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { notifyError, notifySuccess } from '../../lib/notify';
 import * as api from './api';
-import type { Connector, FieldValues, NotificationChannel, NotificationType } from './types';
+import type { Connector, FieldValues, MySubscription, NotificationChannel, NotificationType } from './types';
 
 const CONNECTORS_KEY = ['connectors'] as const;
 
@@ -47,6 +47,10 @@ export function useDeliveries(id: string, kind: string) {
     return useQuery({ queryKey: [...CONNECTORS_KEY, 'deliveries', id, kind], queryFn: () => api.fetchDeliveries(id, kind), refetchInterval: 15_000 });
 }
 
+export function useAiUsage(id: string, days: number) {
+    return useQuery({ queryKey: [...CONNECTORS_KEY, 'usage', id, days], queryFn: () => api.fetchUsage(id, days), placeholderData: keepPreviousData });
+}
+
 /** Makes an AI connector the default one (or not): the others lose the mark, so the whole list is read again. */
 export function useSetDefaultLlm() {
     const queryClient = useQueryClient();
@@ -72,15 +76,45 @@ export function usePauseConnector() {
     });
 }
 
-/** Switches every notification of a module, on every channel. */
+/** Switches every notification of a module, on every channel (or on one). */
 export function useSwitchModule() {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: ({ module, enabled }: { module: string; enabled: boolean }) => api.switchModuleNotifications(module, enabled),
+        mutationFn: ({ module, enabled, channel }: { module: string; enabled: boolean; channel?: NotificationChannel }) => api.switchModuleNotifications(module, enabled, channel),
         onSuccess: (updated) =>
             queryClient.setQueryData<NotificationType[]>(NOTIFICATIONS_KEY, (current) =>
                 current?.map((t) => updated.find((u) => u.id === t.id) ?? t),
             ),
+        onError: notifyError,
+    });
+}
+
+/** Switches a channel for every notification that has a message on it. */
+export function useSwitchChannel() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: ({ channel, enabled }: { channel: NotificationChannel; enabled: boolean }) => api.switchChannelNotifications(channel, enabled),
+        onSuccess: (updated) =>
+            queryClient.setQueryData<NotificationType[]>(NOTIFICATIONS_KEY, (current) =>
+                current?.map((t) => updated.find((u) => u.id === t.id) ?? t),
+            ),
+        onError: notifyError,
+    });
+}
+
+const MINE_KEY = ['connectors', 'notifications', 'mine'] as const;
+
+/** What the signed-in user receives by e-mail, per module. */
+export function useMySubscriptions() {
+    return useQuery({ queryKey: MINE_KEY, queryFn: api.fetchMySubscriptions });
+}
+
+export function useSaveMySubscription() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: api.saveMySubscription,
+        onSuccess: (updated) =>
+            queryClient.setQueryData<MySubscription[]>(MINE_KEY, (current) => current?.map((m) => (m.module === updated.module ? updated : m))),
         onError: notifyError,
     });
 }

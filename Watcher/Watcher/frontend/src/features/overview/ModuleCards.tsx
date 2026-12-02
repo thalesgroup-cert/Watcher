@@ -110,7 +110,7 @@ function ModuleCard({
         <Card data-testid={`module-card-${name.toLowerCase().replace(/\s+/g, '-')}`} sx={{ height: '100%', transition: 'transform 0.15s ease, border-color 0.15s ease', '&:hover': { transform: 'translateY(-2px)', borderColor: 'primary.main' }, '&:hover .go': { color: 'primary.main', transform: 'translateX(3px)' } }}>
             <CardActionArea component={RouterLink} to={to} sx={{ height: '100%', p: 2.5, display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'flex-start', gap: 1.75 }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.4 }}>
-                    <Box sx={{ position: 'relative', width: 36, height: 36, display: 'grid', placeItems: 'center', borderRadius: '10px', color: 'primary.main', bgcolor: alpha(theme.palette.primary.main, 0.12) }}>
+                    <Box sx={{ position: 'relative', width: 36, height: 36, display: 'grid', placeItems: 'center', borderRadius: '10px', color: 'brand', bgcolor: alpha(theme.palette.primary.main, 0.12) }}>
                         {icon}
                         {alert && <Box aria-label="Needs attention" component="span" sx={{ position: 'absolute', top: -3, right: -3, width: 10, height: 10, borderRadius: '50%', bgcolor: 'error.main', boxShadow: `0 0 0 2px ${theme.palette.background.paper}` }} />}
                     </Box>

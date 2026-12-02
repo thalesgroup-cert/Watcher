@@ -77,6 +77,8 @@ export interface DomainStatistics {
     sslNoExpiry: number;
     newToday: number;
     newThisWeek: number;
+    windowDays: number;
+    addedPerDay: { date: string; count: number }[];
     topTlds: { tld: string; count: number }[];
     /** 12 months from the current one: expiries from today on. */
     upcoming: { month: string; domains: number; certificates: number }[];

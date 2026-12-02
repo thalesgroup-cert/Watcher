@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Box, Button, Link, Skeleton, Stack, Typography } from '@mui/material';
 import CasinoOutlined from '@mui/icons-material/CasinoOutlined';
+import PhotoCameraOutlined from '@mui/icons-material/PhotoCameraOutlined';
 import UserAvatar, { displayName } from '../../../components/common/UserAvatar';
-import { notifySuccess } from '../../../lib/notify';
+import { notifyError, notifySuccess } from '../../../lib/notify';
 import {
     AVATAR_STYLES,
     initialsOf,
@@ -13,11 +14,14 @@ import {
     type AvatarConfig,
     type AvatarStyleKey,
 } from '../avatar';
-import { useProfile, useUpdateProfile } from '../hooks';
+import { useProfile, useUpdateProfile, useUploadAvatar } from '../hooks';
 import { selectUser, useAuthStore } from '../store';
 import type { Profile } from '../types';
 
 const CHOICES = 12;
+// The same limits as accounts.core (the server checks them again)
+const PHOTO_MAX_BYTES = 2 * 1024 * 1024;
+const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 // MySQL gives the keys of a JSON field back in its own order, so avatars are compared field by field.
 const keyOf = (c: AvatarConfig | null) =>
     c ? `${c.style}|${c.seed}|${Object.entries(c.options ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}:${v.join(',')}`).join(';')}` : '';
@@ -44,10 +48,13 @@ export function AvatarEditor({ onSaved }: { onSaved?: () => void }) {
 function AvatarPicker({ profile, onSaved }: { profile: Profile; onSaved?: () => void }) {
     const user = useAuthStore(selectUser);
     const update = useUpdateProfile();
+    const upload = useUploadAvatar();
+    const fileInput = useRef<HTMLInputElement>(null);
     const saved = profile.avatar ?? null;
     const initials = user ? initialsOf(user.first_name, user.last_name, user.username) : '?';
-    const [style, setStyle] = useState<AvatarStyleKey>(saved?.style ?? 'bottts');
-    const [choices, setChoices] = useState(() => choicesOf(saved?.style ?? 'bottts', initials, saved));
+    const savedStyle: AvatarStyleKey = saved && saved.style !== 'upload' ? saved.style : 'bottts';
+    const [style, setStyle] = useState<AvatarStyleKey>(savedStyle);
+    const [choices, setChoices] = useState(() => choicesOf(savedStyle, initials, saved));
     const [picked, setPicked] = useState<AvatarConfig | null>(null);
 
     if (!user) return null;
@@ -60,6 +67,12 @@ function AvatarPicker({ profile, onSaved }: { profile: Profile; onSaved?: () => 
         setStyle(next);
         setChoices(choicesOf(next, initials, saved));
         setPicked(null);
+    };
+    const sendPhoto = (file: File | undefined) => {
+        if (!file) return;
+        if (!PHOTO_TYPES.includes(file.type)) return notifyError(new Error('The photo must be a JPEG, PNG or WebP image.'));
+        if (file.size > PHOTO_MAX_BYTES) return notifyError(new Error('The photo is larger than 2 MB.'));
+        upload.mutate(file, { onSuccess: () => { setPicked(null); notifySuccess('Photo saved'); onSaved?.(); } });
     };
     const save = () => picked && update.mutate({ avatar: picked }, { onSuccess: () => { setPicked(null); notifySuccess('Avatar saved'); onSaved?.(); } });
     const useInitials = () => update.mutate({ avatar: null }, { onSuccess: () => { setPicked(null); notifySuccess('Back to your initials'); onSaved?.(); } });
@@ -79,6 +92,13 @@ function AvatarPicker({ profile, onSaved }: { profile: Profile; onSaved?: () => 
                     />
                     <Typography variant="body2" sx={{ fontWeight: 600 }} noWrap>
                         {displayName(user.first_name, user.last_name, user.username)}
+                    </Typography>
+                    <input ref={fileInput} type="file" accept={PHOTO_TYPES.join(',')} hidden data-testid="photo-input" onChange={(e) => { sendPhoto(e.target.files?.[0]); e.target.value = ''; }} />
+                    <Button size="small" variant="outlined" startIcon={<PhotoCameraOutlined />} disabled={upload.isPending} onClick={() => fileInput.current?.click()}>
+                        Upload a photo
+                    </Button>
+                    <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'center' }}>
+                        JPEG, PNG or WebP, 2 MB at most
                     </Typography>
                     {saved && (
                         <Button size="small" color="inherit" onClick={useInitials} disabled={update.isPending} sx={{ color: 'text.secondary' }}>

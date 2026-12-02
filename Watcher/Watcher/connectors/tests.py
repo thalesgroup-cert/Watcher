@@ -2036,3 +2036,123 @@ class PauseAndModuleSwitchTest(APITestCase):
         self.assertEqual(self.client.post(BASE + 'module/data_leak/', {'enabled': 'on'}, format='json').status_code, 400)
         self.client.credentials()
         self.assertEqual(self.client.post(BASE + 'module/data_leak/', {'enabled': True}, format='json').status_code, 401)
+
+
+class AIUsageTest(APITestCase):
+    URL = '/api/connectors/openai/usage/'
+
+    def setUp(self):
+        self.client.force_authenticate(User.objects.create_superuser('usage_admin', 'u@test.com', 'pass'))
+
+    def test_every_call_adds_to_the_figures_of_its_day(self):
+        from connectors.core import record_ai_usage
+        record_ai_usage('openai', True, 100, 20, 0.002)
+        record_ai_usage('openai', False)
+        data = self.client.get(self.URL).json()
+        self.assertEqual((data['calls'], data['failed'], data['promptTokens'], data['completionTokens']), (2, 1, 100, 20))
+        self.assertEqual(data['cost'], 0.002)
+        self.assertEqual(data['perDay'][-1], {'date': data['perDay'][-1]['date'], 'calls': 2, 'tokens': 120, 'cost': 0.002})
+
+    def test_the_figures_follow_the_window_and_the_connector(self):
+        from connectors.core import record_ai_usage
+        record_ai_usage('anthropic', True, 5, 5)
+        for days in (7, 30, 90):
+            data = self.client.get(f'{self.URL}?days={days}').json()
+            self.assertEqual((data['windowDays'], len(data['perDay']), data['calls']), (days, days, 0))
+        self.assertEqual(len(self.client.get(f'{self.URL}?days=15').json()['perDay']), 30)
+
+    def test_an_unknown_connector_is_a_404(self):
+        self.assertEqual(self.client.get('/api/connectors/nope/usage/').status_code, 404)
+
+    def test_only_an_administrator_reads_it(self):
+        self.client.force_authenticate(User.objects.create_user('usage_reader', 'r@test.com', 'pass'))
+        self.assertEqual(self.client.get(self.URL).status_code, 403)
+
+    def test_a_call_through_the_router_is_counted_with_its_tokens(self):
+        from llm_gateway.router import LLMRouter
+        from connectors.models import AIUsage
+        response = MagicMock()
+        response.choices[0].message.content = 'text'
+        response.usage.prompt_tokens, response.usage.completion_tokens = 12, 3
+        with patch('litellm.completion', return_value=response), patch('litellm.completion_cost', return_value=0.0005), \
+             patch('connectors.core.get_config_value', return_value='x'), patch('connectors.core.litellm_default_api_base', return_value=None):
+            LLMRouter().generate_text('hi', provider_name='openai')
+        row = AIUsage.objects.get(connector_id='openai')
+        self.assertEqual((row.calls, row.failed, row.prompt_tokens, row.completion_tokens, row.cost), (1, 0, 12, 3, 0.0005))
+
+
+class NotificationColumnsTest(APITestCase):
+    def setUp(self):
+        NotificationSetting.objects.all().delete()
+        self.client.force_authenticate(User.objects.create_superuser('columns_admin', 'c@test.com', 'pass'))
+
+    def _on(self, channel):
+        return {t['id'] for t in self.client.get('/api/connectors/notifications/').json() if t['channels'].get(channel, {}).get('enabled')}
+
+    def test_a_module_can_be_switched_on_one_channel_only(self):
+        response = self.client.post('/api/connectors/notifications/module/data_leak/', {'enabled': True, 'channel': 'slack'}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self._on('slack'), {'data_leak', 'data_leak_group'})
+        self.assertEqual(self._on('email'), set())
+
+    def test_a_channel_can_be_switched_for_every_notification(self):
+        self.assertEqual(self.client.post('/api/connectors/notifications/channel/email/', {'enabled': True}, format='json').status_code, 200)
+        every = {t['id'] for t in self.client.get('/api/connectors/notifications/').json() if 'email' in t['channels']}
+        self.assertEqual(self._on('email'), every)
+        self.client.post('/api/connectors/notifications/channel/email/', {'enabled': False}, format='json')
+        self.assertEqual(self._on('email'), set())
+
+    def test_a_bad_request_is_refused(self):
+        self.assertEqual(self.client.post('/api/connectors/notifications/channel/email/', {'enabled': 'yes'}, format='json').status_code, 400)
+        self.assertEqual(self.client.post('/api/connectors/notifications/channel/fax/', {'enabled': True}, format='json').status_code, 404)
+
+
+class MyNotificationsTest(APITestCase):
+    URL = '/api/connectors/notifications/mine/'
+
+    def setUp(self):
+        NotificationSetting.objects.all().delete()
+        self.user = User.objects.create_user('subscriber_me', 'me@test.com', 'pass')
+        self.client.force_authenticate(self.user)
+
+    def _item(self, module):
+        return next(m for m in self.client.get(self.URL).json() if m['module'] == module)
+
+    def test_a_user_sees_every_module_and_what_they_get(self):
+        modules = [m['module'] for m in self.client.get(self.URL).json()]
+        self.assertEqual(modules, ['threats_watcher', 'cyber_watch', 'data_leak', 'dns_finder', 'website_monitoring'])
+        item = self._item('threats_watcher')
+        self.assertFalse(item['email'])
+        self.assertFalse(item['available'])
+        self.assertEqual([f['name'] for f in item['flags']], ['notify_trendy_words', 'notify_monitored_keywords', 'notify_weekly_summary', 'notify_breaking_news'])
+
+    def test_a_module_is_available_when_its_email_is_switched_on(self):
+        save_setting('data_leak', 'email', enabled=True)
+        self.assertTrue(self._item('data_leak')['available'])
+        self.assertFalse(self._item('dns_finder')['available'])
+
+    def test_a_user_subscribes_and_unsubscribes_themselves(self):
+        response = self.client.patch(self.URL, {'module': 'data_leak', 'email': True}, format='json')
+        self.assertTrue(response.json()['email'])
+        self.assertTrue(Subscriber.objects.get(user_rec=self.user).email)
+        self.assertFalse(self.client.patch(self.URL, {'module': 'data_leak', 'email': False}, format='json').json()['email'])
+
+    def test_a_user_chooses_the_kinds_of_a_module(self):
+        self.client.patch(self.URL, {'module': 'threats_watcher', 'email': True, 'flags': {'notify_weekly_summary': False}}, format='json')
+        flags = {f['name']: f['value'] for f in self._item('threats_watcher')['flags']}
+        self.assertFalse(flags['notify_weekly_summary'])
+        self.assertTrue(flags['notify_breaking_news'])
+
+    def test_what_is_not_theirs_to_set_is_refused(self):
+        for body in ({'module': 'nope'}, {'module': 'data_leak', 'email': 'yes'}, {'module': 'data_leak', 'flags': {'is_admin': True}},
+                     {'module': 'threats_watcher', 'flags': {'notify_weekly_summary': 'no'}}):
+            self.assertIn(self.client.patch(self.URL, body, format='json').status_code, (400, 404), body)
+
+    def test_each_user_has_their_own_subscription(self):
+        self.client.patch(self.URL, {'module': 'data_leak', 'email': True}, format='json')
+        self.client.force_authenticate(User.objects.create_user('someone_else', 'e@test.com', 'pass'))
+        self.assertFalse(self._item('data_leak')['email'])
+
+    def test_a_visitor_has_nothing_to_read(self):
+        from rest_framework.test import APIClient
+        self.assertEqual(APIClient().get(self.URL).status_code, 401)

@@ -132,9 +132,9 @@ def monitoring_init(site):
         Site.objects.filter(pk=site.pk).update(monitored=False)
 
 
-def create_rdap_alert(site, alert_code, registrar_data=None, expiry_data=None):
+def create_rdap_alert(site, alert_code, registrar_data=None, expiry_data=None, notify=True):
     """
-    Create RDAP alerts using the same system as monitoring alerts.
+    Create RDAP alerts using the same system as monitoring alerts, and notify the change of registrar or of expiry date.
     """
     try:
         message_registrar = "RDAP registrar change detected"
@@ -179,6 +179,8 @@ def create_rdap_alert(site, alert_code, registrar_data=None, expiry_data=None):
             alert = Alert.objects.create(site=site, **alert_data)
 
         logger.info(f"Created RDAP alert #{alert.id}: {alert_data['type']} for {site.domain_name}")
+        if notify:
+            send_website_monitoring_notifications(site, dict(alert_data))
         return alert
 
     except Exception as e:
@@ -376,7 +378,8 @@ def perform_site_rdap_lookup(site):
                     registrar_data={
                         'old': f"{old_legitimacy_label}" if old_legitimacy else "Status auto-updated due to registration",
                         'new': f"{new_legitimacy_label}"
-                    }
+                    },
+                    notify=False,  # it is the legitimacy that moved, not the registrar
                 )
 
         # Close to expiry (off until switched on in Connectors > Notifications): never stops the lookup

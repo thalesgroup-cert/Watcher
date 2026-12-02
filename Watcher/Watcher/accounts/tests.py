@@ -372,3 +372,131 @@ class KnoxCookieAuthTest(APITestCase):
         self.assertEqual(response.url, '/?sso=1')
         self.assertTrue(response.cookies[KNOX_COOKIE]['httponly'])
         self.assertEqual(AuthToken.objects.filter(user=self.user).count(), 1)
+
+
+def _picture(size=(600, 400), image_format='PNG', mode='RGB'):
+    import io
+    from PIL import Image
+    buffer = io.BytesIO()
+    Image.new(mode, size, (200, 30, 30) if mode == 'RGB' else (0, 0, 0, 0)).save(buffer, format=image_format)
+    return buffer.getvalue()
+
+
+class ProcessAvatarImageTest(SimpleTestCase):
+    def test_a_photo_becomes_a_small_square_jpeg(self):
+        import io
+        from PIL import Image
+        from accounts.core import AVATAR_SIZE, process_avatar_image
+        for image_format in ('PNG', 'JPEG', 'WEBP'):
+            image = Image.open(io.BytesIO(process_avatar_image(_picture(image_format=image_format))))
+            self.assertEqual((image.format, image.size), ('JPEG', (AVATAR_SIZE, AVATAR_SIZE)), image_format)
+
+    def test_a_transparent_photo_is_put_on_white(self):
+        import io
+        from PIL import Image
+        from accounts.core import process_avatar_image
+        image = Image.open(io.BytesIO(process_avatar_image(_picture(mode='RGBA')))).convert('RGB')
+        self.assertTrue(all(channel > 200 for channel in image.getpixel((0, 0))))
+
+    def test_a_small_file_with_a_huge_picture_is_refused(self):
+        from accounts.core import InvalidAvatarImage, process_avatar_image
+        with self.assertRaises(InvalidAvatarImage):
+            process_avatar_image(_picture(size=(6000, 6000), image_format='PNG'))
+
+    def test_what_is_refused(self):
+        from accounts.core import AVATAR_MAX_BYTES, InvalidAvatarImage, process_avatar_image
+        for bad in (b'', b'not an image', b'<svg xmlns="http://www.w3.org/2000/svg"/>', _picture(image_format='GIF'), _picture(image_format='BMP'), b'x' * (AVATAR_MAX_BYTES + 1)):
+            with self.assertRaises(InvalidAvatarImage):
+                process_avatar_image(bad)
+
+
+class AvatarUploadAPITest(APITestCase):
+    URL = '/api/auth/profile/avatar'
+
+    def setUp(self):
+        self.user = User.objects.create_user('photo_user', 'p@test.com', 'password')
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def _send(self, content, name='me.png', content_type='image/png'):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        return self.client.post(self.URL, {'file': SimpleUploadedFile(name, content, content_type=content_type)}, format='multipart')
+
+    def test_a_photo_is_kept_and_served_to_the_signed_in_users(self):
+        response = self._send(_picture())
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['avatar']['style'], 'upload')
+        image = self.client.get('/api/auth/avatar/photo_user/')
+        self.assertEqual((image.status_code, image['Content-Type']), (200, 'image/jpeg'))
+        self.assertEqual(image['X-Content-Type-Options'], 'nosniff')
+        self.assertTrue(image.content.startswith(b'\xff\xd8'))
+        self.assertEqual(APIClient().get('/api/auth/avatar/photo_user/').status_code, 401)
+
+    def test_an_image_is_judged_by_its_content_not_its_name(self):
+        self.assertEqual(self._send(b'<svg xmlns="http://www.w3.org/2000/svg"/>', 'me.png', 'image/png').status_code, 400)
+        self.assertEqual(self._send(_picture(image_format='GIF'), 'me.png', 'image/png').status_code, 400)
+        self.assertIsNone(self.client.get('/api/auth/profile').data['avatar'])
+
+    def test_no_file_is_a_bad_request(self):
+        self.assertEqual(self.client.post(self.URL, {}, format='multipart').status_code, 400)
+
+    def test_removing_the_photo_goes_back_to_the_initials(self):
+        self._send(_picture())
+        response = self.client.delete(self.URL)
+        self.assertIsNone(response.data['avatar'])
+        self.assertEqual(self.client.get('/api/auth/avatar/photo_user/').status_code, 404)
+
+    def test_another_avatar_replaces_the_photo(self):
+        self._send(_picture())
+        self.client.patch('/api/auth/profile', {'avatar': {'style': 'bottts', 'seed': 'abc'}}, format='json')
+        self.assertEqual(self.client.get('/api/auth/avatar/photo_user/').status_code, 404)
+
+    def test_the_upload_style_cannot_be_set_by_hand(self):
+        response = self.client.patch('/api/auth/profile', {'avatar': {'style': 'upload', 'seed': 'abc'}}, format='json')
+        self.assertEqual(response.status_code, 400)
+
+    def test_nobody_has_a_photo_to_get_by_default(self):
+        self.assertEqual(self.client.get('/api/auth/avatar/photo_user/').status_code, 404)
+        self.assertEqual(self.client.get('/api/auth/avatar/nobody/').status_code, 404)
+
+
+class AdminPagesTest(TestCase):
+    """The administration shows what the modules keep, among it the profile picture."""
+
+    APPS = ('accounts', 'common', 'connectors', 'cyber_watch', 'data_leak', 'dns_finder', 'site_monitoring', 'threats_watcher', 'timeline')
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser('the_admin', 'admin@test.com', 'pass')
+        self.client.force_login(self.admin)
+
+    def test_every_list_of_the_modules_opens(self):
+        from django.contrib import admin
+        for model in admin.site._registry:
+            if model._meta.app_label in self.APPS:
+                url = f'/admin/{model._meta.app_label}/{model._meta.model_name}/'
+                self.assertEqual(self.client.get(url).status_code, 200, url)
+
+    def test_the_profile_shows_the_photo_and_the_display_settings(self):
+        from accounts.core import process_avatar_image, upload_config
+        image = process_avatar_image(_picture())
+        profile = self.admin.profile
+        profile.avatar_image, profile.avatar = image, upload_config(image)
+        profile.save()
+        response = self.client.get(f'/admin/accounts/userprofile/{profile.pk}/change/')
+        self.assertContains(response, 'data:image/jpeg;base64,')
+        for name in ('typewriter_enabled', 'ui_zoom_level', 'avatar_color'):
+            self.assertContains(response, f'name="{name}"')
+
+    def test_a_drawn_avatar_is_named_and_the_photo_can_be_removed(self):
+        from accounts.core import process_avatar_image, upload_config
+        profile = self.admin.profile
+        profile.avatar = {'style': 'bottts', 'seed': 'abc', 'options': {}}
+        profile.save()
+        self.assertContains(self.client.get(f'/admin/accounts/userprofile/{profile.pk}/change/'), 'bottts - abc')
+        image = process_avatar_image(_picture())
+        profile.avatar_image, profile.avatar = image, upload_config(image)
+        profile.save()
+        self.client.post('/admin/accounts/userprofile/', {'action': 'remove_photo', '_selected_action': [profile.pk]})
+        profile.refresh_from_db()
+        self.assertIsNone(profile.avatar)
+        self.assertFalse(profile.avatar_image)

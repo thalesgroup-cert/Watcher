@@ -70,6 +70,21 @@ describe('Activity', () => {
     cy.contains('Ana Lyst removed monitored website phish.example').should('be.visible');
   });
 
+  it('shows a burst that goes on in the next page once it is whole, never counting up', () => {
+    const burst = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => event(from + i, { action: 'deleted', action_label: 'Deleted' }));
+    const FIRST = [event(1), ...burst(100, 104)];
+    cy.intercept('GET', '/api/timeline/events/feed/*', (req) => {
+      const next = req.query.cursor === 'two';
+      req.reply({ statusCode: 200, body: { next: next ? null : 'http://localhost/api/timeline/events/feed/?cursor=two', previous: null, results: next ? burst(105, 110) : FIRST } });
+    }).as('pages');
+    cy.reload();
+    cy.wait('@pages');
+    cy.wait('@pages');
+    cy.contains('Ana Lyst removed 11 legitimate domains', { timeout: 20000 }).should('be.visible');
+    cy.contains('removed 5 legitimate domains').should('not.exist');
+    cy.contains('End of activity').should('be.visible');
+  });
+
   it('expands the changes of an update', () => {
     cy.contains('button', 'Contact').click();
     cy.get('[data-testid="event-diff"]').should('contain', 'soc@example.com');

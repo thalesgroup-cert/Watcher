@@ -8,6 +8,8 @@ import PendingOutlined from '@mui/icons-material/PendingOutlined';
 import WarningAmberOutlined from '@mui/icons-material/WarningAmberOutlined';
 import { ChartCard, RankedBars, useChartPalette, useSeriesColor, countSeries } from '../../../ui/charts';
 import { EmptyState } from '../../../ui/EmptyState';
+import { WindowPicker } from '../../../ui/WindowPicker';
+import { useInsightsWindow } from '../../../lib/insightsWindow';
 import { EXPIRING_SOON_DAYS, STATUS_META } from '../expiry';
 import { useDomainStatistics } from '../hooks';
 import type { DomainFilters, DomainStatistics, ExpiryStatus } from '../types';
@@ -30,6 +32,11 @@ const STATUS_ICON: Record<ExpiryStatus, ReactNode> = {
 const STATUS_ORDER: ExpiryStatus[] = ['valid', 'expiring_soon', 'expired', 'unconfirmed', 'none'];
 /** A certificate has no registry to confirm it: it is never "unconfirmed". */
 const CERTIFICATE_ORDER = STATUS_ORDER.filter((s) => s !== 'unconfirmed');
+
+const dayLabel = (iso: string) => {
+    const [y, m, d] = iso.split('-').map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+};
 
 const monthLabel = (month: string) => {
     const [y, m] = month.split('-').map(Number);
@@ -115,7 +122,9 @@ function TopTlds({ stats }: { stats: DomainStatistics }) {
 
 /** Insights tab: what needs renewing and when, the state of the registry, and its extensions. */
 export function DomainInsights({ onFilter }: { onFilter: (patch: Partial<DomainFilters>) => void }) {
-    const { data: stats } = useDomainStatistics();
+    const [days, setDays] = useInsightsWindow();
+    const { data: stats } = useDomainStatistics(days);
+    const color = useSeriesColor(0);
     if (!stats) {
         return (
             <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', lg: '2fr 1fr' } }}>
@@ -140,8 +149,33 @@ export function DomainInsights({ onFilter }: { onFilter: (patch: Partial<DomainF
         valid: stats.total - stats.sslExpired - stats.sslExpiringSoon - stats.sslNoExpiry,
     };
 
+    const recent = stats.addedPerDay.reduce((n, d) => n + d.count, 0);
+
     return (
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', lg: '2fr 1fr' } }}>
+            <Box sx={{ gridColumn: '1 / -1' }}>
+                <WindowPicker days={days} onChange={setDays} dates={stats.addedPerDay.map((d) => d.date)} />
+            </Box>
+            <Box sx={{ gridColumn: '1 / -1' }}>
+                <ChartCard title="Domains added per day" subtitle={`Legitimate domains added over the last ${days} days.`}>
+                    {recent === 0 ? (
+                        <EmptyState icon={<CheckCircleOutlined />} title={`No domain added in the last ${days} days`} />
+                    ) : (
+                        <Box sx={{ height: { xs: 200, lg: 240 } }} data-testid="added-chart">
+                            <BarChart
+                                xAxis={[{ scaleType: 'band', data: stats.addedPerDay.map((d) => dayLabel(d.date)), categoryGapRatio: 0.35 }]}
+                                yAxis={[{ tickMinStep: 1, width: 36 }]}
+                                series={countSeries([{ data: stats.addedPerDay.map((d) => d.count), label: 'Domains', color }])}
+                                hideLegend
+                                borderRadius={4}
+                                grid={{ horizontal: true }}
+                                margin={{ left: 0, right: 8, top: 8, bottom: 0 }}
+                                sx={{ '& .MuiChartsGrid-line': { strokeDasharray: '2 4', opacity: 0.6 } }}
+                            />
+                        </Box>
+                    )}
+                </ChartCard>
+            </Box>
             <Box sx={{ gridRow: { lg: 'span 2' } }}>
                 <ChartCard title="Renewals ahead" subtitle="Domains and certificates expiring each month, over the next 12 months.">
                     <UpcomingChart stats={stats} />

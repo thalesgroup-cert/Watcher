@@ -25,7 +25,7 @@ describe('Legitimate Domains', () => {
   const PAGE = { count: 2, next: null, previous: null, results: DOMAINS };
   const STATS = {
     total: 2, repurchased: 1, expired: 1, unconfirmed: 0, unverified: 0, notRegistered: 0, expiringSoon: 0, noExpiry: 0, sslExpired: 0, sslExpiringSoon: 1, sslNoExpiry: 1,
-    newToday: 0, newThisWeek: 0, topTlds: [{ tld: '.com', count: 1 }, { tld: '.fr', count: 1 }],
+    newToday: 0, newThisWeek: 0, windowDays: 30, addedPerDay: Array.from({ length: 30 }, (_, i) => ({ date: day(i - 29), count: i % 4 === 0 ? 1 : 0 })), topTlds: [{ tld: '.com', count: 1 }, { tld: '.fr', count: 1 }],
     upcoming: Array.from({ length: 12 }, (_, i) => ({ month: day(i * 30).slice(0, 7), domains: i === 6 ? 1 : 0, certificates: i === 0 ? 1 : 0 })),
   };
   const SUMMARY = (status, n) => ({
@@ -305,7 +305,13 @@ describe('Legitimate Domains', () => {
           cy.get('[data-testid="bulk-result-hidden"]').should('contain', 'Only the skipped and the errors are listed (450 others hidden)');
           cy.contains('button', 'Show all').click();
           cy.get('[data-testid="bulk-result-hidden"]').should('contain', 'All 450 items are listed');
-          cy.get('table tbody tr').should('have.length', 450);
+          // By pages, as the lists of the modules
+          cy.get('table tbody tr').should('have.length', 10);
+          cy.get('[data-testid="bulk-result-pages"]').invoke('text').should('match', /1.10 of 450/);
+          cy.get('button[aria-label="Go to next page"]').click();
+          cy.get('[data-testid="bulk-result-pages"]').invoke('text').should('match', /11.20 of 450/);
+          cy.get('table tbody tr').should('have.length', 10);
+          cy.get('table tbody tr').first().should('contain', 'domain-11.com');
         });
       });
 
@@ -488,6 +494,19 @@ describe('Legitimate Domains', () => {
       cy.get('[role="region"][aria-label="Selection"]').contains('button', 'Delete').click();
       cy.get('[role="dialog"]').contains('button', 'Delete 1').click();
       cy.wait('@bulkDelete').its('request.body').should('deep.equal', { ids: [2] });
+    });
+
+    it('shows the domains added over 7, 30 or 90 days, and keeps the choice in the address', () => {
+      cy.intercept({ method: 'GET', pathname: `${API}statistics/`, query: { days: '7' } }, {
+        statusCode: 200, body: { ...STATS, windowDays: 7, addedPerDay: STATS.addedPerDay.slice(-7) },
+      }).as('week');
+      cy.contains('[role="tab"]', 'Insights').click();
+      cy.get('[data-testid="insights-window"] button[aria-pressed="true"]').should('contain', '30 days');
+      cy.contains('Legitimate domains added over the last 30 days').should('be.visible');
+      cy.contains('[data-testid="insights-window"] button', '7 days').click();
+      cy.wait('@week');
+      cy.location('hash').should('include', 'idays=7');
+      cy.contains('Legitimate domains added over the last 7 days').should('be.visible');
     });
 
     it('shows the insights and links them to the list', () => {

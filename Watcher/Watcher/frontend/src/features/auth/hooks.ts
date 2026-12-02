@@ -68,6 +68,15 @@ export function useProfile() {
     return useQuery({ ...profileQuery, enabled: signedIn });
 }
 
+export function useUploadAvatar() {
+    const client = useQueryClient();
+    return useMutation({
+        mutationFn: (file: File) => api.uploadAvatar(file),
+        onSuccess: (profile) => client.setQueryData(profileQuery.queryKey, profile),
+        onError: notifyError,
+    });
+}
+
 export function useUpdateProfile() {
     const client = useQueryClient();
     return useMutation({

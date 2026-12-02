@@ -1,3 +1,13 @@
+declare module '@mui/material/styles' {
+    interface Palette {
+        /** The colour of the brand, for icons: the one of the menu (the primary may be a lighter tint of it to stay readable as text). */
+        brand: string;
+    }
+    interface PaletteOptions {
+        brand?: string;
+    }
+}
+
 import { alpha, createTheme, darken, getContrastRatio, lighten, type Theme } from '@mui/material/styles';
 import { DEFAULT_DISPLAY, TEXT_SCALE, type Display } from './display';
 import type { Effects } from './effects';
@@ -37,6 +47,7 @@ export function createWatcherTheme(name: ThemeName, effects: Effects = 'full', d
         palette: {
             mode,
             primary: { main: accent },
+            brand: p.primary,
             secondary: { main: p.secondary },
             info: { main: p.info },
             success: { main: p.success },
@@ -95,6 +106,10 @@ export function createWatcherTheme(name: ThemeName, effects: Effects = 'full', d
                     }),
                 },
             },
+            ...(brandFill && {
+                // The icons of the primary colour take the colour of the menu, not the tint made for the text
+                MuiSvgIcon: { styleOverrides: { colorPrimary: { color: p.primary } } },
+            }),
             MuiIconButton: { styleOverrides: { root: { borderRadius: 10 } } },
             MuiTextField: { defaultProps: { variant: 'outlined', size: 'small' } },
             MuiSelect: { defaultProps: { size: 'small' } },

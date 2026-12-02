@@ -286,7 +286,9 @@ def thehive_comment(app_name, context_data):
         return None
     lines = [f"**{alert_data.get('type') or 'Change detected'}** on {site.domain_name.replace('.', '[.]')}"]
     for label, key in (('IP address', 'ip'), ('Second IP address', 'ip_second'),
-                       ('Mail server address', 'mail_A_record_ip'), ('MX records', 'MX_records')):
+                       ('Mail server address', 'mail_A_record_ip'), ('MX records', 'MX_records'),
+                       ('Server', 'server_banner'), ('X-Powered-By', 'x_powered_by'), ('Registrar', 'registrar'),
+                       ('Expiry date', 'expiry_date')):
         old = _clean(_join_records(alert_data.get('old_' + key)))
         new = _clean(_join_records(alert_data.get('new_' + key)))
         if old and new:
@@ -852,6 +854,14 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                 'old_mx_records': _join_records(alert_data.get('old_MX_records')),
                 'new_mail_A_record_ip': alert_data.get('new_mail_A_record_ip', None),
                 'old_mail_A_record_ip': alert_data.get('old_mail_A_record_ip', None),
+                'new_server_banner': alert_data.get('new_server_banner', None),
+                'old_server_banner': alert_data.get('old_server_banner', None),
+                'new_x_powered_by': alert_data.get('new_x_powered_by', None),
+                'old_x_powered_by': alert_data.get('old_x_powered_by', None),
+                'new_registrar': alert_data.get('new_registrar', None),
+                'old_registrar': alert_data.get('old_registrar', None),
+                'new_expiry_date': str(alert_data['new_expiry_date']) if alert_data.get('new_expiry_date') else None,
+                'old_expiry_date': str(alert_data['old_expiry_date']) if alert_data.get('old_expiry_date') else None,
                 'details_url': settings.WATCHER_URL + ntype.url_suffix,
                 'app_name': 'website_monitoring'
             }

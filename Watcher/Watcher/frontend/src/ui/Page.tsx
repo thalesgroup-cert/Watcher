@@ -30,7 +30,7 @@ export function PageHeader({ icon, title, subtitle, actions, help, tabs }: PageH
             >
                 <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', minWidth: 0 }}>
                     {icon && (
-                        <Box sx={{ display: 'grid', placeItems: 'center', color: 'primary.main', '& svg': { fontSize: 28 } }}>{icon}</Box>
+                        <Box sx={{ display: 'grid', placeItems: 'center', color: 'brand', '& svg': { fontSize: 28 } }}>{icon}</Box>
                     )}
                     <Box sx={{ minWidth: 0 }} data-tour="page-title">
                         <Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>

@@ -37,6 +37,7 @@ import MenuRounded from '@mui/icons-material/MenuRounded';
 import MonitorHeartOutlined from '@mui/icons-material/MonitorHeartOutlined';
 import NotesOutlined from '@mui/icons-material/NotesOutlined';
 import NotificationsNoneOutlined from '@mui/icons-material/NotificationsNoneOutlined';
+import NotificationsOutlined from '@mui/icons-material/NotificationsOutlined';
 import PowerOutlined from '@mui/icons-material/PowerOutlined';
 import PushPinOutlined from '@mui/icons-material/PushPinOutlined';
 import SearchRounded from '@mui/icons-material/SearchRounded';
@@ -83,6 +84,8 @@ interface NavEntry {
     /** Shown to visitors who are not signed in (the other pages ask to sign in). */
     public?: boolean;
     superuser?: boolean;
+    /** Only for the people who are not administrators: the same page, with what they may do there. */
+    plain?: boolean;
 }
 
 const SECTIONS: { label: string; items: NavEntry[] }[] = [
@@ -103,6 +106,7 @@ const SECTIONS: { label: string; items: NavEntry[] }[] = [
         items: [
             { to: '/activity', label: 'Activity', icon: <HistoryOutlined /> },
             { to: '/connectors', label: 'Connectors', icon: <PowerOutlined />, superuser: true },
+            { to: '/connectors', label: 'Notifications', icon: <NotificationsOutlined />, plain: true },
         ],
     },
 ];
@@ -357,8 +361,8 @@ function SidebarContent({ slim, pinned, onPin, onNavigate, onSearch }: { slim: b
                     <Typography sx={{ fontWeight: 800, fontSize: 16, letterSpacing: '-0.02em', lineHeight: 1.1 }} noWrap>
                         Watcher
                     </Typography>
-                    <Typography variant="caption" color="text.secondary" noWrap component="div" sx={{ lineHeight: 1.2 }}>
-                        Threat intelligence
+                    <Typography variant="caption" color="text.secondary" component="div" sx={{ lineHeight: 1.2, fontSize: 11 }}>
+                        Cyber Threat Intelligence & Hunting Platform
                     </Typography>
                 </Box>
                 {onPin && !slim && (
@@ -376,7 +380,7 @@ function SidebarContent({ slim, pinned, onPin, onNavigate, onSearch }: { slim: b
 
             <Box component="nav" aria-label="Main navigation" sx={{ flexGrow: 1, overflowY: 'auto', overflowX: 'hidden', px: 1.25, py: 1.5 }}>
                 {SECTIONS.map((section, i) => {
-                    const items = section.items.filter((item) => (signedIn || item.public) && (!item.superuser || user?.is_superuser));
+                    const items = section.items.filter((item) => (signedIn || item.public) && (!item.superuser || user?.is_superuser) && (!item.plain || !user?.is_superuser));
                     if (!items.length) return null;
                     return (
                         <Box key={section.label} sx={{ mt: i ? 1.5 : 0 }}>

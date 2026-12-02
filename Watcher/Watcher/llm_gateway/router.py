@@ -3,7 +3,7 @@ import logging
 import time
 
 import litellm
-from connectors.core import record_event
+from connectors.core import record_ai_usage, record_event
 from django.conf import settings
 logger = logging.getLogger(__name__)
 
@@ -116,10 +116,13 @@ class LLMRouter:
             response = litellm.completion(**call_kwargs)
             text = response.choices[0].message.content
             record_event(connector_id, 'ai', True, subject=model, duration=time.monotonic() - started)
+            usage = getattr(response, 'usage', None)
+            record_ai_usage(connector_id, True, getattr(usage, 'prompt_tokens', 0), getattr(usage, 'completion_tokens', 0), self._cost(response))
             return text
 
         except Exception as e:
             record_event(connector_id, 'ai', False, f"{type(e).__name__}: {e}", subject=model, duration=time.monotonic() - started)
+            record_ai_usage(connector_id, False)
             if isinstance(e, litellm.APIConnectionError):
                 raise LLMConnectionError(f"Unable to reach API ({connector_id}): {str(e)}")
             if isinstance(e, litellm.AuthenticationError):
@@ -127,6 +130,14 @@ class LLMRouter:
             if isinstance(e, litellm.RateLimitError):
                 raise LLMQuotaExceededError(f"Quota or rate limit exceeded ({connector_id}): {str(e)}")
             raise LLMGatewayError(f"Unexpected error with {connector_id}: {str(e)}")
+
+    @staticmethod
+    def _cost(response) -> float:
+        """The price of a call from the LiteLLM list, 0 for a model it does not price (the local AI, a private model)."""
+        try:
+            return float(litellm.completion_cost(completion_response=response) or 0)
+        except Exception:
+            return 0.0
 
     def _fallbacks(self) -> list:
         """What follows the first connector: the fallback of the settings, then the local AI."""

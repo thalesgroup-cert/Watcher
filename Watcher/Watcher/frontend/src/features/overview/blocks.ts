@@ -3,7 +3,7 @@ import { useProfile, useUpdateProfile } from '../auth/hooks';
 import { selectIsAuthenticated, useAuthStore } from '../auth/store';
 
 /** The blocks of the home page, in order. What is kept is the list of hidden ones (account and browser), so a new block shows for everyone. */
-export type HomeBlockId = 'setup' | 'week' | 'brief' | 'attention' | 'modules' | 'feed' | 'vulnerabilities' | 'trending' | 'map';
+export type HomeBlockId = 'setup' | 'week' | 'brief' | 'attention' | 'modules' | 'locked' | 'feed' | 'vulnerabilities' | 'trending';
 
 export interface HomeBlock {
     id: HomeBlockId;
@@ -11,6 +11,8 @@ export interface HomeBlock {
     description: string;
     /** Needs an account: the data is not public (a visitor never sees the block, nor the choice). */
     signedIn?: boolean;
+    /** Only a visitor has it: what the other modules do, locked until they sign in. */
+    visitor?: boolean;
 }
 
 export const HOME_BLOCKS: HomeBlock[] = [
@@ -19,10 +21,10 @@ export const HOME_BLOCKS: HomeBlock[] = [
     { id: 'brief', label: 'Intelligence brief', description: 'The latest AI summary: breaking news or the weekly report' },
     { id: 'attention', label: 'Needs your attention', description: 'What waits for a decision: matches, alerts and approvals to review, domains about to expire', signedIn: true },
     { id: 'modules', label: 'Modules', description: 'One card per module: figures, trend and what is new' },
+    { id: 'locked', label: 'More with an account', description: 'What the modules that need an account do, for someone who is not signed in', visitor: true },
     { id: 'feed', label: 'Latest detections', description: 'The newest findings of every module, in one list', signedIn: true },
     { id: 'vulnerabilities', label: 'Top vulnerabilities', description: 'The CVEs with the highest score of the last 30 days' },
     { id: 'trending', label: 'Trending now', description: 'The most mentioned words, ranked, with their reliability' },
-    { id: 'map', label: 'World map', description: 'Where the ransomware victims are, as a map or a globe' },
 ];
 
 /** Everything is shown until the person hides something. */
@@ -77,7 +79,7 @@ export function useHomeBlocks() {
 
     return {
         /** Blocks the person may choose among (a visitor has no account: only the public ones). */
-        blocks: HOME_BLOCKS.filter((b) => signedIn || !b.signedIn),
+        blocks: HOME_BLOCKS.filter((b) => (signedIn || !b.signedIn) && (!signedIn || !b.visitor)),
         isShown: (id: HomeBlockId) => !hidden.has(id),
         hidden: [...hidden],
         setShown: (id: HomeBlockId, shown: boolean) => save(HOME_BLOCKS.map((b) => b.id).filter((blockId) => (blockId === id ? !shown : hidden.has(blockId)))),

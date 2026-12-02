@@ -33,8 +33,12 @@ export function useDomain(id: number | null, initial?: LegitimateDomain) {
     });
 }
 
-export function useDomainStatistics() {
-    return useQuery({ queryKey: [...KEY, 'statistics'], queryFn: api.fetchStatistics });
+export function useDomainStatistics(days = 30) {
+    return useQuery({
+        queryKey: [...KEY, 'statistics', ...(days === 30 ? [] : [days])],
+        queryFn: () => api.fetchStatistics(days),
+        placeholderData: keepPreviousData,
+    });
 }
 
 function useAfterChange() {

@@ -11,9 +11,9 @@ import * as thumbs from '@dicebear/thumbs';
 // The keys are the ones of accounts/avatar.py: change both together.
 export type AvatarStyleKey = 'bottts' | 'identicon' | 'initials' | 'avataaars' | 'funEmoji' | 'thumbs' | 'shapes' | 'notionists';
 
-/** What is stored on the profile: a DiceBear style, a seed and the options that were chosen by hand. */
+/** What is stored on the profile: a DiceBear style, a seed and the options that were chosen by hand. "upload" is a photo (the seed is its version). */
 export interface AvatarConfig {
-    style: AvatarStyleKey;
+    style: AvatarStyleKey | 'upload';
     seed: string;
     options?: Record<string, string[]>;
 }
@@ -48,7 +48,7 @@ const cache = new Map<string, string>();
 
 /** The avatar as a `data:` image, or '' for a style that is not known. Drawn in the browser, nothing is fetched. */
 export function renderAvatar(config: AvatarConfig): string {
-    const style = BY_KEY.get(config.style);
+    const style = BY_KEY.get(config.style as AvatarStyleKey);
     if (!style) return '';
     const options = config.options ?? {};
     const key = `${config.style}|${config.seed}|${JSON.stringify(options)}`;
@@ -59,6 +59,9 @@ export function renderAvatar(config: AvatarConfig): string {
     cache.set(key, uri);
     return uri;
 }
+
+/** Where the uploaded photo of a user is: the address changes with the photo, so the browser keeps it. */
+export const photoUrl = (username: string, config: AvatarConfig) => `/api/auth/avatar/${encodeURIComponent(username)}/?v=${encodeURIComponent(config.seed)}`;
 
 /** Who drew the style and under which licence: a style under CC BY has to be credited. */
 export function styleCredit(key: AvatarStyleKey): { creator: string; license: string; url: string; attribution: boolean } {

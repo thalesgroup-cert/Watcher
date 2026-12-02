@@ -54,6 +54,12 @@ class WeeklyTemplateTests(TestCase):
         html = sm._render_weekly(sm._weekly_template(topics), {}, '')
         self.assertNotIn('<script>', html)
 
+    def test_an_apostrophe_is_written_once(self):
+        topics = [dict(self.TOPICS[0], titles=["Postiz sends the post to the site's API"])]
+        html = sm._render_weekly(sm._weekly_template(topics), {}, '')
+        self.assertIn("site's API", html)
+        self.assertNotIn('&amp;#39;', html)
+
 
 class LocalChatTests(TestCase):
     @patch('llm_gateway.router.LLMRouter._call_litellm', return_value='  an answer ')

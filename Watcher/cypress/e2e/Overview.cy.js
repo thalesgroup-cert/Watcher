@@ -303,8 +303,8 @@ describe('Overview', () => {
 
     describe('the page', () => {
       it('is made of the blocks of the overview only: no cloud or lists of CVEs and victims', () => {
-        cy.get('[data-testid^="home-block-"]').should('have.length', 9);
-        ['setup', 'week', 'brief', 'attention', 'modules', 'feed', 'vulnerabilities', 'trending', 'map'].forEach((id) => cy.get(`[data-testid="home-block-${id}"]`).should('exist'));
+        cy.get('[data-testid^="home-block-"]').should('have.length', 8);
+        ['setup', 'week', 'brief', 'attention', 'modules', 'feed', 'vulnerabilities', 'trending'].forEach((id) => cy.get(`[data-testid="home-block-${id}"]`).should('exist'));
         cy.get('[aria-label="Needs attention"]').filter('section').should('not.exist');
         cy.get('[data-testid="word-cloud"], [data-testid="dashboard-cves"], [data-testid="dashboard-victims"]').should('not.exist');
       });
@@ -392,6 +392,26 @@ describe('Overview', () => {
       cy.get('[data-testid="home-block-attention"]').should('not.exist');
       cy.get('[data-testid="home-block-setup"]').should('not.exist');
       cy.get('[data-testid="home-block-vulnerabilities"]').should('exist');
+    });
+
+    it('hides the locked modules without hiding the cards of the modules, and the other way round', () => {
+      cy.on('uncaught:exception', () => false);
+      cy.intercept('GET', '/api/auth/user', { statusCode: 401, body: { detail: 'Authentication credentials were not provided.' } });
+      mockOverview(false);
+      cy.visit('/#/');
+      cy.get('[data-testid="locked-modules-row"]', { timeout: 20000 }).should('exist');
+      cy.contains('button', 'Customise').click();
+      cy.get('[role="dialog"]').within(() => {
+        cy.get('input[aria-label="More with an account"]').should('be.checked').uncheck();
+      });
+      cy.get('[data-testid="locked-modules-row"]').should('not.exist');
+      cy.get('[aria-label="Modules"] [data-testid^="module-card-"]').should('have.length', 3);
+      cy.get('[role="dialog"]').within(() => {
+        cy.get('input[aria-label="More with an account"]').check();
+        cy.get('input[aria-label="Modules"]').uncheck();
+      });
+      cy.get('[data-testid="locked-modules-row"]').should('exist');
+      cy.get('[data-testid="home-block-modules"]').should('not.exist');
     });
   });
 });

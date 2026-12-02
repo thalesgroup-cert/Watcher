@@ -38,4 +38,9 @@ class Migration(migrations.Migration):
             name='avatar',
             field=models.JSONField(blank=True, default=None, null=True),
         ),
+        migrations.AddField(
+            model_name='userprofile',
+            name='avatar_image',
+            field=models.BinaryField(blank=True, editable=False, null=True),
+        ),
     ]

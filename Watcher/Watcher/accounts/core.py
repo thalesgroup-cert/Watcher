@@ -1,5 +1,8 @@
+import hashlib
+import io
 import re
 
+from PIL import Image, ImageOps, UnidentifiedImageError
 from knox.auth import TokenAuthentication
 from rest_framework import exceptions
 from rest_framework.authentication import CSRFCheck
@@ -68,6 +71,48 @@ def validate_avatar(value):
             raise ValueError(f"Option '{key}' has an invalid value")
         clean[key] = values
     return {'style': style, 'seed': seed, 'options': clean}
+
+
+# A photo uploaded on the profile: checked, cut square and written again as a small JPEG (what strips its metadata)
+UPLOAD_STYLE = 'upload'
+AVATAR_MAX_BYTES = 2 * 1024 * 1024
+AVATAR_FORMATS = ('JPEG', 'PNG', 'WEBP')
+AVATAR_SIZE = 256
+AVATAR_MAX_PIXELS = 25_000_000  # a small file can hold a huge picture: it is refused before it is decoded
+
+
+class InvalidAvatarImage(ValueError):
+    """The file is not a photo Watcher accepts."""
+
+
+def process_avatar_image(raw: bytes) -> bytes:
+    """The JPEG to store for an uploaded photo; InvalidAvatarImage when it is too big or not a JPEG, PNG or WebP image."""
+    if len(raw) > AVATAR_MAX_BYTES:
+        raise InvalidAvatarImage(f"The photo is larger than {AVATAR_MAX_BYTES // (1024 * 1024)} MB")
+    try:
+        probe = Image.open(io.BytesIO(raw))
+        if probe.format not in AVATAR_FORMATS:
+            raise InvalidAvatarImage("The photo must be a JPEG, PNG or WebP image")
+        if probe.width * probe.height > AVATAR_MAX_PIXELS:
+            raise InvalidAvatarImage("The photo is too large in pixels")
+        probe.verify()
+        image = ImageOps.exif_transpose(Image.open(io.BytesIO(raw)))
+        if image.mode in ('RGBA', 'LA', 'P'):
+            image = image.convert('RGBA')
+            background = Image.new('RGBA', image.size, (255, 255, 255, 255))
+            background.alpha_composite(image)
+            image = background
+        image = ImageOps.fit(image.convert('RGB'), (AVATAR_SIZE, AVATAR_SIZE), Image.LANCZOS)
+    except (UnidentifiedImageError, OSError, SyntaxError, Image.DecompressionBombError) as exc:
+        raise InvalidAvatarImage("The file is not a valid image") from exc
+    out = io.BytesIO()
+    image.save(out, format='JPEG', quality=85)
+    return out.getvalue()
+
+
+def upload_config(image: bytes) -> dict:
+    """What the profile keeps of an uploaded photo: its version, to tell the browser when it changes."""
+    return {'style': UPLOAD_STYLE, 'seed': hashlib.sha256(image).hexdigest()[:12], 'options': {}}
 
 
 def avatar_of(user):

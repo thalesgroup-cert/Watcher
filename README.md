@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-    <strong>AI-Powered Automated Cybersecurity Threat Detection Platform</strong>
+    <strong>AI-Powered Cyber Threat Intelligence & Hunting Platform</strong>
 </p>
 
 <p align="center">

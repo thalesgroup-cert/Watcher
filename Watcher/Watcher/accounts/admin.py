@@ -1,3 +1,5 @@
+import base64
+
 from django.contrib import admin
 from django.contrib.admin.models import LogEntry, ADDITION, CHANGE, DELETION
 from django.utils.html import escape
@@ -332,7 +334,7 @@ class UserProfileAdminForm(forms.ModelForm):
 
     class Meta:
         model = UserProfile
-        fields = ('user', 'theme', 'preferences')
+        fields = ('user', 'theme', 'avatar_color', 'typewriter_enabled', 'ui_zoom_level', 'preferences')
         widgets = {
             'preferences': forms.Textarea(attrs={'rows': 10, 'style': 'font-family:monospace;font-size:12px;'}),
         }
@@ -374,14 +376,16 @@ def _render_layout_panel(title, layout):
 @admin.register(UserProfile)
 class UserProfileAdmin(admin.ModelAdmin):
     form = UserProfileAdminForm
-    list_display = ('user', 'theme', 'has_custom_layouts')
+    list_display = ('user', 'theme', 'avatar_kind', 'has_custom_layouts')
     list_filter = ('theme',)
     search_fields = ('user__username', 'user__email')
-    readonly_fields = ('layout_previews',)
+    readonly_fields = ('avatar_preview', 'layout_previews')
+    actions = ['remove_photo']
 
     fieldsets = (
         ('User', {'fields': ('user',)}),
-        ('Appearance', {'fields': ('theme',)}),
+        ('Appearance', {'fields': ('theme', 'typewriter_enabled', 'ui_zoom_level')}),
+        ('Avatar', {'fields': ('avatar_color', 'avatar_preview')}),
         ('Layout Preferences (JSON)', {
             'classes': ('collapse',),
             'fields': ('preferences',),
@@ -389,6 +393,26 @@ class UserProfileAdmin(admin.ModelAdmin):
         }),
         ('Layout Previews', {'fields': ('layout_previews',)}),
     )
+
+    def avatar_kind(self, obj):
+        style = (obj.avatar or {}).get('style')
+        return 'Photo' if style == 'upload' else style or 'Initials'
+    avatar_kind.short_description = 'Avatar'
+
+    def avatar_preview(self, obj):
+        """The uploaded photo, or the style and seed of the drawn avatar (the browser draws it)."""
+        if obj.avatar_image:
+            data = base64.b64encode(bytes(obj.avatar_image)).decode()
+            return mark_safe(f'<img src="data:image/jpeg;base64,{data}" width="96" height="96" style="border-radius:50%;object-fit:cover;" alt="Profile picture">')
+        if obj.avatar:
+            return f"{obj.avatar.get('style', '?')} - {obj.avatar.get('seed', '')}"
+        return mark_safe('<em style="color:#999;">The coloured initials.</em>')
+    avatar_preview.short_description = 'Profile picture'
+
+    @admin.action(description='Remove the uploaded photo (back to the initials)')
+    def remove_photo(self, request, queryset):
+        count = queryset.filter(avatar__contains={'style': 'upload'}).update(avatar=None, avatar_image=None)
+        self.message_user(request, f'{count} photo(s) removed.')
 
     def has_custom_layouts(self, obj):
         layouts = obj.preferences.get('layouts', {})

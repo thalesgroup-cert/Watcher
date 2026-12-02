@@ -24,7 +24,6 @@ export function BootSplash() {
                     <path d="M48 49 Q 60 57 72 49" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
                 </g>
             </svg>
-            <b>Watcher</b>
             <i />
         </div>
     );

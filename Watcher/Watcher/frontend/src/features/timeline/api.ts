@@ -9,6 +9,8 @@ export const fetchHistory = ({ contentType, objectId }: HistoryTarget) =>
         .then((res) => (Array.isArray(res.data) ? res.data : res.data.results));
 
 export const FEED_PAGE_SIZE = 50;
+/** The next pages are bigger: a burst of thousands of events is read to its end before it shows. */
+export const NEXT_PAGE_SIZE = 100;
 
 /**
  * Only the `cursor` value is taken from DRF's absolute `next` URL: behind Traefik its host is the internal
@@ -25,7 +27,7 @@ export const fetchFeed = (filters: FeedFilters, cursor: string | null) =>
                 module: filters.module || undefined,
                 action: filters.actions.join(',') || undefined,
                 search: filters.search.trim() || undefined,
-                page_size: FEED_PAGE_SIZE,
+                page_size: cursor ? NEXT_PAGE_SIZE : FEED_PAGE_SIZE,
                 cursor: cursor ?? undefined,
             },
         })

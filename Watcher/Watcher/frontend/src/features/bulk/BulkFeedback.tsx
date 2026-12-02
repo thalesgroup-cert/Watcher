@@ -13,6 +13,7 @@ import {
     TableBody,
     TableCell,
     TableHead,
+    TablePagination,
     TableRow,
     Typography,
 } from '@mui/material';
@@ -23,6 +24,8 @@ import { undoBulkCreate, useBulkStore } from './useBulk';
 const STATUS_COLOR: Record<string, 'warning' | 'error' | 'success'> = { skipped: 'warning', error: 'error' };
 /** A summary longer than this lists only the skipped items and the errors at first. */
 const LONG_RESULT = 100;
+/** The items of a summary are listed by pages, as the lists of the modules are. */
+const PAGE_SIZES = [10, 25, 50, 100];
 
 /** Card at the top of the screen while a bulk request is processed. */
 export function BulkProgress() {
@@ -71,11 +74,18 @@ export function BulkResultDialog() {
     const close = useBulkStore((s) => s.clearResult);
     const okStatus = result?.ok_status || 'created';
     const [showAll, setShowAll] = useState(false);
+    const [pageAt, setPageAt] = useState({ list: '', page: 0 });
+    const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
     // Undoing removes what the import created: asked twice, so that it is never a slip of the mouse
     const [confirmingUndo, setConfirmingUndo] = useState(false);
     // A long list shows what needs a look (skipped, errors) first; the rest is one click away.
     const long = (result?.results.length ?? 0) > LONG_RESULT;
     const rows = result ? (long && !showAll ? result.results.filter((item) => item.status !== okStatus) : result.results) : [];
+    // Another summary, or another list of it, starts again from its first page
+    const list = `${result?.label}|${result?.results.length}|${showAll}`;
+    const page = pageAt.list === list ? pageAt.page : 0;
+    const setPage = (p: number) => setPageAt({ list, page: p });
+    const shown = rows.slice(page * pageSize, (page + 1) * pageSize);
     const finish = () => {
         setShowAll(false);
         setConfirmingUndo(false);
@@ -118,8 +128,8 @@ export function BulkResultDialog() {
                                 </TableRow>
                             </TableHead>
                             <TableBody>
-                                {rows.map((item, i) => (
-                                    <TableRow key={`${item.value}-${i}`}>
+                                {shown.map((item, i) => (
+                                    <TableRow key={`${item.value}-${page * pageSize + i}`}>
                                         <TableCell sx={{ overflowWrap: 'anywhere' }}>{item.value}</TableCell>
                                         <TableCell>
                                             <Chip size="small" variant="outlined" color={STATUS_COLOR[item.status] ?? 'success'} label={item.status} />
@@ -129,6 +139,21 @@ export function BulkResultDialog() {
                                 ))}
                             </TableBody>
                         </Table>
+                        {rows.length > PAGE_SIZES[0] && (
+                            <TablePagination
+                                data-testid="bulk-result-pages"
+                                component="div"
+                                count={rows.length}
+                                page={page}
+                                onPageChange={(_, p) => setPage(p)}
+                                rowsPerPage={pageSize}
+                                rowsPerPageOptions={PAGE_SIZES}
+                                onRowsPerPageChange={(e) => {
+                                    setPageSize(Number(e.target.value));
+                                    setPage(0);
+                                }}
+                            />
+                        )}
                     </DialogContent>
                     <DialogActions>
                         {undo && !confirmingUndo && (

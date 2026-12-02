@@ -79,6 +79,17 @@ const sameBurst = (a: TimelineEvent, b: TimelineEvent) =>
     Math.abs(new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()) <= GROUP_WINDOW_MS;
 
 /**
+ * The events without the burst that ends the list when more follow: it may go on in the next page, and a count that climbs
+ * on screen is worse than a group that shows up whole.
+ */
+export function withoutOpenBurst(events: TimelineEvent[]): TimelineEvent[] {
+    if (events.length < 2) return events;
+    let start = events.length - 1;
+    while (start > 0 && sameBurst(events[start - 1], events[start])) start--;
+    return events.length - start >= MIN_GROUP_SIZE - 1 ? events.slice(0, start) : events;
+}
+
+/**
  * Splits events (already sorted) into day sections and folds bursts - the same person doing the same thing
  * to the same kind of object within minutes, typically a bulk action - into one entry.
  */

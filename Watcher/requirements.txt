@@ -46,6 +46,9 @@ mozilla-django-oidc==5.0.2
 # Numerical computation
 numpy==2.5.5
 
+# Uploaded avatars
+pillow==13.0.0
+
 #LLM Gateway
 requests==2.34.2
 litellm==1.111.0

@@ -50,10 +50,10 @@ function linkify(raw: string): ReactNode[] {
 }
 
 /** A summary paragraph with its links. */
-export function SummaryText({ text }: { text: string }) {
+export function SummaryText({ text, firstOpen = false }: { text: string; firstOpen?: boolean }) {
     const typewriter = useProfile().data?.typewriter_enabled !== false;
     // Since 3.8 the summaries are HTML (rebuilt from a whitelist, never injected); older ones are plain text
-    if (isHtmlSummary(text)) return <SafeHtml html={text} typewriter={typewriter} />;
+    if (isHtmlSummary(text)) return <SafeHtml html={text} typewriter={typewriter} firstOpen={firstOpen} />;
     return (
         <Typography variant="body2" component="div" sx={{ whiteSpace: 'pre-line', lineHeight: 1.7 }}>
             {linkify(text)}
@@ -110,7 +110,7 @@ function DigestList({ text }: { text: string }) {
     );
 }
 
-const WeeklyBody = ({ text }: { text: string }) => (isHtmlSummary(text) ? <SummaryText text={text} /> : <DigestList text={text} />);
+const WeeklyBody = ({ text }: { text: string }) => (isHtmlSummary(text) ? <SummaryText text={text} firstOpen /> : <DigestList text={text} />);
 
 /** The AI summaries above the trends (breaking news, weekly report); "Read more" opens one in a panel, kept in the address as ?read=. */
 export function Briefing() {
@@ -156,6 +156,7 @@ export function Briefing() {
                     kind="weekly"
                     summary={weekly.data ?? undefined}
                     testId="weekly-summary"
+                    fullPreview
                     maxWords={breakingSummary ? 3 : 5}
                     onReadMore={() => update({ read: 'weekly', word: null })}
                     onRegenerate={regenerateOf('weekly')}

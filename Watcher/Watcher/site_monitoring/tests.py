@@ -2173,3 +2173,40 @@ class SiteCommentsTest(APITestCase):
         response = self.client.post(f'{self.URL}bulk_create/', {'values': 'bulk-a.com\nbulk-b.com', 'shared': {'comments': 'From the campaign'}}, format='json')
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(list(Site.objects.filter(domain_name__startswith='bulk-').values_list('comments', flat=True)), ['From the campaign'] * 2)
+
+
+class WebsiteChangeMessageTest(TestCase):
+    """The message of a change says what changed: the server before and after, the registrar, the expiry date."""
+
+    def setUp(self):
+        from connectors.notifications.store import save_setting
+        save_setting('website_monitoring', 'slack', enabled=True)
+        self.site = Site.objects.create(domain_name='banner-example.com', ticket_id='T-9')
+
+    def _sent(self, alert_data):
+        from unittest.mock import patch
+        from site_monitoring.core import send_website_monitoring_notifications
+        with patch('common.core.send_slack_message') as slack:
+            send_website_monitoring_notifications(self.site, alert_data)
+        return slack.call_args[0][0] if slack.called else ''
+
+    def test_a_banner_change_shows_the_server_before_and_after(self):
+        text = self._sent({'type': 'Server banner change detected', 'old_server_banner': 'nginx/1.24.0', 'new_server_banner': 'nginx/1.27.1'})
+        self.assertIn('nginx/1.24.0', text)
+        self.assertIn('nginx/1.27.1', text)
+
+    def test_a_registrar_and_an_expiry_change_are_in_the_message(self):
+        import datetime
+        text = self._sent({'type': 'RDAP registrar and expiration changes detected', 'old_registrar': 'GoDaddy', 'new_registrar': 'NameCheap',
+                           'old_expiry_date': datetime.date(2027, 1, 1), 'new_expiry_date': datetime.date(2028, 1, 1)})
+        for expected in ('GoDaddy', 'NameCheap', '2027-01-01', '2028-01-01'):
+            self.assertIn(expected, text)
+
+    def test_a_registrar_change_found_by_the_lookup_is_notified_but_not_a_legitimacy_change(self):
+        from unittest.mock import patch
+        from site_monitoring.core import create_rdap_alert
+        with patch('site_monitoring.core.send_website_monitoring_notifications') as send:
+            create_rdap_alert(self.site, 17, registrar_data={'old': 'GoDaddy', 'new': 'NameCheap'})
+            create_rdap_alert(self.site, 18, expiry_data={'old': None, 'new': None}, notify=False)
+        self.assertEqual(send.call_count, 1)
+        self.assertEqual(send.call_args[0][1]['new_registrar'], 'NameCheap')

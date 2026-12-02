@@ -47,6 +47,27 @@ export interface Connector {
 export type DeliveryKind = 'test' | 'health' | 'notification' | 'ai';
 
 /** One thing a connector did: a test, a notification sent through it, a call to an AI. */
+/** What an AI connector used over a window: calls, tokens and the estimated cost (dollars). */
+export interface AiUsage {
+    windowDays: number;
+    calls: number;
+    failed: number;
+    promptTokens: number;
+    completionTokens: number;
+    cost: number;
+    perDay: { date: string; calls: number; tokens: number; cost: number }[];
+}
+
+/** What a user receives by e-mail from a module (their own subscription). */
+export interface MySubscription {
+    module: string;
+    label: string;
+    /** An administrator switched e-mail on for at least one notification of the module. */
+    available: boolean;
+    email: boolean;
+    flags: { name: string; label: string; value: boolean }[];
+}
+
 export interface Delivery {
     id: number;
     kind: DeliveryKind;

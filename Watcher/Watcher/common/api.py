@@ -7,12 +7,14 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.views import APIView
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.utils import timezone
 from collections import Counter
 from datetime import date, datetime, timedelta
+from django.db.models.functions import TruncDate
 from django.db.models import Prefetch
 from .bulk import BulkActionMixin, BulkCreateMixin, normalize_domain, validate_domain
+from .stats import window_days
 from .models import JobRun, LegitimateDomain, PendingAction, Screenshot
 from .utils import job_log, registration_actions
 from .core import capture_failure_message, screenshots_configured, take_screenshot_result
@@ -261,6 +263,15 @@ class LegitimateDomainViewSet(ScreenshotMixin, BulkCreateMixin, BulkActionMixin,
                 if '.' in name
             )
 
+            # Domains added per day over the window
+            window = window_days(request)
+            days = [today - timedelta(days=i) for i in range(window - 1, -1, -1)]
+            added = dict.fromkeys(days, 0)
+            for row in (queryset.filter(created_at__date__gte=days[0]).annotate(day=TruncDate('created_at'))
+                        .values('day').annotate(n=Count('id'))):
+                if row['day'] in added:
+                    added[row['day']] = row['n']
+
             stats = {
                 'total': queryset.count(),
                 'repurchased': queryset.filter(repurchased=True).count(),
@@ -275,6 +286,8 @@ class LegitimateDomainViewSet(ScreenshotMixin, BulkCreateMixin, BulkActionMixin,
                 'sslNoExpiry': count('ssl_expiry', 'none'),
                 'newToday': queryset.filter(created_at__date=today).count(),
                 'newThisWeek': queryset.filter(created_at__gte=now - timedelta(days=7)).count(),
+                'windowDays': window,
+                'addedPerDay': [{'date': d.isoformat(), 'count': added[d]} for d in days],
                 'topTlds': [{'tld': f'.{tld}', 'count': n} for tld, n in tlds.most_common(6)],
                 'upcoming': [{'month': f'{y}-{m:02d}', **upcoming[(y, m)]} for y, m in months],
             }

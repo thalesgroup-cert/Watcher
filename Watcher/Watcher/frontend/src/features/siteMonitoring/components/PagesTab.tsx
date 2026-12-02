@@ -131,8 +131,8 @@ const COLUMNS: Column<MonitoredPage>[] = [
     },
 ];
 
-function PageForm({ page, onClose, onSaved }: { page: MonitoredPage | null; onClose: () => void; onSaved?: (page: MonitoredPage) => void }) {
-    const [url, setUrl] = useState(page?.url ?? '');
+function PageForm({ page, initialUrl, onClose, onSaved }: { page: MonitoredPage | null; initialUrl?: string; onClose: () => void; onSaved?: (page: MonitoredPage) => void }) {
+    const [url, setUrl] = useState(page?.url ?? initialUrl ?? '');
     const [name, setName] = useState(page?.name ?? '');
     const [selector, setSelector] = useState(page?.css_selector ?? '');
     const [ignore, setIgnore] = useState(page?.ignore_patterns ?? '');
@@ -261,11 +261,12 @@ function PageForm({ page, onClose, onSaved }: { page: MonitoredPage | null; onCl
     );
 }
 
-function PageFormDialog({ open, page, onClose, onSaved }: { open: boolean; page: MonitoredPage | null; onClose: () => void; onSaved?: (page: MonitoredPage) => void }) {
+/** `initialUrl`: the address a new page starts with (from a website). */
+export function PageFormDialog({ open, page, initialUrl, onClose, onSaved }: { open: boolean; page: MonitoredPage | null; initialUrl?: string; onClose: () => void; onSaved?: (page: MonitoredPage) => void }) {
     return (
         <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="page-form-title">
             {/* Remounted on every opening, so the form starts from the page. */}
-            {open && <PageForm key={page?.id ?? 'new'} page={page} onClose={onClose} onSaved={onSaved} />}
+            {open && <PageForm key={page?.id ?? 'new'} page={page} initialUrl={initialUrl} onClose={onClose} onSaved={onSaved} />}
         </Dialog>
     );
 }

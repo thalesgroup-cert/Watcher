@@ -50,15 +50,15 @@ def validate_domain(value):
     return None
 
 
-def _flatten_errors(errors):
-    """Turn DRF serializer errors into a single readable string."""
+def _flatten_errors(errors, main_field=None):
+    """Turn DRF serializer errors into a single readable string; the field of the item itself is not repeated (its value is on the row)."""
     if isinstance(errors, dict):
         parts = []
         for field, messages in errors.items():
             if not isinstance(messages, (list, tuple)):
                 messages = [messages]
             text = ' '.join(str(m) for m in messages)
-            parts.append(text if field == 'non_field_errors' else f'{field}: {text}')
+            parts.append(text if field in ('non_field_errors', main_field) else f'{field}: {text}')
         return '; '.join(parts)
     if isinstance(errors, (list, tuple)):
         return ' '.join(str(e) for e in errors)
@@ -165,7 +165,7 @@ class BulkCreateMixin:
             serializer = self.get_serializer(data=data)
             serializer.context.update(self.get_bulk_serializer_context())
             if not serializer.is_valid():
-                results.append(_result(value, 'error', _flatten_errors(serializer.errors)))
+                results.append(_result(value, 'error', _flatten_errors(serializer.errors, self.bulk_field)))
                 continue
             if dry_run:
                 results.append(_result(value, 'created'))

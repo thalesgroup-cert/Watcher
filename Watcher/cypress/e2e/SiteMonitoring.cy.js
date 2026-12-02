@@ -120,6 +120,43 @@ describe('Website Monitoring', () => {
     });
   });
 
+  describe('changes banner and pages of a website', () => {
+    const PAGE = {
+      id: 7, url: 'https://phish-1.com/login', name: 'Login page', css_selector: '', ignore_patterns: '', threshold: 5, check_interval: 60, retention: 20,
+      capture_screenshots: true, is_active: true, last_checked: ago(10), last_status: 200, last_changed: null, created_at: ago(900), versions_count: 1,
+      last_change_percent: null, last_event: null,
+    };
+
+    it('puts the changes to review first in the panel of a website, and leads to them', () => {
+      cy.get('[data-testid="site-row"]').first().click();
+      cy.get('.MuiDrawer-paper section').first().should('contain', 'Changes (1 to review)');
+      cy.get('[data-testid="site-changes"]').should('contain', 'Hosting (IP)');      cy.contains('.MuiDrawer-paper section button', 'Review').click();
+      cy.location('hash').should('include', 'tab=changes');
+    });
+
+    it('keeps the changes in their place when there is nothing to review', () => {
+      cy.get('[data-testid="site-row"]').eq(1).click();
+      cy.get('.MuiDrawer-paper section').first().should('not.contain', 'Changes');
+    });
+
+    it('lists the pages of a website and starts a new one with its address', () => {
+      cy.intercept('GET', '/api/site_monitoring/page/?*', { statusCode: 200, body: { count: 1, next: null, previous: null, results: [PAGE] } });
+      cy.reload();
+      cy.get('[data-testid="site-row"]').first().click();
+      cy.get('[data-testid="site-pages"]').should('contain', 'Login page');
+      cy.contains('button', 'Monitor a page of this website').click();
+      cy.get('[role="dialog"] input').first().should('have.value', 'https://phish-1.com/');
+    });
+
+    it('goes from a page to its website', () => {
+      cy.intercept('GET', '/api/site_monitoring/page/?*', { statusCode: 200, body: { count: 1, next: null, previous: null, results: [PAGE] } });
+      cy.intercept('GET', `${API}page/7/`, { statusCode: 200, body: PAGE });
+      cy.visit('/#/website_monitoring?tab=pages&webpage=7', { onBeforeLoad: (win) => (win.document.cookie = 'session_active=1') });
+      cy.get('[data-testid="page-site-link"]').should('contain', 'phish-1.com').click();
+      cy.location('hash').should('include', 'site=1');
+    });
+  });
+
   describe('websites', () => {
     it('describes each website', () => {
       cy.get('[data-testid="site-row"]').first().should('contain', 'phish-1.com').and('contain', 'NameCheap').and('contain', 'Malicious').and('contain', 'Online');

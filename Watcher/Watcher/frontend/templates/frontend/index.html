@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Watcher</title>
+    <meta name="description" content="Watcher - Open Source AI-powered Cyber Threat Intelligence & Hunting Platform">
     {% load static %}
     <link rel="shortcut icon" href="{% static 'img/favicon.ico' %}" type="image/x-icon">
     <link rel="icon" href="{% static 'img/favicon-32.png' %}" sizes="32x32" type="image/png">
@@ -31,7 +32,6 @@
         .boot svg { position: relative; width: 120px; height: auto; overflow: visible; }
         .boot .lid { stroke-dasharray: 1; stroke-dashoffset: 1; animation: boot-draw 1.1s cubic-bezier(0.65, 0, 0.35, 1) forwards; }
         .boot .iris { opacity: 0; transform-origin: 60px 37px; animation: boot-open 0.5s 0.8s ease-out forwards, boot-look 4.8s 1.4s ease-in-out infinite; }
-        .boot b { position: relative; font: 600 13px/1 system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: 0.5em; text-indent: 0.5em; text-transform: uppercase; opacity: 0; animation: boot-fade 0.6s 1s ease-out forwards; }
         .boot i { position: relative; display: block; width: 148px; height: 2px; border-radius: 2px; background: color-mix(in srgb, var(--boot-fg) 18%, transparent); overflow: hidden; opacity: 0; animation: boot-fade 0.6s 1.1s ease-out forwards; }
         .boot i::after { content: ""; display: block; width: 40%; height: 100%; border-radius: 2px; background: linear-gradient(90deg, transparent, currentColor, transparent); animation: boot-line 1.3s ease-in-out infinite; }
         @keyframes boot-draw { to { stroke-dashoffset: 0; } }
@@ -44,7 +44,7 @@
     </style>
 </head>
 <body>
-<div id="app"><div class="boot" role="status" aria-label="Loading Watcher"><svg viewBox="0 0 120 80" aria-hidden="true"><defs><mask id="boot-eye"><rect x="-20" y="-20" width="160" height="120" fill="#fff"/><circle cx="54" cy="27" r="5.5" fill="#000"/></mask></defs><path class="lid" pathLength="1" d="M6 40 C 30 10, 90 10, 114 40 C 90 70, 30 70, 6 40 Z" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><g class="iris"><circle cx="60" cy="37" r="23" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="60" cy="34" r="14" fill="currentColor" mask="url(#boot-eye)"/><path d="M48 49 Q 60 57 72 49" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></g></svg><b>Watcher</b><i></i></div></div>
+<div id="app"><div class="boot" role="status" aria-label="Loading Watcher"><svg viewBox="0 0 120 80" aria-hidden="true"><defs><mask id="boot-eye"><rect x="-20" y="-20" width="160" height="120" fill="#fff"/><circle cx="54" cy="27" r="5.5" fill="#000"/></mask></defs><path class="lid" pathLength="1" d="M6 40 C 30 10, 90 10, 114 40 C 90 70, 30 70, 6 40 Z" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/><g class="iris"><circle cx="60" cy="37" r="23" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="60" cy="34" r="14" fill="currentColor" mask="url(#boot-eye)"/><path d="M48 49 Q 60 57 72 49" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></g></svg><i></i></div></div>
 
 <script src="{% static "frontend/main.js" %}?v={{ asset_version }}"></script>
 </body>

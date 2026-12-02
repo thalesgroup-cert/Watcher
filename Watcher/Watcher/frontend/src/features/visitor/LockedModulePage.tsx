@@ -25,7 +25,7 @@ export function LockedModulePage({ to }: { to: string }) {
                                 borderRadius: 3,
                                 display: 'grid',
                                 placeItems: 'center',
-                                color: 'primary.main',
+                                color: 'brand',
                                 bgcolor: alpha(theme.palette.primary.main, 0.12),
                                 '& svg': { fontSize: 30 },
                             })}

@@ -1307,7 +1307,9 @@ class ChatMessagesTest(TestCase):
     def test_a_slack_message_shows_only_the_values_that_exist(self):
         ctx = dict(get_type('website_monitoring').sample(), new_ip='203.0.113.7', old_ip=None, difference_score=None,
                    new_mx_records=None, old_mx_records=None, new_ip_second=None, old_ip_second=None,
-                   new_mail_A_record_ip=None, old_mail_A_record_ip=None)
+                   new_mail_A_record_ip=None, old_mail_A_record_ip=None, new_server_banner=None, old_server_banner=None,
+                   new_x_powered_by=None, old_x_powered_by=None, new_registrar=None, old_registrar=None,
+                   new_expiry_date=None, old_expiry_date=None)
         message = render_text(get_type('website_monitoring'), 'slack', ctx)
         self.assertIn('• *New IP address:* 203.0.113.7', message)
         self.assertNotIn('None', message)
@@ -4205,6 +4207,7 @@ class InsightsWindowTest(TestCase):
         '/api/site_monitoring/site/statistics/': lambda d: d['alertsPerDay'],
         '/api/threats_watcher/source/statistics/': lambda d: d['wordsPerDay'],
         '/api/cyber_watch/statistics/': lambda d: d['cves']['perDay'],
+        '/api/common/legitimate_domains/statistics/': lambda d: d['addedPerDay'],
     }
 
     def setUp(self):
@@ -4239,3 +4242,11 @@ class InsightsWindowTest(TestCase):
         data = self.client.get('/api/site_monitoring/site/statistics/').json()
         self.assertEqual(data['topTlds'][0], {'tld': '.com', 'count': 2})
         self.assertIn({'tld': '.fr', 'count': 1}, data['topTlds'])
+
+
+class BulkErrorWordingTest(SimpleTestCase):
+    def test_the_field_of_the_item_is_not_repeated_but_the_others_are(self):
+        from common.bulk import _flatten_errors
+        errors = {'domain_name': ['Already exists in Legitimate Domains'], 'ticket_id': ['Too long']}
+        self.assertEqual(_flatten_errors(errors, 'domain_name'), 'Already exists in Legitimate Domains; ticket_id: Too long')
+        self.assertEqual(_flatten_errors(errors), 'domain_name: Already exists in Legitimate Domains; ticket_id: Too long')

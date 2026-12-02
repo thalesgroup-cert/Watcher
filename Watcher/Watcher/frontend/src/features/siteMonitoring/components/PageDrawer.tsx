@@ -32,6 +32,7 @@ import { SideDrawer } from '../../../ui/SideDrawer';
 import { dateAgo } from '../../timeline/format';
 import { useCaptureScreenshot, useCheckPage, usePage, usePageDiff, usePageScreenshot, usePageVersions } from '../hooks';
 import type { DiffRow, MonitoredPage, PageVersion } from '../types';
+import { PageSite } from './SiteLinks';
 
 const ROW_STYLE = {
     add: { colour: 'success', prefix: '+' },
@@ -226,6 +227,7 @@ export function PageDrawer({ open, id, initial, onClose, actions, pending }: Pag
                             </a>
                         </Typography>
                     )}
+                    {page && <PageSite url={page.url} />}
                 </Box>
                 <IconButton aria-label="Close" onClick={onClose}>
                     <Close />

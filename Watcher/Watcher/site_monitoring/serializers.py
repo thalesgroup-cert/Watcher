@@ -74,13 +74,13 @@ class SiteSerializer(serializers.ModelSerializer):
         if self.instance is None:
             if LegitimateDomain.objects.filter(domain_name=value).exists():
                 raise serializers.ValidationError(
-                    f'{value} Already exists in Legitimate Domains'
+                    'Already exists in Legitimate Domains'
                 )
         else:
             current = getattr(self.instance, 'domain_name', None)
             if value != current and LegitimateDomain.objects.filter(domain_name=value).exists():
                 raise serializers.ValidationError(
-                    f'{value} Already exists in Legitimate Domains'
+                    'Already exists in Legitimate Domains'
                 )
         
         return value

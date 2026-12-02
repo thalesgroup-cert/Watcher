@@ -18,7 +18,7 @@ export function KpiCard({ title, value, icon, color, onClick, selected = false }
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, p: 1.5 }}>
             <Box
                 sx={(theme) => {
-                    const main = color === 'inherit' ? theme.palette.text.secondary : theme.palette[color].main;
+                    const main = color === 'inherit' ? theme.palette.text.secondary : color === 'primary' ? theme.palette.brand : theme.palette[color].main;
                     return {
                         width: 44,
                         height: 44,
