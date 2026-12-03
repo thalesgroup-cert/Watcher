@@ -12,6 +12,7 @@ LLM_FIELDS = {
     'gemini': {'api_key': 'GEMINI_API_KEY', 'model': 'GEMINI_MODEL', 'base_url': 'GEMINI_BASE_URL'},
     'ollama': {'api_key': 'OLLAMA_API_KEY', 'model': 'OLLAMA_MODEL', 'base_url': 'OLLAMA_API_URL'},
     'generic_llm_provider': {'api_key': 'GENERIC_LLM_KEY', 'model': 'GENERIC_LLM_MODEL', 'base_url': 'GENERIC_LLM_URL'},
+    'local_llm': {'api_key': 'LOCAL_LLM_KEY', 'model': 'LOCAL_LLM_MODEL', 'base_url': 'LOCAL_LLM_URL'},
 }
 
 

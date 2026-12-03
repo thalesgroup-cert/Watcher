@@ -8,14 +8,14 @@ DEFINITION = {
     'version': '1.0.0',
     'author': 'Thales CERT',
     'fields': [
-        {'name': 'OIDC_RP_CLIENT_ID',             'label': 'Client ID',             'type': 'text',     'settings_key': 'OIDC_RP_CLIENT_ID',             'required': True},
-        {'name': 'OIDC_RP_CLIENT_SECRET',         'label': 'Client Secret',         'type': 'password', 'settings_key': 'OIDC_RP_CLIENT_SECRET',         'required': True},
-        {'name': 'OIDC_OP_AUTHORIZATION_ENDPOINT','label': 'Authorization Endpoint','type': 'text',     'settings_key': 'OIDC_OP_AUTHORIZATION_ENDPOINT', 'required': False},
-        {'name': 'OIDC_OP_TOKEN_ENDPOINT',        'label': 'Token Endpoint',        'type': 'text',     'settings_key': 'OIDC_OP_TOKEN_ENDPOINT',         'required': False},
-        {'name': 'OIDC_OP_USER_ENDPOINT',         'label': 'User Endpoint',         'type': 'text',     'settings_key': 'OIDC_OP_USER_ENDPOINT',          'required': False},
-        {'name': 'OIDC_OP_JWKS_ENDPOINT',         'label': 'JWKS Endpoint',         'type': 'text',     'settings_key': 'OIDC_OP_JWKS_ENDPOINT',          'required': False},
-        {'name': 'OIDC_OP_ISSUER',                'label': 'Issuer',                'type': 'text',     'settings_key': 'OIDC_OP_ISSUER',                 'required': False},
-        {'name': 'OIDC_COMPANY_NAME',             'label': 'Company Name',          'type': 'text',     'settings_key': 'OIDC_COMPANY_NAME',              'required': False},
+        {'name': 'OIDC_RP_CLIENT_ID', 'placeholder': 'watcher',             'label': 'Client ID',             'type': 'text',     'settings_key': 'OIDC_RP_CLIENT_ID',             'required': True},
+        {'name': 'OIDC_RP_CLIENT_SECRET', 'placeholder': 'oidc-client-secret',         'label': 'Client Secret',         'type': 'password', 'settings_key': 'OIDC_RP_CLIENT_SECRET',         'required': True},
+        {'name': 'OIDC_OP_AUTHORIZATION_ENDPOINT', 'placeholder': 'https://sso.example.com/realms/example/protocol/openid-connect/auth','label': 'Authorization Endpoint','type': 'text',     'settings_key': 'OIDC_OP_AUTHORIZATION_ENDPOINT', 'required': False},
+        {'name': 'OIDC_OP_TOKEN_ENDPOINT', 'placeholder': 'https://sso.example.com/realms/example/protocol/openid-connect/token',        'label': 'Token Endpoint',        'type': 'text',     'settings_key': 'OIDC_OP_TOKEN_ENDPOINT',         'required': False},
+        {'name': 'OIDC_OP_USER_ENDPOINT', 'placeholder': 'https://sso.example.com/realms/example/protocol/openid-connect/userinfo',         'label': 'User Endpoint',         'type': 'text',     'settings_key': 'OIDC_OP_USER_ENDPOINT',          'required': False},
+        {'name': 'OIDC_OP_JWKS_ENDPOINT', 'placeholder': 'https://sso.example.com/realms/example/protocol/openid-connect/certs',         'label': 'JWKS Endpoint',         'type': 'text',     'settings_key': 'OIDC_OP_JWKS_ENDPOINT',          'required': False},
+        {'name': 'OIDC_OP_ISSUER', 'placeholder': 'https://sso.example.com/realms/example',                'label': 'Issuer',                'type': 'text',     'settings_key': 'OIDC_OP_ISSUER',                 'required': False},
+        {'name': 'OIDC_COMPANY_NAME', 'placeholder': 'Example Corp',             'label': 'Company Name',          'type': 'text',     'settings_key': 'OIDC_COMPANY_NAME',              'required': False},
     ],
 }
 

@@ -12,7 +12,7 @@ DEFINITION = {
     'version': '1.0.0',
     'author': 'Thales CERT',
     'fields': [
-        {'name': 'WIPO_SEARCH_URL', 'label': 'WIPO URL', 'type': 'text', 'settings_key': '', 'default': WIPO_URL, 'required': False},
+        {'name': 'WIPO_SEARCH_URL', 'placeholder': 'https://www.wipo.int/amc/en/domains/search/domain.jsp', 'label': 'WIPO URL', 'type': 'text', 'settings_key': '', 'default': WIPO_URL, 'required': False},
     ],
 }
 

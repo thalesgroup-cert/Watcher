@@ -10,11 +10,11 @@ DEFINITION = {
     'version': '1.0.0',
     'author': 'Thales CERT',
     'fields': [
-        {'name': 'MISP_URL',          'label': 'MISP URL',         'type': 'text',     'settings_key': 'MISP_URL',          'required': True, 'default': 'https://127.0.0.1'},
-        {'name': 'MISP_KEY',          'label': 'API Key',          'type': 'password', 'settings_key': 'MISP_KEY',          'required': True},
+        {'name': 'MISP_URL', 'placeholder': 'https://misp.example.com',          'label': 'MISP URL',         'type': 'text',     'settings_key': 'MISP_URL',          'required': True, 'default': 'https://127.0.0.1'},
+        {'name': 'MISP_KEY', 'placeholder': 'Xj3kP9v2LqR7mT4wZ8nB1cD6fG0hY5sA2eU9iO3p',          'label': 'API Key',          'type': 'password', 'settings_key': 'MISP_KEY',          'required': True},
         {'name': 'MISP_VERIFY_SSL',   'label': 'Verify SSL',       'type': 'boolean',  'settings_key': 'MISP_VERIFY_SSL',   'required': False, 'default': 'False'},
-        {'name': 'MISP_TICKETING_URL','label': 'Ticketing URL',    'type': 'text',     'settings_key': 'MISP_TICKETING_URL','required': False},
-        {'name': 'MISP_TAGS',         'label': 'Tags (comma-sep)', 'type': 'text',     'settings_key': 'MISP_TAGS',         'required': False},
+        {'name': 'MISP_TICKETING_URL', 'placeholder': 'https://tickets.example.com/Ticket/Display.html?id=','label': 'Ticketing URL',    'type': 'text',     'settings_key': 'MISP_TICKETING_URL','required': False},
+        {'name': 'MISP_TAGS', 'placeholder': 'tlp:amber,source:watcher',         'label': 'Tags (comma-sep)', 'type': 'text',     'settings_key': 'MISP_TAGS',         'required': False},
     ],
 }
 

@@ -10,13 +10,13 @@ DEFINITION = {
     'version': '1.0.0',
     'author': 'Thales CERT',
     'fields': [
-        {'name': 'EMAIL_HOST',     'label': 'SMTP Server',  'type': 'text',     'settings_key': 'EMAIL_HOST',     'required': True},
-        {'name': 'EMAIL_PORT',     'label': 'Port',         'type': 'number',   'settings_key': 'EMAIL_PORT',     'required': True, 'default': '25'},
+        {'name': 'EMAIL_HOST', 'placeholder': 'smtp.example.com',     'label': 'SMTP Server',  'type': 'text',     'settings_key': 'EMAIL_HOST',     'required': True},
+        {'name': 'EMAIL_PORT', 'placeholder': '587',     'label': 'Port',         'type': 'number',   'settings_key': 'EMAIL_PORT',     'required': True, 'default': '25'},
         {'name': 'EMAIL_USE_TLS',  'label': 'Use TLS',      'type': 'boolean',  'settings_key': 'EMAIL_USE_TLS',  'required': False, 'default': 'False'},
         {'name': 'EMAIL_USE_SSL',  'label': 'Use SSL',      'type': 'boolean',  'settings_key': 'EMAIL_USE_SSL',  'required': False, 'default': 'False'},
-        {'name': 'EMAIL_HOST_USER',     'label': 'Username',  'type': 'text',     'settings_key': 'EMAIL_HOST_USER',     'required': False},
-        {'name': 'EMAIL_HOST_PASSWORD', 'label': 'Password',  'type': 'password', 'settings_key': 'EMAIL_HOST_PASSWORD', 'required': False},
-        {'name': 'EMAIL_FROM',     'label': 'From Address', 'type': 'text',     'settings_key': 'EMAIL_FROM',     'required': False},
+        {'name': 'EMAIL_HOST_USER', 'placeholder': 'watcher@example.com',     'label': 'Username',  'type': 'text',     'settings_key': 'EMAIL_HOST_USER',     'required': False},
+        {'name': 'EMAIL_HOST_PASSWORD', 'placeholder': 'smtp-password', 'label': 'Password',  'type': 'password', 'settings_key': 'EMAIL_HOST_PASSWORD', 'required': False},
+        {'name': 'EMAIL_FROM', 'placeholder': 'Watcher <watcher@example.com>',     'label': 'From Address', 'type': 'text',     'settings_key': 'EMAIL_FROM',     'required': False},
     ],
 }
 

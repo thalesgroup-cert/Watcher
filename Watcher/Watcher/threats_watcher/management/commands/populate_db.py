@@ -15,7 +15,7 @@ class Command(BaseCommand, ABC):
     help = 'If you want to populate your database with a default blocklist, sources and User Groups feel free to use populate_db script.'
 
     # ------
-    # Call this function once, if you need some inital datas in your DB
+    # Call this function once, if you need some initial data in your DB
     # ------
     @staticmethod
     def _init_db():

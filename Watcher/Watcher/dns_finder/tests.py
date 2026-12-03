@@ -17,7 +17,6 @@ from knox.models import AuthToken
 from dns_finder.models import DnsMonitored, DnsTwisted, Alert, KeywordMonitored, Subscriber
 from dns_finder.core import in_dns_monitored, send_dns_finder_notifications
 import uuid
-from unittest.mock import patch
 import dns.resolver
 
 
@@ -70,12 +69,9 @@ class ModelTest(TransactionTestCase):
         unique_id = str(uuid.uuid4())[:8]
 
         user = User.objects.create_user(f"dnsuser{unique_id}", "dns@test.com", "pass")
-        subscriber = Subscriber.objects.create(user_rec=user, email=True, slack=True)
+        subscriber = Subscriber.objects.create(user_rec=user, email=True)
 
         self.assertTrue(subscriber.email)
-        self.assertTrue(subscriber.slack)
-        self.assertFalse(subscriber.thehive)
-        self.assertFalse(subscriber.citadel)
         self.assertIn(f"dnsuser{unique_id}", str(subscriber))
 
     def test_dns_twisted_dangling_and_takeover_alert(self):
@@ -1987,3 +1983,210 @@ class DnsBulkActionTest(APITestCase):
         response = self.client.post('/api/dns_finder/dns_monitored/bulk_delete/', {'ids': [a.pk]}, format='json')
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
         self.assertTrue(DnsMonitored.objects.filter(pk=a.pk).exists())
+
+
+class ThreatsFeedPageTest(ThreatsMonitoredAPITest):
+    """Feed filters, ordering, detail and asset counters used by the DNS threats page (same fixtures)."""
+
+    URL = '/api/dns_finder/threats_monitored/'
+
+    def ids(self, query=''):
+        response = self.client.get(self.URL + query)
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        return [row['id'] for row in response.data['results']]
+
+    def test_open_status_search_and_period(self):
+        self.alert_certstream.status = Alert.STATUS_RESOLVED
+        self.alert_certstream.save()
+        self.assertEqual(sorted(self.ids('?status=open')), sorted([self.alert_dnstwist.id, self.dangling_alert.id]))
+        self.assertEqual(self.ids('?search=certstream'), [self.alert_certstream.id])
+        Alert.objects.filter(pk=self.alert_dnstwist.pk).update(created_at=timezone.now() - timezone.timedelta(days=10))
+        self.assertNotIn(self.alert_dnstwist.id, self.ids('?period=7d'))
+        self.assertIn(self.alert_dnstwist.id, self.ids('?period=30d'))
+
+    def test_pagination_happens_in_the_database(self):
+        response = self.client.get(self.URL + '?page_size=2')
+        self.assertEqual((response.data['count'], len(response.data['results'])), (3, 2))
+        self.assertIsNotNone(response.data['next'])
+
+    def test_ordering_by_status(self):
+        rows = self.client.get(self.URL + '?ordering=status').data['results']
+        self.assertEqual([r['status'] for r in rows], sorted(r['status'] for r in rows))
+
+    def test_items_say_where_the_domain_already_is(self):
+        from common.models import LegitimateDomain
+        LegitimateDomain.objects.create(domain_name='threats-certstream.com')
+        rows = {r['id']: r for r in self.client.get(self.URL).data['results']}
+        self.assertTrue(rows[self.alert_certstream.id]['legitimate'])
+        self.assertFalse(rows[self.alert_dnstwist.id]['legitimate'])
+        self.assertFalse(rows[self.alert_dnstwist.id]['monitored'])
+
+    def test_detail(self):
+        response = self.client.get(self.URL + f'{self.dangling_alert.id}/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual((response.data['domain_name'], response.data['status']), ('old.threats-api-test.com', 'confirmed'))
+        self.assertEqual(self.client.get(self.URL + '999999/').status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_assets_carry_their_threat_counts(self):
+        domain = self.client.get('/api/dns_finder/dns_monitored/').data['results'][0]
+        self.assertEqual((domain['threats_count'], domain['open_threats_count'], domain['takeover_count']), (2, 2, 1))
+        keyword = self.client.get('/api/dns_finder/keyword_monitored/?ordering=-threats_count').data['results'][0]
+        self.assertEqual((keyword['name'], keyword['threats_count']), ('threats-keyword', 1))
+
+    def test_statistics(self):
+        stats = self.client.get('/api/dns_finder/dns_monitored/statistics/').data
+        self.assertEqual((stats['openAlerts'], stats['confirmedAlerts'], stats['openTakeover'], stats['totalAlerts']), (3, 1, 1, 3))
+        self.assertEqual(stats['bySource'], {'dnstwist': 1, 'certstream_keyword': 1, 'subdomain_takeover': 1})
+        self.assertEqual(len(stats['perDay']), 30)
+        self.assertEqual(stats['perDay'][-1]['dnstwist'], 1)
+        self.assertEqual(stats['topFuzzers'], [{'name': 'homoglyph', 'count': 1}])
+
+    def test_alerts_are_named_after_their_domain(self):
+        self.assertEqual(str(self.alert_dnstwist), 'threats-dnstwist.com')
+
+
+class SuspiciousCheckTest(TestCase):
+    """The Suspicious connector: a detected domain already judged in a reported phishing carries that verdict."""
+
+    def setUp(self):
+        # The job closes old connections, which would drop the connection of the test
+        patcher = patch('dns_finder.core.close_old_connections')
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.threat = DnsTwisted.objects.create(domain_name='thales-login.example')
+        Alert.objects.create(dns_twisted=self.threat, source=Alert.SOURCE_DNSTWIST)
+
+    @staticmethod
+    def _run():
+        from dns_finder.core import check_threats_with_suspicious
+        check_threats_with_suspicious()
+
+    def test_a_dangerous_verdict_is_kept_with_its_date(self):
+        found = {'verdict': 'Dangerous', 'last_analyzed': '2026-12-01T10:00:00+00:00'}
+        with patch('common.suspicious.is_enabled', return_value=True), patch('common.suspicious.domain_verdict', return_value=found):
+            self._run()
+        self.threat.refresh_from_db()
+        self.assertEqual(self.threat.suspicious_verdict, 'Dangerous')
+        self.assertEqual(self.threat.suspicious_analyzed_at.year, 2026)
+        self.assertIsNotNone(self.threat.suspicious_checked_at)
+
+    def test_an_unknown_domain_is_marked_as_asked_and_not_asked_again_at_once(self):
+        with patch('common.suspicious.is_enabled', return_value=True), patch('common.suspicious.domain_verdict', return_value=None) as ask:
+            self._run()
+            self._run()
+        self.assertEqual(ask.call_count, 1)
+        self.threat.refresh_from_db()
+        self.assertIsNone(self.threat.suspicious_verdict)
+        self.assertIsNotNone(self.threat.suspicious_checked_at)
+
+    def test_a_domain_without_verdict_is_asked_again_after_a_day(self):
+        DnsTwisted.objects.filter(pk=self.threat.pk).update(suspicious_checked_at=timezone.now() - timezone.timedelta(hours=25))
+        with patch('common.suspicious.is_enabled', return_value=True), patch('common.suspicious.domain_verdict', return_value=None) as ask:
+            self._run()
+        self.assertEqual(ask.call_count, 1)
+
+    def test_nothing_is_asked_when_the_connector_is_off(self):
+        with patch('common.suspicious.is_enabled', return_value=False), patch('common.suspicious.domain_verdict') as ask:
+            self._run()
+        ask.assert_not_called()
+
+    def test_an_unreachable_suspicious_leaves_the_domain_to_ask_later(self):
+        from common.suspicious import SuspiciousUnavailable
+        with patch('common.suspicious.is_enabled', return_value=True), patch('common.suspicious.domain_verdict', side_effect=SuspiciousUnavailable('down')):
+            self._run()
+        self.threat.refresh_from_db()
+        self.assertIsNone(self.threat.suspicious_checked_at)
+
+    def test_the_feed_shows_the_verdict(self):
+        from dns_finder.threats import serialize_alert
+        DnsTwisted.objects.filter(pk=self.threat.pk).update(suspicious_verdict='Suspicious')
+        alert = Alert.objects.select_related('dns_twisted', 'dns_twisted__dns_monitored', 'dns_twisted__keyword_monitored').get(dns_twisted=self.threat)
+        self.assertEqual(serialize_alert(alert)['technical_details']['suspicious_verdict'], 'Suspicious')
+
+
+class SuspiciousClientTest(SimpleTestCase):
+    """common/suspicious.py: what is read from Suspicious and what is kept of it."""
+
+    CONFIG = {'url': 'https://suspicious.example', 'api_key': 'k', 'verify_ssl': True}
+
+    def _answer(self, payload, status_code=200):
+        response = MagicMock(status_code=status_code)
+        response.json.return_value = payload
+        response.raise_for_status.side_effect = None if status_code < 400 else __import__('requests').HTTPError('boom')
+        return response
+
+    def _call(self, fn, payload, status_code=200, **kwargs):
+        with patch('common.suspicious.get_suspicious_config', return_value=self.CONFIG), patch('common.suspicious.is_paused', return_value=False), \
+                patch('common.suspicious.requests.get', return_value=self._answer(payload, status_code)) as get:
+            return fn(**kwargs), get
+
+    def test_only_dangerous_and_suspicious_verdicts_are_shown(self):
+        from common.suspicious import domain_verdict
+        for raw, shown in (('malicious', 'Dangerous'), ('suspicious', 'Suspicious'), ('safe', None), ('inconclusive', None)):
+            found, _ = self._call(domain_verdict, {'known': True, 'verdict': raw, 'last_analyzed': '2026-12-01T00:00:00Z'}, domain='a.example')
+            self.assertEqual(found and found['verdict'], shown)
+
+    def test_an_unknown_domain_is_none_and_the_token_is_sent(self):
+        from common.suspicious import domain_verdict
+        found, get = self._call(domain_verdict, {'known': False}, domain='a.example')
+        self.assertIsNone(found)
+        self.assertEqual(get.call_args.kwargs['headers']['Authorization'], 'Token k')
+        self.assertEqual(get.call_args.kwargs['params'], {'type': 'domain', 'value': 'a.example'})
+
+    def test_an_error_answer_is_unavailable_not_unknown(self):
+        from common.suspicious import SuspiciousUnavailable, domain_verdict
+        with self.assertRaises(SuspiciousUnavailable):
+            self._call(domain_verdict, {}, status_code=403, domain='a.example')
+
+    def test_not_configured_or_paused_is_unavailable(self):
+        from common.suspicious import SuspiciousUnavailable, domain_verdict
+        with patch('common.suspicious.get_suspicious_config', return_value={'url': '', 'api_key': '', 'verify_ssl': True}), \
+                patch('common.suspicious.is_paused', return_value=False), self.assertRaises(SuspiciousUnavailable):
+            domain_verdict('a.example')
+        with patch('common.suspicious.get_suspicious_config', return_value=self.CONFIG), \
+                patch('common.suspicious.is_paused', return_value=True), self.assertRaises(SuspiciousUnavailable):
+            domain_verdict('a.example')
+
+    def test_the_summary_keeps_counts_and_names_but_no_subject_or_case(self):
+        from common.suspicious import phishing_summary
+        payload = {'messages': 40, 'previous_messages': 30, 'dangerous': 8, 'previous_dangerous': 3, 'dangerous_share': 0.2,
+                   'active_campaigns': 2, 'campaigns_total': 5,
+                   'campaigns': [{'name': 'a.example, cluster-1', 'messages': 7, 'dangerous': 4, 'last_seen': '2026-12-01T10:00:00Z',
+                                  'active': True, 'sample_subject': 'Invoice overdue', 'case_ids': ['12']}] * 5}
+        summary, _ = self._call(phishing_summary, payload)
+        self.assertEqual((summary['messages'], summary['dangerous'], summary['active_campaigns']), (40, 8, 2))
+        self.assertEqual(len(summary['campaigns']), 3)
+        self.assertEqual(set(summary['campaigns'][0]), {'name', 'messages', 'dangerous', 'last_seen', 'active'})
+
+
+class PhishingOverviewTest(APITestCase):
+    """GET /api/overview/phishing/ : the block of the Overview."""
+
+    SUMMARY = {'days': 7, 'messages': 40, 'previous_messages': 30, 'dangerous': 8, 'previous_dangerous': 3, 'dangerous_share': 0.2,
+               'active_campaigns': 2, 'campaigns_total': 5, 'campaigns': []}
+
+    def setUp(self):
+        from common.overview_api import PhishingSummaryView
+        PhishingSummaryView._cache.update({'at': 0.0, 'data': None})
+        user = User.objects.create_user('phish_user', 'phish@test.com', 'pass')
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {AuthToken.objects.create(user)[1]}')
+
+    def test_a_visitor_has_no_block(self):
+        self.client.credentials()
+        self.assertIn(self.client.get('/api/overview/phishing/').status_code, (401, 403))
+
+    def test_off_when_the_connector_is_not_configured(self):
+        with patch('common.suspicious.is_enabled', return_value=False):
+            self.assertEqual(self.client.get('/api/overview/phishing/').json(), {'enabled': False})
+
+    def test_the_summary_is_shown_and_kept_for_a_while(self):
+        with patch('common.suspicious.is_enabled', return_value=True), patch('common.suspicious.phishing_summary', return_value=self.SUMMARY) as ask:
+            first = self.client.get('/api/overview/phishing/').json()
+            self.client.get('/api/overview/phishing/')
+        self.assertEqual((first['enabled'], first['available'], first['messages']), (True, True, 40))
+        self.assertEqual(ask.call_count, 1)
+
+    def test_an_unreachable_suspicious_is_said_not_hidden(self):
+        from common.suspicious import SuspiciousUnavailable
+        with patch('common.suspicious.is_enabled', return_value=True), patch('common.suspicious.phishing_summary', side_effect=SuspiciousUnavailable('down')):
+            self.assertEqual(self.client.get('/api/overview/phishing/').json(), {'enabled': True, 'available': False})
