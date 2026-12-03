@@ -1668,3 +1668,131 @@ class RetentionTest(TestCase):
         call_command('purge_cyber_watch', '--dry-run', stdout=out)
         self.assertIn('1 CVEs and 0 ransomware victims would be removed', out.getvalue())
         self.assertEqual(CVEAlert.objects.count(), 1)
+
+
+class VocSheetTest(TransactionTestCase):
+    """What the VOC reads on a CVE: the full record, the rankings of the enrichment, the filters, RansomLook."""
+
+    CONFIG = {'cve_api_url': 'https://cve.example/api/last'}
+    RECORD = {
+        'cveMetadata': {'cveId': 'CVE-2026-7001', 'datePublished': '2026-03-03T19:15:34Z', 'dateUpdated': '2026-03-05T10:00:00Z'},
+        'containers': {
+            'cna': {
+                'title': 'Example Server RCE', 'descriptions': [{'value': 'Remote code execution'}],
+                'affected': [{'vendor': 'Example', 'product': 'Example Server'}, {'vendor': 'n/a', 'product': 'n/a'}],
+                'problemTypes': [{'descriptions': [{'cweId': 'CWE-78', 'description': 'CWE-78 OS Command Injection'}]}],
+                'metrics': [{'cvssV3_1': {'baseScore': 9.8, 'baseSeverity': 'CRITICAL', 'vectorString': 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H'}},
+                            {'cvssV4_0': {'baseScore': 9.3, 'baseSeverity': 'CRITICAL', 'vectorString': 'CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N'}}],
+                'solutions': [{'value': 'Update to 2.0.1'}], 'workarounds': [{'value': 'Disable the plugin'}],
+                'references': [{'url': 'https://example.com/advisory', 'tags': ['vendor-advisory']}, {'url': 'https://example.com/poc', 'tags': ['exploit']}],
+            },
+            'adp': [{'metrics': [{'other': {'type': 'ssvc', 'content': {'options': [{'Exploitation': 'active'}, {'Automatable': 'yes'}, {'Technical Impact': 'total'}]}}}]}],
+        },
+    }
+
+    def test_the_full_record_gives_the_facts_of_the_sheet(self):
+        from cyber_watch.core import record_details
+        details = record_details(self.RECORD)
+        self.assertEqual(details['title'], 'Example Server RCE')
+        self.assertEqual([m['version'] for m in details['cvss_metrics']], ['3.1', '4.0'])  # 3.x before 4.0, both kept
+        self.assertTrue(details['cvss_metrics'][0]['vector'].startswith('CVSS:3.1/'))
+        self.assertEqual((details['cwes'], details['vendors'], details['products']), (['CWE-78'], ['Example'], ['Example Server']))
+        self.assertEqual(details['ssvc'], {'exploitation': 'active', 'automatable': 'yes', 'technical_impact': 'total'})
+        self.assertEqual(details['remediation'], 'Update to 2.0.1\n\nDisable the plugin')
+        self.assertEqual(details['references'][1], {'url': 'https://example.com/poc', 'type': 'exploit'})
+        self.assertEqual(details['source_updated'].year, 2026)
+
+    def run_enrich(self, **kwargs):
+        from cyber_watch.core import enrich_details
+        response = MagicMock(status_code=200)
+        response.json.return_value = self.RECORD
+        with patch('cyber_watch.core.get_cyberwatch_cve_config', return_value=self.CONFIG), \
+                patch('cyber_watch.core.requests.get', return_value=response) as get:
+            return enrich_details(**kwargs), get
+
+    def test_the_enrichment_stores_the_record_and_goes_by_priority(self):
+        CVEAlert.objects.create(cve_id='CVE-2026-7010', severity='LOW', cvss_score=2.0)
+        CVEAlert.objects.create(cve_id='CVE-2026-7011', severity='MEDIUM', cvss_score=5.0)
+        CVEAlert.objects.create(cve_id='CVE-2026-7012', severity='CRITICAL', cvss_score=9.9)
+        done, get = self.run_enrich(limit=3)
+        self.assertEqual(done, 3)
+        asked = [c.args[0].rsplit('/', 1)[1] for c in get.call_args_list]
+        self.assertEqual(asked[0], 'CVE-2026-7012')  # the High first
+        self.assertEqual(set(asked[1:]), {'CVE-2026-7010', 'CVE-2026-7011'})
+        cve = CVEAlert.objects.get(cve_id='CVE-2026-7012')
+        self.assertEqual((cve.title, cve.cwes, cve.cvss_score), ('Example Server RCE', ['CWE-78'], 9.8))
+        self.assertIsNotNone(cve.enriched_at)
+
+    def test_a_cve_is_read_again_a_week_later_if_high_a_month_later_if_not(self):
+        high = CVEAlert.objects.create(cve_id='CVE-2026-7020', severity='HIGH', cvss_score=8.0)
+        low = CVEAlert.objects.create(cve_id='CVE-2026-7021', severity='LOW', cvss_score=2.0)
+        CVEAlert.objects.filter(pk__in=[high.pk, low.pk]).update(enriched_at=timezone.now() - timedelta(days=10))
+        done, get = self.run_enrich()
+        self.assertEqual([c.args[0].rsplit('/', 1)[1] for c in get.call_args_list], ['CVE-2026-7020'])
+
+    def test_ransomlook_recent_is_read_with_its_real_fields(self):
+        from cyber_watch.core import fetch_ransomlook_data
+        recent = [{'post_title': 'J-CAST Inc', 'discovered': '2026-12-03 12:22:42.736606', 'description': 'Business Services',
+                   'link': '/site/blog?uuid=abc', 'group_name': 'qilin'}]
+
+        def get(url, **kwargs):
+            response = MagicMock()
+            response.raise_for_status.return_value = None
+            response.json.return_value = recent if 'recent' in url else []
+            return response
+        config = {'groups_url': 'https://x/groups', 'recent_url': 'https://x/recent', 'actors_url': 'https://x/actors'}
+        with patch('cyber_watch.core.close_old_connections'), patch('cyber_watch.core.get_ransomlook_config', return_value=config), \
+                patch('cyber_watch.core.requests.get', side_effect=get):
+            fetch_ransomlook_data()
+        victim = RansomwareVictim.objects.get(victim_name='J-CAST Inc')
+        self.assertEqual((victim.group.name, victim.sector), ('qilin', 'Business Services'))
+        self.assertIsNotNone(victim.attacked_at)
+
+
+class VocApiTest(APITestCase):
+    def setUp(self):
+        user = User.objects.create_user(username='analyst', password='pass')
+        from django.contrib.auth.models import Permission
+        user.user_permissions.add(*Permission.objects.filter(content_type__app_label='cyber_watch', codename__in=[
+            'view_cvealert', 'change_cvealert', 'view_watchrulehit', 'view_watchrule']))
+        _, token = AuthToken.objects.create(user)
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {token}')
+        self.kev = CVEAlert.objects.create(cve_id='CVE-2026-8001', severity='HIGH', cvss_score=8.0, exploited=True, epss=0.5,
+                                           vendors=['Citrix'], products=['NetScaler'])
+        self.plain = CVEAlert.objects.create(cve_id='CVE-2026-8002', severity='LOW', cvss_score=2.0, epss=0.001, vendors=['Other'], products=['Thing'])
+        self.rule = WatchRule.objects.create(name='Edge', keywords=['netscaler'], scope='cve')
+        self.other_rule = WatchRule.objects.create(name='Unused', keywords=['zzz'], scope='cve')
+        for cve in (self.kev, self.plain):
+            WatchRuleHit.objects.create(rule=self.rule, hit_type='cve', object_id=cve.cve_id, matched_keywords=['x'])
+
+    def ids(self, url):
+        return sorted(r['cve_id'] if 'cve_id' in r else r['object_id'] for r in self.client.get(url).json()['results'])
+
+    def test_the_cves_are_filtered_on_epss_and_product(self):
+        self.assertEqual(self.ids('/api/cyber_watch/cves/?epss_min=0.1'), ['CVE-2026-8001'])
+        self.assertEqual(self.ids('/api/cyber_watch/cves/?product=netscaler'), ['CVE-2026-8001'])
+        self.assertEqual(self.ids('/api/cyber_watch/cves/?product=other'), ['CVE-2026-8002'])
+
+    def test_the_matches_are_filtered_by_what_the_cve_is_and_by_rule(self):
+        base = '/api/cyber_watch/watch-rule-hits/'
+        self.assertEqual(self.ids(base + '?exploited=yes'), ['CVE-2026-8001'])
+        self.assertEqual(self.ids(base + '?epss_min=0.1&severity=HIGH'), ['CVE-2026-8001'])
+        self.assertEqual(self.ids(base + '?product=thing'), ['CVE-2026-8002'])
+        self.assertEqual(len(self.client.get(base + f'?rule={self.rule.pk}').json()['results']), 2)
+        self.assertEqual(len(self.client.get(base + f'?rule={self.other_rule.pk}').json()['results']), 0)
+
+    def test_the_rules_menu_lists_the_rules_that_have_matches(self):
+        rows = self.client.get('/api/cyber_watch/watch-rule-hits/rules/').json()
+        self.assertEqual(rows, [{'id': self.rule.pk, 'name': 'Edge'}])
+
+    def test_what_comes_from_the_sources_cannot_be_edited(self):
+        response = self.client.patch(f'/api/cyber_watch/cves/{self.kev.pk}/', {'is_archived': True, 'cvss_score': 1.0, 'title': 'x'}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.kev.refresh_from_db()
+        self.assertEqual((self.kev.is_archived, self.kev.cvss_score, self.kev.title), (True, 8.0, ''))
+
+    def test_the_hit_notification_tells_what_the_vulnerability_is(self):
+        from cyber_watch.core import hit_facts
+        facts = hit_facts(self.kev)
+        self.assertEqual((facts['kev'], facts['epss'], facts['products']), ('Yes', '50 %', 'Citrix, NetScaler'))
+        self.assertEqual(hit_facts(self.plain)['kev'], 'No')

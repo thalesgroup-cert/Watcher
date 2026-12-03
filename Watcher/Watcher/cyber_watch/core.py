@@ -15,7 +15,7 @@ import tzlocal
 
 from .models import CVEAlert, RansomwareGroup, RansomwareVictim, WatchRule, WatchRuleHit, Subscriber
 from common.core import retention_days, send_app_specific_notifications
-from django.db.models import Q
+from django.db.models import Case, F, IntegerField, Q, When
 from common.utils import job_log
 
 # Configure logger
@@ -134,6 +134,77 @@ def record_values(item):
     return {'published': published, 'description': description or ''}
 
 
+_CWE = re.compile(r'CWE-\d+', re.I)
+
+
+def _vectors(node):
+    """Every block of the record that holds a CVSS vector, as {version, score, severity, vector}."""
+    if isinstance(node, dict):
+        vector = node.get('vectorString')
+        if isinstance(vector, str) and vector.startswith('CVSS:'):
+            score = node.get('baseScore')
+            label = str(node.get('baseSeverity', '')).upper()
+            yield {'version': vector[5:8].rstrip('/'), 'vector': vector,
+                   'score': float(score) if isinstance(score, (int, float)) and not isinstance(score, bool) else None,
+                   'severity': label if label in SEVERITIES else ''}
+        for child in node.values():
+            if isinstance(child, (dict, list)):
+                yield from _vectors(child)
+    elif isinstance(node, list):
+        for child in node:
+            yield from _vectors(child)
+
+
+def _texts(rows):
+    return [str(row.get('value', '')).strip() for row in rows or [] if isinstance(row, dict) and str(row.get('value', '')).strip()]
+
+
+def record_details(item):
+    """
+    What a full CVE record (CVE 5.x) gives that the list of the latest ones does not: title, CVSS scores with their vectors,
+    CWEs, vendors and products, CISA's SSVC reading, remediation, references with their tags, last update.
+    """
+    cna = (item.get('containers') or {}).get('cna') or {}
+    metrics, seen = [], set()
+    for entry in _vectors(item.get('containers') or {}):
+        if entry['vector'] not in seen:
+            seen.add(entry['vector'])
+            if entry['score'] is None and entry['version'] in ('3.0', '3.1'):
+                entry['score'] = v3_score(entry['vector'])
+            if not entry['severity'] and entry['score'] is not None:
+                entry['severity'] = severity_of(entry['score'], 2 if entry['version'] == '2.0' else 3)
+            metrics.append(entry)
+    metrics.sort(key=lambda m: (_RANK.get(int(m['version'][0]), 9), -(m['score'] or 0)))
+    cwes = sorted({m.group(0).upper() for m in _CWE.finditer(str(cna.get('problemTypes') or ''))})
+    affected = [a for a in cna.get('affected') or [] if isinstance(a, dict)]
+    vendors = sorted({str(a['vendor']).strip() for a in affected if a.get('vendor') and str(a['vendor']).strip().lower() != 'n/a'})
+    products = sorted({str(a['product']).strip() for a in affected if a.get('product') and str(a['product']).strip().lower() != 'n/a'})
+    ssvc = {}
+    for adp in (item.get('containers') or {}).get('adp') or []:
+        for metric in adp.get('metrics') or []:
+            content = (metric.get('other') or {}).get('content') or {}
+            if (metric.get('other') or {}).get('type') == 'ssvc':
+                for option in content.get('options') or []:
+                    for key, value in option.items():
+                        ssvc[key.lower().replace(' ', '_')] = str(value).lower()
+    updated = None
+    raw = (item.get('cveMetadata') or {}).get('dateUpdated')
+    if raw:
+        try:
+            parsed = parse_datetime(str(raw))
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, datetime):
+            updated = parsed.replace(tzinfo=None)
+    references = [{'url': r['url'], 'type': ', '.join(r.get('tags') or [])}
+                  for r in cna.get('references') or [] if isinstance(r, dict) and r.get('url')]
+    return {
+        'title': str(cna.get('title') or '')[:300], 'cvss_metrics': metrics, 'cwes': cwes, 'vendors': vendors,
+        'products': products, 'ssvc': ssvc, 'source_updated': updated, 'references': references,
+        'remediation': '\n\n'.join(_texts(cna.get('solutions')) + _texts(cna.get('workarounds'))),
+    }
+
+
 
 def start_scheduler():
     """
@@ -239,6 +310,7 @@ def _check_watch_rules_for_cve(cve):
                         'cve_id': cve.cve_id,
                         'keyword': ', '.join(matched),
                         'severity': cve.severity or 'N/A',
+                        **hit_facts(cve),
                     })
                 except Exception as e:
                     logger.error(f"CVE hit notification error: {e}")
@@ -410,6 +482,7 @@ def fetch_latest_cves():
         logger.info(f"CVE fetch complete - {new_count} new CVEs added")
         job_log.job_count("new_cves", new_count)
         job_log.job_count("scored_cves", enrich_unscored())
+        job_log.job_count("enriched_cves", enrich_details())
 
     except requests.exceptions.RequestException as e:
         logger.error(f"CVE API request error: {e}")
@@ -451,6 +524,23 @@ RETRY_AFTER_DEFAULT = 30
 RETRY_AFTER_MAX = 120
 
 
+def record_changes(cve, item):
+    """What a full record of the source gives a CVE: its score, the facts of the sheet (record_details), and the date and description it lacks."""
+    changes = {k: v for k, v in record_details(item).items() if v not in (None, '', [], {})}
+    changes['enriched_at'] = timezone.now()
+    score, label = best_cvss(item)
+    if score is not None:
+        changes['cvss_score'] = score
+    if label:
+        changes['severity'] = label
+    extra = record_values(item)
+    if extra['published'] and not cve.published:
+        changes['published'] = extra['published']
+    if extra['description'] and not cve.description:
+        changes['description'] = extra['description']
+    return changes
+
+
 def enrich_batch(limit=ENRICH_PER_CYCLE):
     """
     A CVE is often published before it is scored. Ask the source again for a few unscored ones, the longest unasked first, and
@@ -473,16 +563,7 @@ def enrich_batch(limit=ENRICH_PER_CYCLE):
                 return scored, max(1, min(wait, RETRY_AFTER_MAX))
             item = response.json() if response is not None and response.status_code == 200 else None
             if isinstance(item, dict):
-                found = best_cvss(item)
-                extra = record_values(item)
-                if found[0] is not None:
-                    changes['cvss_score'] = found[0]
-                if found[1]:
-                    changes['severity'] = found[1]
-                if extra['published'] and not cve.published:
-                    changes['published'] = extra['published']
-                if extra['description'] and not cve.description:
-                    changes['description'] = extra['description']
+                changes.update(record_changes(cve, item))
         except (requests.exceptions.RequestException, ValueError):
             pass
         CVEAlert.objects.filter(pk=cve.pk).update(**changes)
@@ -490,6 +571,43 @@ def enrich_batch(limit=ENRICH_PER_CYCLE):
             scored += 1
             _check_watch_rules_for_cve(CVEAlert.objects.get(pk=cve.pk))  # the severity may now match a rule
     return scored, 0
+
+
+ENRICH_HIGH_DAYS = 7  # a High or Critical CVE is read again every week (score, vector, remediation), the others every month
+ENRICH_OTHER_DAYS = 30
+
+
+def enrich_details(limit=ENRICH_PER_CYCLE):
+    """
+    Complete the scored CVEs with the full record of the source: the High and Critical first, then the others; the never-read
+    before the ones to read again (a week for the High, a month for the others). The unscored ones are enrich_batch's. On a 429
+    the pass stops. Returns the number of CVEs completed.
+    """
+    now = timezone.now()
+    rank = Case(When(severity__in=('HIGH', 'CRITICAL'), then=0), default=1, output_field=IntegerField())
+    stale = (Q(enriched_at__isnull=True)
+             | Q(severity__in=('HIGH', 'CRITICAL'), enriched_at__lt=now - timedelta(days=ENRICH_HIGH_DAYS))
+             | Q(enriched_at__lt=now - timedelta(days=ENRICH_OTHER_DAYS)))
+    todo = (CVEAlert.objects.filter(stale, cve_id__startswith='CVE-', is_archived=False, cvss_score__isnull=False)
+            .annotate(rank=rank).order_by('rank', F('enriched_at').asc(nulls_first=True))[:limit])
+    done = 0
+    for cve in todo:
+        url = cve_lookup_url(cve.cve_id)
+        changes = {'enriched_at': timezone.now()}  # asked now, whatever the answer: the others get their turn
+        try:
+            response = requests.get(url, timeout=10) if url else None
+            if response is not None and response.status_code == 429:
+                break
+            item = response.json() if response is not None and response.status_code == 200 else None
+            if isinstance(item, dict):
+                changes.update(record_changes(cve, item))
+                done += 1
+        except (requests.exceptions.RequestException, ValueError):
+            pass
+        CVEAlert.objects.filter(pk=cve.pk).update(**changes)
+        if 'severity' in changes:
+            _check_watch_rules_for_cve(CVEAlert.objects.get(pk=cve.pk))
+    return done
 
 
 def enrich_unscored(limit=ENRICH_PER_CYCLE):
@@ -501,18 +619,31 @@ KEV_NEWS_DAYS = 14  # a CVE added to the catalogue longer ago is history, not ne
 KEV_NEWS_MAX = 20  # notifications of one pass
 
 
+def epss_text(epss):
+    """0.00175 -> "0.18 %", 0.25 -> "25 %"."""
+    if epss is None:
+        return 'N/A'
+    return f"{epss * 100:.2f} %" if epss < 0.1 else f"{round(epss * 100)} %"
+
+
+def hit_facts(cve):
+    """What the notification of a rule hit tells besides the CVE: the score, KEV, EPSS and the product, for the VOC to qualify it."""
+    return {
+        'cvss_score': cve.cvss_score if cve.cvss_score is not None else 'N/A',
+        'kev': 'Yes' if cve.exploited else 'No',
+        'epss': epss_text(cve.epss),
+        'products': ', '.join((cve.vendors or [])[:2] + (cve.products or [])[:3]) or 'N/A',
+    }
+
+
 def exploited_content(cve):
     """What the notification "CVE exploited in the wild" says: the figures the CVE has, 'N/A' for the ones it has not."""
-    if cve.epss is None:
-        epss = 'N/A'
-    else:
-        epss = f"{cve.epss * 100:.1f} %" if cve.epss < 0.1 else f"{round(cve.epss * 100)} %"
     return {
         'notification_type': 'cve_exploited',
         'cve_id': cve.cve_id,
         'severity': cve.severity or 'N/A',
         'cvss_score': cve.cvss_score if cve.cvss_score is not None else 'N/A',
-        'epss': epss,
+        'epss': epss_text(cve.epss),
         'fix_by': str(cve.kev_due) if cve.kev_due else 'N/A',
         'ransomware': 'Known to be used by ransomware groups' if cve.kev_ransomware else 'N/A',
         'description': (cve.description or '')[:300],
@@ -560,7 +691,15 @@ def fetch_kev():
             'kev_added': _date(row.get('dateAdded')),
             'kev_due': _date(row.get('dueDate')),
             'kev_ransomware': str(row.get('knownRansomwareCampaignUse', '')).lower() == 'known',
+            'kev_name': str(row.get('vulnerabilityName') or '')[:300],
+            'kev_action': str(row.get('requiredAction') or ''),
+            'kev_notes': str(row.get('notes') or ''),
         }
+        # The vendor and the product of the catalogue, when the record of the source has not given them yet
+        if row.get('vendorProject') and not cve.vendors:
+            values['vendors'] = [str(row['vendorProject'])]
+        if row.get('product') and not cve.products:
+            values['products'] = [str(row['product'])]
         if not cve.exploited:
             flagged += 1
             # Only what CISA added lately is news: a first pass on a fresh install flags years of history without a word
@@ -569,7 +708,7 @@ def fetch_kev():
         if any(getattr(cve, field) != value for field, value in values.items()):
             CVEAlert.objects.filter(pk=cve.pk).update(**values)
     CVEAlert.objects.filter(exploited=True).exclude(cve_id__in=entries).update(
-        exploited=False, kev_added=None, kev_due=None, kev_ransomware=False)
+        exploited=False, kev_added=None, kev_due=None, kev_ransomware=False, kev_name='', kev_action='', kev_notes='')
     logger.info(f"CISA KEV: {len(entries)} exploited vulnerabilities in the catalogue, {flagged} newly flagged")
     job_log.job_count("catalogue", len(entries))
     job_log.job_count("newly_exploited", flagged)
@@ -624,6 +763,17 @@ def fetch_epss():
     job_log.job_count("epss_scores", updated)
 
 
+def _group_tools(raw):
+    """The tools of a group on ransomware.live ([{category: [tool, ...]}]) as one sorted list."""
+    return sorted({str(t) for block in raw or [] if isinstance(block, dict) for tools in block.values() if isinstance(tools, list) for t in tools})
+
+
+def _group_techniques(raw):
+    """The ATT&CK techniques of a group on ransomware.live ([{tactic..., techniques: [...]}]) as "T1059 Name", sorted."""
+    return sorted({f"{t.get('technique_id')} {t.get('technique_name', '')}".strip()
+                   for tactic in raw or [] if isinstance(tactic, dict) for t in tactic.get('techniques') or [] if t.get('technique_id')})
+
+
 @job_log.logged_job("Fetch ransomware.live groups and victims", logger)
 def fetch_ransomware_data():
     """
@@ -654,6 +804,9 @@ def fetch_ransomware_data():
                 defaults={
                     'description': g.get('description') or '',
                     'source': 'ransomware.live',
+                    'aliases': [a.strip() for a in str(g.get('altname') or '').split(',') if a.strip()],
+                    'tools': _group_tools(g.get('tools')),
+                    'techniques': _group_techniques(g.get('ttps')),
                     'fetched_at': timezone.now(),
                 }
             )
@@ -705,6 +858,9 @@ def fetch_ransomware_data():
                     'country': v.get('country') or '',
                     'sector': v.get('activity') or v.get('sector') or '',
                     'url': v.get('url', ''),
+                    'description': (v.get('description') or '')[:2000],
+                    'domain': (v.get('domain') or '')[:255],
+                    'data_size': '' if str(v.get('data_size')) == 'None' else str(v.get('data_size') or '')[:100],
                     'fetched_at': timezone.now(),
                 }
             )
@@ -797,7 +953,8 @@ def fetch_ransomlook_data():
 
         victim_count = 0
         for v in resp.json():
-            group_name = (v.get('group', '') or v.get('actor', '')).strip()
+            # The fields of /api/recent: group_name, post_title, discovered, description (the sector), link
+            group_name = (v.get('group_name', '') or v.get('group', '') or v.get('actor', '')).strip()
             if not group_name:
                 continue
 
@@ -806,11 +963,11 @@ def fetch_ransomlook_data():
                 defaults={'source': 'ransomlook.io', 'fetched_at': timezone.now()}
             )
 
-            victim_name = (v.get('name', '') or v.get('organization', '')).strip()
+            victim_name = (v.get('post_title', '') or v.get('name', '') or v.get('organization', '')).strip()
             if not victim_name:
                 continue
 
-            attacked_raw = v.get('post_date') or v.get('discovered') or v.get('date_added')
+            attacked_raw = v.get('discovered') or v.get('post_date') or v.get('date_added')
             attacked_at = None
             if attacked_raw:
                 try:
@@ -826,8 +983,8 @@ def fetch_ransomlook_data():
                 attacked_at=attacked_at,
                 defaults={
                     'country': v.get('country') or '',
-                    'sector': v.get('industry') or v.get('sector') or '',
-                    'url': v.get('url', ''),
+                    'sector': v.get('industry') or v.get('sector') or v.get('description') or '',
+                    'url': v.get('url') or '',
                     'fetched_at': timezone.now(),
                 }
             )

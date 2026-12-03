@@ -1126,7 +1126,7 @@ The home page (`/#/`) gathers the best of every module. **Customise**, in the he
 - **Latest detections** (signed in): the newest findings of every module in one list, newest first. The list scrolls.
 - **Top vulnerabilities**: the CVEs with the highest score of the last 30 days.
 - **Trending now**: the most mentioned words, with a dot for the reliability of their sources.
-- The **setup guide** (signed in) lists the first steps of a new instance, until it is hidden.
+- The **setup guide** (signed in) lists the first steps to get started. Each person has their own: a step is ticked when you did it yourself, and stays ticked, until you hide the guide.
 
 The trending words as a word cloud or as a **graph of the words linked by their articles**, and the **world map** (ransomware victims by country, or where the RSS sources come from) are on the Threats Watcher page.
 
@@ -1428,55 +1428,29 @@ To archived **several** alerts:
 
 # Update Watcher
 
-Verify that your local `/docker-compose.yml` and `/Searx/` are **up-to-date**. Keep your own `/.env`: never replace it with `.env.example`, and add by hand the variables that are new in `.env.example` (each one has a default).
-
-> **Note:** Watcher uses the official image from **GitHub Container Registry (GHCR)**: `ghcr.io/thalesgroup-cert/watcher:latest`
-
-Read the notes of the release on the [GitHub releases page](https://github.com/thalesgroup-cert/Watcher/releases) first: they list the migrations, the new variables and the breaking changes.
+Read the notes of the release on the [GitHub releases page](https://github.com/thalesgroup-cert/Watcher/releases) first: they list the migrations, the new variables and the breaking changes. Watcher uses the official image from **GitHub Container Registry (GHCR)**: `ghcr.io/thalesgroup-cert/watcher`.
 
 ## Update Process
 
-To update Watcher image please follow the instructions below:
+The Compose files changed (new `screenshotter` and `llm` services) and `.env` is no longer part of the repository: keep your own `.env`, never copy `.env.example` over it, and add by hand the variables you miss. Open a terminal in the `deployment/` folder of your Watcher copy and run these commands, in this order:
 
-- Stop all containers:
+1. `make backup`: saves the database in `deployment/backups/`.
+2. `cp ../.env ../.env.backup`: makes a safety copy of your settings file.
+3. `git checkout -- ../.env`: drops your changes in the old `.env` of the repository (your copy is safe), so that the next step is not refused.
+4. `git pull`: downloads the new version of Watcher, with the new [docker-compose.yml](https://github.com/thalesgroup-cert/Watcher/blob/master/deployment/docker-compose.yml).
+5. `cp ../.env.backup ../.env`: puts your settings back.
+6. `diff ../.env.example ../.env`: shows the settings that differ: add by hand the ones your `.env` misses (none is required, each has a default).
+7. `diff .env.example .env`: same for the deployment settings of `deployment/.env`.
+8. `make down`: stops Watcher.
+9. `make pull`: downloads the new images: Watcher, the screenshot service and the local AI.
+10. `make migrate`: updates the database to the new version.
+11. `make populate-db`: brings the analyst user groups up to date (and adds the new banned words and RSS sources).
+12. `make up`: starts Watcher.
+13. `docker compose logs -f llm`: follows the local AI while it downloads its model: it is ready at the line `listening on`.
 
-  ```bash
-    docker compose down
-  ```
-- Remove the old docker images:
+The local AI container downloads a model of about 500 MB at its first start (a few minutes). Until then the summaries use a template and are written again afterwards. Nothing downloads? Set `HTTPS_PROXY` in `deployment/.env`, then `make up`. Stalled? `docker compose restart llm` resumes it.
 
-  ```bash
-    docker rmi ghcr.io/thalesgroup-cert/watcher:latest
-    docker rmi mysql:8.0.40
-    docker rmi searxng/searxng:latest
-    docker rmi 0rickyy0/certstream-server-go:v1.8.2
-  ```
-- Pull the newer docker images:
-
- ```bash
-    docker compose pull
-  ```
-- Start the containers:
-
-  ```bash
-    docker compose up -d
-  ```
-
-This will update the Watcher project.
-
-### With `make` (the `deployment/` folder)
-
-From the `deployment/` directory, after updating the repository to the new release (`git fetch --tags`, `git checkout <release>`) and keeping your `.env` files:
-
-```bash
-make backup
-make down
-make pull
-docker compose --env-file .env run --rm watcher python manage.py migrate
-make up
-```
-
-`make backup` writes a dump in `deployment/backups/`. Migrating before `make up` means the application never starts on an old schema. The notes of each release say what else to do, for example the first start of the local AI container, which downloads its model.
+No `make`? Use `docker compose down`, `docker compose pull`, `docker compose run --rm watcher python manage.py migrate`, `docker compose run --rm watcher python manage.py populate_db` and `docker compose up -d`, with the [docker-compose.yml](https://github.com/thalesgroup-cert/Watcher/blob/master/docker-compose.yml) of the repository. No `git`? Download the new [docker-compose.yml](https://github.com/thalesgroup-cert/Watcher/blob/master/deployment/docker-compose.yml) and replace yours.
 
 ## Migrate & Populate the database (mandatory)
 

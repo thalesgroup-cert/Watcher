@@ -5,12 +5,13 @@ import { Box, Button, Card, CardContent, Chip, Stack, Tooltip, Typography } from
 import ArrowForward from '@mui/icons-material/ArrowForward';
 import ArticleOutlined from '@mui/icons-material/ArticleOutlined';
 import CampaignOutlined from '@mui/icons-material/CampaignOutlined';
-import { isHtmlSummary, SafeHtml, summaryOutline, summaryPreview, summaryPreviewHtml, type SummarySource } from '../../../ui/SafeHtml';
+import { isHtmlSummary, SafeHtml, summaryContextHtml, summaryOutline, summaryPreview, summaryPreviewHtml, type SummarySource } from '../../../ui/SafeHtml';
 import { Favicon } from './Favicon';
 import { When } from '../../../ui/When';
 import type { Summary } from '../types';
 import { RegenerateButton } from './RegenerateButton';
 import { GeneratedBadges } from './SummaryBadges';
+import { clickableCardSx } from '../../../ui/clickableCard';
 
 export type Kind = 'breaking' | 'weekly';
 
@@ -163,6 +164,8 @@ interface SummaryPreviewCardProps {
     readMoreTo?: string;
     /** The report itself rather than its first lines: the executive summary and the first topic open. */
     fullPreview?: boolean;
+    /** A breaking news shows its threat context (impact level, CVEs) where the card has the room for it. */
+    showContext?: boolean;
     onRegenerate?: () => void;
     regenerating?: boolean;
 }
@@ -171,11 +174,12 @@ interface SummaryPreviewCardProps {
  * An AI summary at a glance: who it is about, when, the beginning of it and "Read more". The same card on the Overview
  * and on Threats Watcher; on the second one it also writes the summary again.
  */
-export function SummaryPreviewCard({ kind, summary, testId, maxWords = 3, toggle, empty, onReadMore, readMoreTo, fullPreview = false, onRegenerate, regenerating = false }: SummaryPreviewCardProps) {
+export function SummaryPreviewCard({ kind, summary, testId, maxWords = 3, toggle, empty, onReadMore, readMoreTo, fullPreview = false, showContext = false, onRegenerate, regenerating = false }: SummaryPreviewCardProps) {
     const [box, text, lines, cut] = useFitLines(summary?.summary_text ?? '');
     const hasMore = Boolean(summary) && (cut || summaryOutline(summary!.summary_text).more);
     const theme = useTheme();
     const full = fullPreview && Boolean(summary) && isHtmlSummary(summary!.summary_text);
+    const context = showContext && kind === 'breaking' && summary ? summaryContextHtml(summary.summary_text) : '';
     // The whole card opens the summary, except what is a control in it (Regenerate, a link, a topic to unfold)
     const open = (e: React.MouseEvent) => {
         if (onReadMore && !(e.target as HTMLElement).closest('a, button, [role="button"]')) onReadMore();
@@ -187,7 +191,7 @@ export function SummaryPreviewCard({ kind, summary, testId, maxWords = 3, toggle
             onClick={open}
             sx={{
                 height: '100%', display: 'flex', flexDirection: 'column', minWidth: 0,
-                ...(onReadMore && { cursor: 'pointer', transition: 'transform 0.15s ease, border-color 0.15s ease', '&:hover': { transform: 'translateY(-2px)', borderColor: 'primary.main' }, '&:hover [data-testid="read-more"] svg': { transform: 'translateX(3px)' } }),
+                ...(onReadMore && { ...clickableCardSx, '&:hover [data-testid="read-more"] svg': { transform: 'translateX(3px)' } }),
             }}
         >
             <CardContent sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 1.25, minHeight: 0, '&:last-child': { pb: 2 } }}>
@@ -220,7 +224,13 @@ export function SummaryPreviewCard({ kind, summary, testId, maxWords = 3, toggle
                     )}
                 </Box>
 
-                {summary && <Outline text={summary.summary_text} />}
+                {summary && context ? (
+                    <Box data-testid="summary-context">
+                        <SafeHtml html={context} fontSize={theme.typography.body2.fontSize} />
+                    </Box>
+                ) : (
+                    summary && <Outline text={summary.summary_text} />
+                )}
 
                 {summary && (
                     <Stack

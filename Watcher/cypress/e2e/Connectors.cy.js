@@ -68,6 +68,38 @@ describe('Connectors - the default AI', () => {
         cy.visit('/#/connectors', { onBeforeLoad: (win) => win.document.cookie = 'session_active=1' });
     });
 
+    describe('the card opens the connector', () => {
+        const card = (id) => cy.get(`[data-testid="connector-card-${id}"]`, { timeout: 20000 });
+
+        it('opens its Overview when the card is clicked anywhere, and has the pointer', () => {
+            card('slack').should('have.css', 'cursor', 'pointer');
+            card('slack').find('[class*="MuiTypography-h4"]').first().click();
+            cy.get('#connector-drawer-title').should('be.visible');
+            cy.location('hash').should('include', 'connector=slack').and('not.include', 'ctab=');
+            cy.contains('[role="tab"]', 'Overview').should('have.attr', 'aria-selected', 'true');
+        });
+
+        it('opens its Configuration from the Edit button, and the card does not answer to that same click', () => {
+            card('slack').contains('button', 'Edit').click();
+            cy.location('hash').should('include', 'ctab=configuration');
+            cy.contains('[role="tab"]', 'Configuration').should('have.attr', 'aria-selected', 'true');
+        });
+
+        it('stays closed for a click on Test or on the Default AI switch', () => {
+            cy.intercept('POST', '/api/connectors/*/test/', { statusCode: 200, body: { success: true, message: 'Connected' } });
+            card('slack').contains('button', 'Test').click();
+            card('anthropic').find('input[aria-label="Use Anthropic as the default AI"]').click();
+            cy.get('#connector-drawer-title').should('not.exist');
+            cy.location('hash').should('not.include', 'connector=');
+        });
+
+        it('opens with Enter when the card has the focus', () => {
+            card('slack').focus().type('{enter}');
+            cy.get('#connector-drawer-title').should('be.visible');
+            cy.location('hash').should('include', 'connector=slack');
+        });
+    });
+
     it('makes another AI the default one, and the first one loses the mark', () => {
         cy.get('input[aria-label="Use OpenAI as the default AI"]', { timeout: 20000 }).should('be.checked');
         cy.get('input[aria-label="Use Anthropic as the default AI"]').should('not.be.checked').click();

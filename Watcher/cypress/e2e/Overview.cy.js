@@ -60,12 +60,18 @@ describe('Overview', () => {
   };
 
   let phishing = { enabled: false };
+  const NOTHING_DONE = { domain: false, 'dns-domain': false, 'dns-keyword': false, site: false, leak: false, rule: false };
+  let progress = NOTHING_DONE;
+  let preferences = {};
 
   describe('signed in', () => {
     beforeEach(() => {
       cy.on('uncaught:exception', () => false);
       cy.intercept('GET', '/api/auth/user', { statusCode: 200, body: USER });
-      cy.intercept('GET', '/api/auth/profile', { statusCode: 200, body: { theme: 'bootstrap', preferences: {}, avatar_color: null } });
+      progress = NOTHING_DONE;
+      preferences = {};
+      cy.intercept('GET', '/api/auth/profile', (req) => req.reply({ statusCode: 200, body: { theme: 'bootstrap', preferences, avatar_color: null } }));
+      cy.intercept('GET', '/api/timeline/events/progress/', (req) => req.reply({ statusCode: 200, body: progress })).as('progress');
       mockOverview(true);
       cy.intercept('PATCH', '/api/auth/profile', (req) => req.reply({ statusCode: 200, body: { theme: '', avatar_color: null, preferences: {}, ...req.body } })).as('patchProfile');
       // Pages the overview links to.
@@ -325,6 +331,57 @@ describe('Overview', () => {
           expect(modules.top).to.be.greaterThan(week.bottom - 4);
         });
         cy.get('[data-testid="home-lists"]').children().should('have.length', 3);
+      });
+    });
+
+    describe('the setup guide', () => {
+      const step = (label) => cy.contains('[aria-label="Setup guide"] li', label);
+
+      it('ticks what this person created and nothing else, whatever the rest of the instance holds', () => {
+        // The Overview figures say the instance has domains, sites and rules already: they do not tick anything here
+        step('Add your first legitimate domain').find('[aria-label="To do"]').should('exist');
+        progress = { ...NOTHING_DONE, domain: true };
+        cy.reload();
+        step('Add your first legitimate domain').find('[aria-label="Done"]').should('exist');
+        step('Create your first Cyber Watch rule').find('[aria-label="To do"]').should('exist');
+      });
+
+      it('keeps what it saw in the profile, so that the step stays ticked', () => {
+        progress = { ...NOTHING_DONE, domain: true };
+        cy.reload();
+        cy.wait('@patchProfile').its('request.body').should('deep.equal', { preferences: { onboarding: { dismissed: false, tours_seen: [], done: ['domain'] } } });
+      });
+
+      it('is not shown to an account that can add nothing: no group, or a read-only group', () => {
+        cy.intercept('GET', '/api/auth/user', { statusCode: 200, body: { ...USER, is_superuser: false, permissions: ['common.view_legitimatedomain', 'site_monitoring.view_site'] } });
+        cy.reload();
+        cy.contains('h1', 'Overview', { timeout: 20000 });
+        cy.get('[aria-label="Setup guide"]').should('not.exist');
+        cy.contains('button', 'Setup guide').should('not.exist');
+      });
+
+      it('only lists the steps the account may do', () => {
+        cy.intercept('GET', '/api/auth/user', { statusCode: 200, body: { ...USER, is_superuser: false, permissions: ['site_monitoring.add_site'] } });
+        cy.reload();
+        cy.get('[aria-label="Setup guide"]', { timeout: 20000 }).within(() => {
+          cy.get('li').should('have.length', 1).and('contain', 'Monitor your first suspicious website');
+        });
+      });
+
+      it('is asked again each time the Overview is shown, so that a new domain ticks its step', () => {
+        step('Add your first legitimate domain').find('[aria-label="To do"]').should('exist');
+        progress = { ...NOTHING_DONE, domain: true };
+        cy.get('a[href="#/threats_watcher"]').first().click();
+        cy.location('hash').should('include', 'threats_watcher');
+        cy.get('a[href="#/"]').first().click();
+        step('Add your first legitimate domain').find('[aria-label="Done"]').should('exist');
+      });
+
+      it('stays ticked when the journal no longer shows it', () => {
+        preferences = { onboarding: { dismissed: false, tours_seen: [], done: ['domain'] } };
+        cy.reload();
+        step('Add your first legitimate domain').find('[aria-label="Done"]').should('exist');
+        cy.get('@patchProfile.all').should('have.length', 0);
       });
     });
 

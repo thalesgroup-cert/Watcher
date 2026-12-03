@@ -17,19 +17,21 @@ const orUndefined = (value: string) => value || undefined;
 export const fetchMatches = (f: MatchFilters, query: ListQuery) =>
     api
         .get<Page<Match>>(MATCHES, {
-            params: { ...listParams(query), status: f.status, search: orUndefined(f.search), hit_type: orUndefined(f.type), rule: orUndefined(f.rule), period: orUndefined(f.period) },
+            params: { ...listParams(query), status: f.status, search: orUndefined(f.search), hit_type: orUndefined(f.type), rule: orUndefined(f.rule), period: orUndefined(f.period), epss_min: orUndefined(f.epss), product: orUndefined(f.product) },
         })
         .then((res) => res.data);
 /** Matches of one CVE (its id) or victim ("group::victim"). */
 export const fetchMatchesOf = (objectId: string, type: Match['hit_type']) =>
     api.get<Page<Match>>(MATCHES, { params: { status: 'all', object_id: objectId, hit_type: type, page_size: 50, ordering: '-hit_at' } }).then((res) => res.data.results);
+/** The rules that have matches, for the filter of the matches (open to whoever sees the matches). */
+export const fetchMatchRules = () => api.get<{ id: number; name: string }[]>(`${MATCHES}rules/`).then((res) => (Array.isArray(res.data) ? res.data : []));
 export const fetchMatch = (id: number) => api.get<Match>(`${MATCHES}${id}/`).then((res) => res.data);
 export const setMatchArchived = (id: number, is_archived: boolean) => api.patch<Match>(`${MATCHES}${id}/`, { is_archived }).then((res) => res.data);
 
 export const fetchCves = (f: CveFilters, query: ListQuery) =>
     api
         .get<Page<Cve>>(CVES, {
-            params: { ...listParams(query), status: f.status, search: orUndefined(f.search), severity: orUndefined(f.severity.join(',')), period: orUndefined(f.period), matched: orUndefined(f.matched), exploited: orUndefined(f.exploited), kind: f.kind === 'all' ? undefined : f.kind },
+            params: { ...listParams(query), status: f.status, search: orUndefined(f.search), severity: orUndefined(f.severity.join(',')), period: orUndefined(f.period), matched: orUndefined(f.matched), exploited: orUndefined(f.exploited), epss_min: orUndefined(f.epss), product: orUndefined(f.product), kind: f.kind === 'all' ? undefined : f.kind },
         })
         .then((res) => res.data);
 export const fetchCve = (id: number) => api.get<Cve>(`${CVES}${id}/`).then((res) => res.data);

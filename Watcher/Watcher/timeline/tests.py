@@ -441,3 +441,45 @@ class TimelineFeedAPITest(APITestCase):
         self.assertEqual(response.data['people_week'], 2)
         self.assertEqual(response.data['contributors_week'], 2)
         self.assertEqual(response.data['by_module_week'], {'common': 2})
+
+
+class SetupProgressAPITest(APITestCase):
+    """GET /api/timeline/events/progress/ : the steps of the setup guide a person did themselves."""
+
+    URL = '/api/timeline/events/progress/'
+
+    def setUp(self):
+        self.ana = User.objects.create_user(username='progress_ana', password='pass')
+        self.bob = User.objects.create_user(username='progress_bob', password='pass')
+        TimelineEvent.objects.all().delete()
+
+    def _ask(self, user):
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {AuthToken.objects.create(user)[1]}')
+        return self.client.get(self.URL)
+
+    def _created(self, user, model, action=TimelineEvent.ACTION_CREATED):
+        TimelineEvent.objects.create(content_type=ContentType.objects.get_for_model(model), object_id=1, action=action,
+                                     user=user, object_repr='x')
+
+    def test_a_person_who_did_nothing_has_no_step_done(self):
+        self.assertEqual(set(self._ask(self.ana).json().values()), {False})
+
+    def test_only_what_the_person_created_is_done_not_what_somebody_else_did(self):
+        self._created(self.ana, LegitimateDomain)
+        self.assertTrue(self._ask(self.ana).json()['domain'])
+        self.assertFalse(self._ask(self.bob).json()['domain'])
+
+    def test_a_change_or_an_automatic_creation_is_not_a_step(self):
+        self._created(self.ana, LegitimateDomain, TimelineEvent.ACTION_UPDATED)
+        self._created(None, LegitimateDomain)
+        self.assertFalse(self._ask(self.ana).json()['domain'])
+
+    def test_each_step_has_its_own_kind_of_object(self):
+        from site_monitoring.models import Site
+        self._created(self.ana, Site)
+        found = self._ask(self.ana).json()
+        self.assertEqual([step for step, done in found.items() if done], ['site'])
+
+    def test_a_visitor_has_no_progress(self):
+        self.client.credentials()
+        self.assertIn(self.client.get(self.URL).status_code, (401, 403))

@@ -341,6 +341,10 @@ CYBER_WATCH_CVE_HIT = NotificationType(
         Field('keyword', 'Keyword', slack=_bullet('Keyword', 'keyword'), citadel=_item('Keyword', 'keyword'),
               thehive=_row('Matched Keyword', 'keyword')),
         _field('severity', 'Severity', 'severity', thehive=_row('Severity', 'severity'), optional=True),
+        _field('cvss_score', 'CVSS Score', 'cvss_score', thehive=_row('CVSS Score', 'cvss_score'), optional=True),
+        _field('kev', 'Exploited (CISA KEV)', 'kev', thehive=_row('Exploited (CISA KEV)', 'kev'), optional=True),
+        _field('epss', 'EPSS', 'epss', thehive=_row('EPSS', 'epss'), optional=True),
+        _field('products', 'Products', 'products', thehive=_row('Products', 'products'), optional=True),
     ),
     layouts={
         'slack': Layout(head=_slack_head(_CVE_HIT_TITLE, _CVE_HIT_TAG), tail=_slack_tail('Open the CVE in Watcher')),

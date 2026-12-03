@@ -100,6 +100,11 @@ export function useArchiveMatch() {
     });
 }
 
+/** The rules that have matches [{id, name}]. */
+export function useMatchRules() {
+    return useQuery({ queryKey: [...KEY, 'match-rules'], queryFn: api.fetchMatchRules, staleTime: 60_000 });
+}
+
 export function useArchiveCve() {
     const afterChange = useAfterChange();
     return useMutation({

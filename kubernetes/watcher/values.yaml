@@ -32,7 +32,7 @@ searxng:
 
 ## Screenshot service — a headless browser that takes the screenshots of monitored pages, data leaks and domains.
 ## The image is published with every release. To use your own build, set image.repository after
-## docker build -t <registry>/watcher-screenshotter:4.0.0 screenshotter, and push it. enabled: false switches the screenshots off.
+## docker build -t <registry>/watcher-screenshotter:4.1.0 screenshotter, and push it. enabled: false switches the screenshots off.
 screenshotter:
   enabled: true
   image:

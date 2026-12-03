@@ -79,10 +79,12 @@ const GRID_SX = {
 function ConnectorsGrid({
     data,
     grouped,
+    onOpen,
     onEdit,
 }: {
     data: Connector[];
     grouped: boolean;
+    onOpen: (c: Connector) => void;
     onEdit: (c: Connector) => void;
 }) {
     if (data.length === 0) {
@@ -98,7 +100,7 @@ function ConnectorsGrid({
         return (
             <Box sx={GRID_SX}>
                 {data.map((c) => (
-                    <ConnectorCard key={c.id} connector={c} onEditClick={onEdit} />
+                    <ConnectorCard key={c.id} connector={c} onOpen={onOpen} onEditClick={onEdit} />
                 ))}
             </Box>
         );
@@ -124,7 +126,7 @@ function ConnectorsGrid({
                     </Typography>
                     <Box sx={GRID_SX}>
                         {byCategory[category].map((c) => (
-                            <ConnectorCard key={c.id} connector={c} onEditClick={onEdit} />
+                            <ConnectorCard key={c.id} connector={c} onOpen={onOpen} onEditClick={onEdit} />
                         ))}
                     </Box>
                 </Box>
@@ -359,7 +361,7 @@ export default function ConnectorsPage() {
                         </ToggleButton>
                     </Box>
 
-                    <ConnectorsGrid data={visible} grouped={grouped} onEdit={(c) => update({ connector: c.id, ctab: c.readonly ? null : 'configuration' })} />
+                    <ConnectorsGrid data={visible} grouped={grouped} onOpen={(c) => update({ connector: c.id, ctab: null })} onEdit={(c) => update({ connector: c.id, ctab: c.readonly ? null : 'configuration' })} />
 
                     {pageCount > 1 && (
                         <Box sx={{ display: 'flex', justifyContent: 'center', mt: 3 }}>
