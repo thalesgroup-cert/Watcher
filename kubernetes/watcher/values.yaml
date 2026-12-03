@@ -43,6 +43,8 @@ screenshotter:
     port: 8080
   ## To leave from another address, e.g. a dedicated proxy: http://proxy.example:3128
   proxy: ""
+  ## Accept invalid certificates (a proxy that inspects TLS, expired or self-signed pages)
+  ignoreHttpsErrors: false
   userAgent: ""
   maxHeight: 6000
   loadTimeout: 30
