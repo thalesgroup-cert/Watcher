@@ -24,6 +24,17 @@ class FeedPagination(CursorPagination):
 FEED_PERIOD_DAYS = {'7d': 7, '30d': 30}
 
 
+# The steps of the setup guide that a person does by creating something: step -> (app, model) of what they create
+SETUP_STEPS = {
+    'domain': ('common', 'legitimatedomain'),
+    'dns-domain': ('dns_finder', 'dnsmonitored'),
+    'dns-keyword': ('dns_finder', 'keywordmonitored'),
+    'site': ('site_monitoring', 'site'),
+    'leak': ('data_leak', 'keyword'),
+    'rule': ('cyber_watch', 'watchrule'),
+}
+
+
 def _split(value):
     return [v for v in (value or '').split(',') if v]
 
@@ -94,6 +105,13 @@ class TimelineEventViewSet(viewsets.ReadOnlyModelViewSet):
         paginator = FeedPagination()
         page = paginator.paginate_queryset(self._feed_queryset(), request, view=self)
         return paginator.get_paginated_response(self.get_serializer(page, many=True).data)
+
+    @action(detail=False, methods=['get'])
+    def progress(self, request):
+        """The steps of the setup guide the signed-in person did themselves: they created something of that kind."""
+        made = set(TimelineEvent.objects.filter(user=request.user, action=TimelineEvent.ACTION_CREATED)
+                   .values_list('content_type__app_label', 'content_type__model').distinct())
+        return Response({step: kind in made for step, kind in SETUP_STEPS.items()})
 
     @action(detail=False, methods=['get'])
     def summary(self, request):

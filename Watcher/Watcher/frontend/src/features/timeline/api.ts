@@ -8,6 +8,9 @@ export const fetchHistory = ({ contentType, objectId }: HistoryTarget) =>
         })
         .then((res) => (Array.isArray(res.data) ? res.data : res.data.results));
 
+/** The steps of the setup guide the signed-in person did themselves (they created something of that kind). */
+export const fetchSetupProgress = () => api.get<Record<string, boolean>>('/api/timeline/events/progress/').then((res) => res.data);
+
 export const FEED_PAGE_SIZE = 50;
 /** The next pages are bigger: a burst of thousands of events is read to its end before it shows. */
 export const NEXT_PAGE_SIZE = 100;

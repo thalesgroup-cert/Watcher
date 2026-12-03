@@ -134,6 +134,24 @@ describe('Threats Watcher', () => {
         cy.get('[data-testid="breaking-news"] [data-testid="read-more"]').should('not.exist');
       });
 
+      it('shows the threat context of a breaking news on its card: impact level and CVEs, linked', () => {
+        const WITH_CONTEXT = {
+          ...BREAKING,
+          id: 41,
+          summary_text: "<p>Chrome flaw allows remote code execution.</p><div class='mt-3 p-3'><h6>Threat Context :</h6><div class='d-flex flex-column'>"
+            + "<div><strong>Impact Level:</strong> <span class='badge bg-danger'>High</span></div>"
+            + "<div><strong>CVEs:</strong> <a href='https://nvd.nist.gov/vuln/detail/CVE-2026-134401'>CVE-2026-134401</a></div></div></div>",
+        };
+        cy.intercept('GET', `${API}summary/?*`, (req) => req.reply({ statusCode: 200, body: req.query.type === 'breaking_news' ? [WITH_CONTEXT] : [HTML_WEEKLY].filter(() => req.query.type === 'weekly_summary') }));
+        cy.reload();
+        cy.get('[data-testid="breaking-news"] [data-testid="summary-context"]', { timeout: 20000 }).within(() => {
+          cy.contains('Threat Context');
+          cy.contains('Impact Level');
+          cy.contains('High');
+          cy.contains('a', 'CVE-2026-134401').should('have.attr', 'href', 'https://nvd.nist.gov/vuln/detail/CVE-2026-134401');
+        });
+      });
+
       it('cites the sources of a report: stacked icons on the card and a chip per site in the panel', () => {
         const WITH_SOURCES = {
           ...HTML_WEEKLY,

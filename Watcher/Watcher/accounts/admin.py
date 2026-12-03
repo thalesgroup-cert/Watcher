@@ -1,6 +1,10 @@
 import base64
 
+from datetime import timedelta
+
 from django.contrib import admin
+from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.db.models import Count, Q
 from django.contrib.admin.models import LogEntry, ADDITION, CHANGE, DELETION
 from django.utils.html import escape
 from django.urls import reverse, NoReverseMatch
@@ -311,22 +315,48 @@ class AuthTokenAdmin(admin.ModelAdmin):
 admin.site.unregister(AuthToken)
 
 
-MODULE_LAYOUT_LABELS = {
-    'watcher_threats_grid':            'Threats Watcher',
-    'watcher_dataleak_grid':           'Data Leak',
-    'watcher_dns_finder_grid_v2':      'DNS Threats Monitored',
-    'watcher_site_monitoring_grid':    'Site Monitoring',
-    'watcher_cyber_watch_grid':        'Cyber Watch',
-    'watcher_legitimate_domains_grid': 'Legitimate Domains',
-}
+class LastLoginFilter(admin.SimpleListFilter):
+    """The users by their last sign-in: who never came, who is active, who has not been seen for a while."""
+    title = 'last login'
+    parameter_name = 'last_login_in'
 
-_PANEL_ICONS = {
-    'stats': '📊', 'alerts': '🔔', 'patterns': '🔍', 'archived': '📁',
-    'cloud': '☁️', 'words': '📝', 'map': '🗺️', 'victims': '👥',
-    'cve': '🛡️', 'trend': '📈', 'dns': '🌐', 'keywords': '🔑',
-    'sites': '🌍', 'monitored': '👁️', 'watchrules': '📋',
-    'sources': '📡', 'banned': '🚫', 'domains': '🔗',
-}
+    def lookups(self, request, model_admin):
+        return [('never', 'Never'), ('day', 'Last 24 hours'), ('week', 'Last 7 days'), ('month', 'Last 30 days'), ('older', 'More than 30 days ago')]
+
+    def queryset(self, request, queryset):
+        now = timezone.now()
+        value = self.value()
+        if value == 'never':
+            return queryset.filter(last_login__isnull=True)
+        days = {'day': 1, 'week': 7, 'month': 30}.get(value)
+        if days:
+            return queryset.filter(last_login__gte=now - timedelta(days=days))
+        if value == 'older':
+            return queryset.filter(last_login__lt=now - timedelta(days=30))
+        return queryset
+
+
+class UserAdmin(BaseUserAdmin):
+    """The users of Django, with when they last signed in and how many sessions they have open (to look into a sign-in problem)."""
+    list_display = ('username', 'email', 'first_name', 'last_name', 'is_staff', 'is_active', 'last_login_column', 'open_sessions')
+    list_filter = BaseUserAdmin.list_filter + (LastLoginFilter,)
+
+    def get_queryset(self, request):
+        now = timezone.now()
+        valid = Q(auth_token_set__expiry__isnull=True) | Q(auth_token_set__expiry__gt=now)
+        return super().get_queryset(request).annotate(_open_sessions=Count('auth_token_set', filter=valid))
+
+    @admin.display(description='Last login', ordering='last_login')
+    def last_login_column(self, obj):
+        return obj.last_login.strftime('%Y-%m-%d %H:%M') if obj.last_login else 'Never'
+
+    @admin.display(description='Open sessions', ordering='_open_sessions')
+    def open_sessions(self, obj):
+        return obj._open_sessions
+
+
+admin.site.unregister(User)
+admin.site.register(User, UserAdmin)
 
 
 class UserProfileAdminForm(forms.ModelForm):
@@ -340,58 +370,24 @@ class UserProfileAdminForm(forms.ModelForm):
         }
 
 
-def _render_layout_panel(title, layout):
-    """Render a miniature grid preview for admin."""
-    if not isinstance(layout, list):
-        return ''
-    max_y = 0
-    for item in layout:
-        max_y = max(max_y, item.get('y', 0) + item.get('h', 1))
-    if max_y == 0:
-        return ''
-    scale_x, scale_y = 300 / 12, min(200 / max(max_y, 1), 8)
-    cells_html = ''
-    for item in layout:
-        left = item.get('x', 0) * scale_x
-        top = item.get('y', 0) * scale_y
-        width = item.get('w', 1) * scale_x - 2
-        height = item.get('h', 1) * scale_y - 2
-        label = item.get('i', '?')
-        icon = _PANEL_ICONS.get(label, '▪')
-        cells_html += (
-            f'<div style="position:absolute;left:{left:.1f}px;top:{top:.1f}px;'
-            f'width:{width:.1f}px;height:{height:.1f}px;background:#e8f0fe;border:1px solid #aac;'
-            f'border-radius:3px;font-size:9px;display:flex;align-items:center;justify-content:center;'
-            f'overflow:hidden;color:#334;font-weight:600;">'
-            f'{icon} {label}</div>'
-        )
-    return (
-        f'<div style="margin:6px 0 12px;"><strong style="font-size:12px;color:#555;">{title}</strong>'
-        f'<div style="position:relative;width:300px;height:{max_y * scale_y:.0f}px;'
-        f'background:#f8f9fa;border:1px solid #ccc;border-radius:4px;overflow:hidden;margin-top:4px;">'
-        f'{cells_html}</div></div>'
-    )
-
-
 @admin.register(UserProfile)
 class UserProfileAdmin(admin.ModelAdmin):
     form = UserProfileAdminForm
-    list_display = ('user', 'theme', 'avatar_kind', 'has_custom_layouts')
+    list_display = ('user', 'theme', 'avatar_kind')
     list_filter = ('theme',)
     search_fields = ('user__username', 'user__email')
-    readonly_fields = ('avatar_preview', 'layout_previews')
+    readonly_fields = ('avatar_preview',)
     actions = ['remove_photo']
 
     fieldsets = (
         ('User', {'fields': ('user',)}),
         ('Appearance', {'fields': ('theme', 'typewriter_enabled', 'ui_zoom_level')}),
         ('Avatar', {'fields': ('avatar_color', 'avatar_preview')}),
-        ('Layout Preferences (JSON)', {
+        ('Preferences (JSON)', {
             'classes': ('collapse',),
             'fields': ('preferences',),
-            'description': 'Raw JSON storage for panel layouts and saved filters.'
+            'description': 'Raw JSON storage of the display settings, the home page blocks and the setup guide.'
         }),
-        ('Layout Previews', {'fields': ('layout_previews',)}),
     )
 
     def avatar_kind(self, obj):
@@ -414,20 +410,4 @@ class UserProfileAdmin(admin.ModelAdmin):
         count = queryset.filter(avatar__contains={'style': 'upload'}).update(avatar=None, avatar_image=None)
         self.message_user(request, f'{count} photo(s) removed.')
 
-    def has_custom_layouts(self, obj):
-        layouts = obj.preferences.get('layouts', {})
-        count = sum(1 for v in layouts.values() if v)
-        return f'{count} module(s)' if count else '-'
-    has_custom_layouts.short_description = 'Custom Layouts'
-
-    def layout_previews(self, obj):
-        layouts = obj.preferences.get('layouts', {})
-        if not layouts:
-            return mark_safe('<em style="color:#999;">No custom layouts saved yet.</em>')
-        html = ''
-        for key, layout in layouts.items():
-            label = MODULE_LAYOUT_LABELS.get(key, key)
-            html += _render_layout_panel(label, layout)
-        return mark_safe(html or '<em style="color:#999;">Empty.</em>')
-    layout_previews.short_description = 'Visual Layout Previews'
 admin.site.register(AuthToken, AuthTokenAdmin)

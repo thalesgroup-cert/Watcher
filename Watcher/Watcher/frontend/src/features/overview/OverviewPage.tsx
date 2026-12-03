@@ -13,7 +13,7 @@ import TuneOutlined from '@mui/icons-material/TuneOutlined';
 import { Page, PageHeader } from '../../ui/Page';
 import { selectIsAuthenticated, selectUser, useAuthStore } from '../auth/store';
 import { TourButton } from '../onboarding/TourButton';
-import { SetupGuide } from '../onboarding/SetupGuide';
+import { canSetUp, SetupGuide } from '../onboarding/SetupGuide';
 import { useOnboarding } from '../onboarding/hooks';
 import { detectionsPerDay, lastDays } from './activity';
 import { OVERVIEW_KEY, useOverview } from './hooks';
@@ -91,7 +91,7 @@ export default function OverviewPage() {
                         <Button size="small" startIcon={<TuneOutlined />} onClick={() => setCustomizing(true)}>
                             Customise
                         </Button>
-                        {signedIn && onboarding.ready && onboarding.dismissed && (
+                        {signedIn && onboarding.ready && onboarding.dismissed && canSetUp(user) && (
                             <Button size="small" onClick={() => onboarding.setDismissed(false)}>
                                 Setup guide
                             </Button>
@@ -103,7 +103,7 @@ export default function OverviewPage() {
             <Box data-testid="home-blocks" sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                 {signedIn && show('setup') && (
                     <Box data-testid="home-block-setup">
-                        <SetupGuide cyber={cyber.data} dns={dns.data} leaks={leaks.data} sites={sites.data} domains={domains.data} />
+                        <SetupGuide />
                     </Box>
                 )}
 

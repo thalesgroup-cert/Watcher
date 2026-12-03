@@ -1,4 +1,5 @@
 import json
+import logging
 
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
@@ -6,6 +7,9 @@ from django.contrib.auth.models import User
 from django.contrib.auth import authenticate
 from .core import EFFECT_LEVELS, MAX_PREFERENCES_BYTES, THEME_CHOICES, validate_avatar
 from .models import UserProfile
+
+# The access log (logs/access.log): the line of a refused sign-in says who and why, which the answer to the page does not
+logger = logging.getLogger('watcher.access')
 
 
 # Avatar of the profile: the config is checked by core.validate_avatar
@@ -68,7 +72,12 @@ class LoginSerializer(serializers.Serializer):
         if user and user.is_active:
             return user
         if user and not user.is_active:
+            logger.warning('sign-in refused for %r: the account is not active', data.get('username'))
             raise serializers.ValidationError("Account created but not active. Please contact the administrator.")
+        # Django refuses an inactive account before this point: the log tells it apart, the answer does not (no way to list accounts)
+        inactive = User.objects.filter(username=data.get('username'), is_active=False).exists()
+        logger.warning('sign-in refused for %r: %s', data.get('username'),
+                       'the account is not active' if inactive else 'incorrect credentials (unknown user or wrong password)')
         raise serializers.ValidationError("Incorrect Credentials")
 
 

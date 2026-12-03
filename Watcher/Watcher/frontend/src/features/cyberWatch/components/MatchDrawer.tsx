@@ -7,36 +7,24 @@ import { fonts } from '../../../styles/theme';
 import { SideDrawer } from '../../../ui/SideDrawer';
 import { ObjectHistory } from '../../timeline/components/ObjectHistory';
 import { dateAgo } from '../../timeline/format';
-import { countryLabel, hitTypeMeta, isKnownSector, matchLabel, scopeMeta, referenceUrls } from '../catalog';
+import { countryLabel, hitTypeMeta, isKnownSector, matchLabel, scopeMeta } from '../catalog';
 import { MATCH_TYPE, useCve, useMatch } from '../hooks';
 import type { CveTarget, Match } from '../types';
 import { DrawerHeader, Facts, Marked, Section } from './parts';
+import { VulnerabilitySheet } from './VulnerabilitySheet';
 import { GroupChip, KeywordChips, nvd, SeverityChip } from './tables';
 
+/** The whole sheet of the CVE behind the match, with what the rule matched marked in it. */
 function CveDetails({ target, keywords }: { target: CveTarget; keywords: string[] }) {
     const { data: cve } = useCve(target.id);
     return (
-        <>
-            <Facts
-                rows={[
-                    ['Severity', <SeverityChip key="s" severity={target.severity} score={target.cvss_score} />],
-                    ['Published', target.published ? dateAgo(target.published) : 'Not published yet'],
-                    ['State', target.is_archived ? 'Archived in the CVE feed' : ''],
-                ]}
-            />
-            <Typography variant="body2" sx={{ mt: 1.5, lineHeight: 1.7 }}>
-                {cve ? <Marked text={cve.description || 'No description yet.'} keywords={keywords} /> : <Skeleton height={60} />}
-            </Typography>
-            {cve && referenceUrls(cve.references).length > 0 && (
-                <Stack spacing={0.5} sx={{ mt: 1.5 }}>
-                    {referenceUrls(cve.references).slice(0, 6).map((ref) => (
-                        <Link key={ref} href={ref} target="_blank" rel="noopener noreferrer" variant="body2" sx={{ overflowWrap: 'anywhere' }}>
-                            {ref}
-                        </Link>
-                    ))}
-                </Stack>
-            )}
-        </>
+        <Box sx={{ mx: -2.5, my: -2 }}>
+            <Stack direction="row" spacing={1} sx={{ px: 2.5, pt: 2, alignItems: 'center' }}>
+                <SeverityChip severity={target.severity} score={target.cvss_score} />
+                {target.is_archived && <Chip size="small" label="Archived in the CVE feed" />}
+            </Stack>
+            {cve ? <VulnerabilitySheet cve={cve} keywords={keywords} /> : <Skeleton height={60} sx={{ mx: 2.5, my: 2 }} />}
+        </Box>
     );
 }
 
@@ -53,11 +41,13 @@ interface MatchDrawerProps {
     pending: boolean;
     onOpenTarget: (match: Match) => void;
     onOpenRule?: (ruleId: number) => void;
+    /** "All its matches": the list filtered on the rule of the match. */
+    onFilterRule?: (ruleId: number) => void;
     onGroup: (groupId: number) => void;
 }
 
 /** One match of a watch rule: why it matched, the CVE or victim behind it, and who archived it. */
-export function MatchDrawer({ open, id, initial, onClose, previous, next, onNavigate, onArchive, pending, onOpenTarget, onOpenRule, onGroup }: MatchDrawerProps) {
+export function MatchDrawer({ open, id, initial, onClose, previous, next, onNavigate, onArchive, pending, onOpenTarget, onOpenRule, onFilterRule, onGroup }: MatchDrawerProps) {
     const { data: match, error } = useMatch(id, initial);
     const target = match?.target ?? null;
     const external = target?.kind === 'cve' ? nvd(target.cve_id) : target?.kind === 'victim' ? target.url : '';
@@ -121,6 +111,16 @@ export function MatchDrawer({ open, id, initial, onClose, previous, next, onNavi
                                             </Link>
                                         ) : (
                                             match.rule_name
+                                        ),
+                                    ],
+                                    [
+                                        'Same rule',
+                                        onFilterRule ? (
+                                            <Link key="all" component="button" variant="body2" onClick={() => onFilterRule(match.rule)} sx={{ textAlign: 'left' }} data-testid="all-rule-matches">
+                                                All the matches of this rule
+                                            </Link>
+                                        ) : (
+                                            ''
                                         ),
                                     ],
                                     [match.matched_keywords.length > 1 ? 'Keywords' : 'Keyword', <KeywordChips key="k" keywords={match.matched_keywords} max={6} />],

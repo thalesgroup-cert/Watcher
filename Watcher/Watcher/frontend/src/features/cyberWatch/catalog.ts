@@ -63,5 +63,24 @@ export const matchLabel = (objectId: string) => objectId.split('::').reverse().j
 /** Keywords typed in a field, one per line or separated by commas. */
 export const splitKeywords = (text: string) => [...new Set(text.split(/[\n,]/).map((k) => k.trim()).filter(Boolean))];
 
+/** The filter of the EPSS: the least probability of being exploited, as the API takes it (0 to 1). */
+export const EPSS_LEVELS = [
+    { value: '', label: 'Any' },
+    { value: '0.01', label: '1 % or more' },
+    { value: '0.1', label: '10 % or more' },
+    { value: '0.5', label: '50 % or more' },
+];
+
+/** The references of a CVE with their tags, the ones the VOC looks for first (exploit, then patch and advisory) on top. */
+export function sortedReferences(refs: Reference[]): { url: string; tags: string }[] {
+    const rows = new Map<string, string>();
+    for (const r of refs) {
+        const url = typeof r === 'string' ? r : r?.url;
+        if (url && !rows.has(url)) rows.set(url, typeof r === 'string' ? '' : (r.type ?? ''));
+    }
+    const rank = (tags: string) => (/exploit/i.test(tags) ? 0 : /patch|advisory|mitigation/i.test(tags) ? 1 : 2);
+    return [...rows].map(([url, tags]) => ({ url, tags })).sort((a, b) => rank(a.tags) - rank(b.tags));
+}
+
 /** URLs of the references of a CVE, whatever their shape, without duplicates. */
 export const referenceUrls = (refs: Reference[]) => [...new Set(refs.map((r) => (typeof r === 'string' ? r : r?.url)).filter((u): u is string => !!u))];

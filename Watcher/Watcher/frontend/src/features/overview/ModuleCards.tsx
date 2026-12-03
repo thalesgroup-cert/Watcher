@@ -16,6 +16,7 @@ import type { DnsStatistics } from '../dnsFinder/types';
 import type { DomainStatistics } from '../legitimateDomains/types';
 import type { SiteStatistics } from '../siteMonitoring/types';
 import type { ThreatsStatistics } from '../threatsWatcher/types';
+import { clickableCardSx } from '../../ui/clickableCard';
 
 const FORTNIGHT = lastDays(14);
 const fortnight = (...series: ({ date: string; count: number }[] | undefined)[]) => perDay(FORTNIGHT, ...series);
@@ -107,7 +108,7 @@ function ModuleCard({
 }) {
     const theme = useTheme();
     return (
-        <Card data-testid={`module-card-${name.toLowerCase().replace(/\s+/g, '-')}`} sx={{ height: '100%', transition: 'transform 0.15s ease, border-color 0.15s ease', '&:hover': { transform: 'translateY(-2px)', borderColor: 'primary.main' }, '&:hover .go': { color: 'primary.main', transform: 'translateX(3px)' } }}>
+        <Card data-testid={`module-card-${name.toLowerCase().replace(/\s+/g, '-')}`} sx={{ height: '100%', ...clickableCardSx, '&:hover .go': { color: 'primary.main', transform: 'translateX(3px)' } }}>
             <CardActionArea component={RouterLink} to={to} sx={{ height: '100%', p: 2.5, display: 'flex', flexDirection: 'column', alignItems: 'stretch', justifyContent: 'flex-start', gap: 1.75 }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.4 }}>
                     <Box sx={{ position: 'relative', width: 36, height: 36, display: 'grid', placeItems: 'center', borderRadius: '10px', color: 'brand', bgcolor: alpha(theme.palette.primary.main, 0.12) }}>

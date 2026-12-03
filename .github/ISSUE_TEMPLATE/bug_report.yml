@@ -17,7 +17,7 @@ body:
     attributes:
       label: Watcher version
       description: The release or the tag of the image you run.
-      placeholder: "4.0.0"
+      placeholder: "4.1.0"
     validations:
       required: true
 
