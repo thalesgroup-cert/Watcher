@@ -1840,6 +1840,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#cyber_watch.core.record_details" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        record_details
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#cyber_watch.core.start_scheduler" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1884,6 +1895,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#cyber_watch.core.record_changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        record_changes
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#cyber_watch.core.enrich_batch" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1895,10 +1917,43 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#cyber_watch.core.enrich_details" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        enrich_details
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#cyber_watch.core.enrich_unscored" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         enrich_unscored
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#cyber_watch.core.epss_text" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        epss_text
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#cyber_watch.core.hit_facts" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        hit_facts
       </span>
     </span>
   </a>
@@ -2436,6 +2491,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#cyber_watch.core.record_details" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        record_details
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#cyber_watch.core.start_scheduler" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2480,6 +2546,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#cyber_watch.core.record_changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        record_changes
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#cyber_watch.core.enrich_batch" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2491,10 +2568,43 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#cyber_watch.core.enrich_details" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        enrich_details
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#cyber_watch.core.enrich_unscored" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         enrich_unscored
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#cyber_watch.core.epss_text" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        epss_text
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#cyber_watch.core.hit_facts" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        hit_facts
       </span>
     </span>
   </a>
@@ -2792,6 +2902,25 @@ the same version. When only a vector is given, the score is computed from it. (N
 <div class="doc doc-object doc-function">
 
 
+<h3 id="cyber_watch.core.record_details" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">record_details</span><span class="p">(</span><span class="n">item</span><span class="p">)</span></code>
+
+<a href="#cyber_watch.core.record_details" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>What a full CVE record (CVE 5.x) gives that the list of the latest ones does not: title, CVSS scores with their vectors,
+CWEs, vendors and products, CISA's SSVC reading, remediation, references with their tags, last update.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="cyber_watch.core.start_scheduler" class="doc doc-heading">
             <code class="highlight language-python"><span class="n">start_scheduler</span><span class="p">()</span></code>
 
@@ -2893,6 +3022,24 @@ its own id (OSV-, PYSEC-, GHSA-…): an advisory that is not a CVE.</p>
 <div class="doc doc-object doc-function">
 
 
+<h3 id="cyber_watch.core.record_changes" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">record_changes</span><span class="p">(</span><span class="n">cve</span><span class="p">,</span> <span class="n">item</span><span class="p">)</span></code>
+
+<a href="#cyber_watch.core.record_changes" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>What a full record of the source gives a CVE: its score, the facts of the sheet (record_details), and the date and description it lacks.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="cyber_watch.core.enrich_batch" class="doc doc-heading">
             <code class="highlight language-python"><span class="n">enrich_batch</span><span class="p">(</span><span class="n">limit</span><span class="o">=</span><span class="n">ENRICH_PER_CYCLE</span><span class="p">)</span></code>
 
@@ -2934,6 +3081,26 @@ keep the score, severity, date and description it now gives. On a 429 the pass s
 <div class="doc doc-object doc-function">
 
 
+<h3 id="cyber_watch.core.enrich_details" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">enrich_details</span><span class="p">(</span><span class="n">limit</span><span class="o">=</span><span class="n">ENRICH_PER_CYCLE</span><span class="p">)</span></code>
+
+<a href="#cyber_watch.core.enrich_details" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Complete the scored CVEs with the full record of the source: the High and Critical first, then the others; the never-read
+before the ones to read again (a week for the High, a month for the others). The unscored ones are enrich_batch's. On a 429
+the pass stops. Returns the number of CVEs completed.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="cyber_watch.core.enrich_unscored" class="doc doc-heading">
             <code class="highlight language-python"><span class="n">enrich_unscored</span><span class="p">(</span><span class="n">limit</span><span class="o">=</span><span class="n">ENRICH_PER_CYCLE</span><span class="p">)</span></code>
 
@@ -2943,6 +3110,42 @@ keep the score, severity, date and description it now gives. On a 429 the pass s
     <div class="doc doc-contents ">
 
         <p>One pass of enrich_batch: the number of CVEs that got a score (a limit of the source only ends the pass early).</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="cyber_watch.core.epss_text" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">epss_text</span><span class="p">(</span><span class="n">epss</span><span class="p">)</span></code>
+
+<a href="#cyber_watch.core.epss_text" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>0.00175 -&gt; "0.18 %", 0.25 -&gt; "25 %".</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="cyber_watch.core.hit_facts" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">hit_facts</span><span class="p">(</span><span class="n">cve</span><span class="p">)</span></code>
+
+<a href="#cyber_watch.core.hit_facts" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>What the notification of a rule hit tells besides the CVE: the score, KEV, EPSS and the product, for the VOC to qualify it.</p>
 
 
     </div>

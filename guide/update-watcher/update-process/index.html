@@ -1211,23 +1211,6 @@
         
       
       
-        <label class="md-nav__link md-nav__link--active" for="__toc">
-          
-  
-  
-  <span class="md-ellipsis">
-    
-  
-  Update Process
-
-    
-  </span>
-  
-  
-
-          <span class="md-nav__icon md-icon"></span>
-        </label>
-      
       <a href="././" class="md-nav__link md-nav__link--active">
         
   
@@ -1243,37 +1226,6 @@
   
 
       </a>
-      
-        
-
-
-<nav class="md-nav md-nav--secondary" aria-label="On this page">
-  
-  
-  
-    
-  
-  
-    <label class="md-nav__title" for="__toc">
-      <span class="md-nav__icon md-icon"></span>
-      On this page
-    </label>
-    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
-      
-        <li class="md-nav__item">
-  <a href="#with-make-the-deployment-folder" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        With <code>make</code> (the <code>deployment/</code> folder)
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-    </ul>
-  
-</nav>
       
     </li>
   
@@ -2103,25 +2055,6 @@
     
   
   
-    <label class="md-nav__title" for="__toc">
-      <span class="md-nav__icon md-icon"></span>
-      On this page
-    </label>
-    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
-      
-        <li class="md-nav__item">
-  <a href="#with-make-the-deployment-folder" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        With <code>make</code> (the <code>deployment/</code> folder)
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-    </ul>
-  
 </nav>
                   </div>
                 </div>
@@ -2141,34 +2074,24 @@
 
 
 <h1 id="update-process">Update Process<a class="headerlink" href="#update-process" title="Permanent link">&para;</a></h1>
-<p>To update Watcher image please follow the instructions below:</p>
-<ul>
-<li>Stop all containers:</li>
-</ul>
-<p><div class="highlight"><pre><span></span><code><span class="w">  </span>docker<span class="w"> </span>compose<span class="w"> </span>down
-</code></pre></div>
-- Remove the old docker images:</p>
-<p><div class="highlight"><pre><span></span><code><span class="w">  </span>docker<span class="w"> </span>rmi<span class="w"> </span>ghcr.io/thalesgroup-cert/watcher:latest
-<span class="w">  </span>docker<span class="w"> </span>rmi<span class="w"> </span>mysql:8.0.40
-<span class="w">  </span>docker<span class="w"> </span>rmi<span class="w"> </span>searxng/searxng:latest
-<span class="w">  </span>docker<span class="w"> </span>rmi<span class="w"> </span>0rickyy0/certstream-server-go:v1.8.2
-</code></pre></div>
-- Pull the newer docker images:</p>
-<p><code>bash
-    docker compose pull</code>
-- Start the containers:</p>
-<div class="highlight"><pre><span></span><code><span class="w">  </span>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d
-</code></pre></div>
-<p>This will update the Watcher project.</p>
-<h2 id="with-make-the-deployment-folder">With <code>make</code> (the <code>deployment/</code> folder)<a class="headerlink" href="#with-make-the-deployment-folder" title="Permanent link">&para;</a></h2>
-<p>From the <code>deployment/</code> directory, after updating the repository to the new release (<code>git fetch --tags</code>, <code>git checkout &lt;release&gt;</code>) and keeping your <code>.env</code> files:</p>
-<div class="highlight"><pre><span></span><code>make<span class="w"> </span>backup
-make<span class="w"> </span>down
-make<span class="w"> </span>pull
-docker<span class="w"> </span>compose<span class="w"> </span>--env-file<span class="w"> </span>.env<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>watcher<span class="w"> </span>python<span class="w"> </span>manage.py<span class="w"> </span>migrate
-make<span class="w"> </span>up
-</code></pre></div>
-<p><code>make backup</code> writes a dump in <code>deployment/backups/</code>. Migrating before <code>make up</code> means the application never starts on an old schema. The notes of each release say what else to do, for example the first start of the local AI container, which downloads its model.</p>
+<p>The Compose files changed (new <code>screenshotter</code> and <code>llm</code> services) and <code>.env</code> is no longer part of the repository: keep your own <code>.env</code>, never copy <code>.env.example</code> over it, and add by hand the variables you miss. Open a terminal in the <code>deployment/</code> folder of your Watcher copy and run these commands, in this order:</p>
+<ol>
+<li><code>make backup</code>: saves the database in <code>deployment/backups/</code>.</li>
+<li><code>cp ../.env ../.env.backup</code>: makes a safety copy of your settings file.</li>
+<li><code>git checkout -- ../.env</code>: drops your changes in the old <code>.env</code> of the repository (your copy is safe), so that the next step is not refused.</li>
+<li><code>git pull</code>: downloads the new version of Watcher, with the new <a href="https://github.com/thalesgroup-cert/Watcher/blob/master/deployment/docker-compose.yml">docker-compose.yml</a>.</li>
+<li><code>cp ../.env.backup ../.env</code>: puts your settings back.</li>
+<li><code>diff ../.env.example ../.env</code>: shows the settings that differ: add by hand the ones your <code>.env</code> misses (none is required, each has a default).</li>
+<li><code>diff .env.example .env</code>: same for the deployment settings of <code>deployment/.env</code>.</li>
+<li><code>make down</code>: stops Watcher.</li>
+<li><code>make pull</code>: downloads the new images: Watcher, the screenshot service and the local AI.</li>
+<li><code>make migrate</code>: updates the database to the new version.</li>
+<li><code>make populate-db</code>: brings the analyst user groups up to date (and adds the new banned words and RSS sources).</li>
+<li><code>make up</code>: starts Watcher.</li>
+<li><code>docker compose logs -f llm</code>: follows the local AI while it downloads its model: it is ready at the line <code>listening on</code>.</li>
+</ol>
+<p>The local AI container downloads a model of about 500 MB at its first start (a few minutes). Until then the summaries use a template and are written again afterwards. Nothing downloads? Set <code>HTTPS_PROXY</code> in <code>deployment/.env</code>, then <code>make up</code>. Stalled? <code>docker compose restart llm</code> resumes it.</p>
+<p>No <code>make</code>? Use <code>docker compose down</code>, <code>docker compose pull</code>, <code>docker compose run --rm watcher python manage.py migrate</code>, <code>docker compose run --rm watcher python manage.py populate_db</code> and <code>docker compose up -d</code>, with the <a href="https://github.com/thalesgroup-cert/Watcher/blob/master/docker-compose.yml">docker-compose.yml</a> of the repository. No <code>git</code>? Download the new <a href="https://github.com/thalesgroup-cert/Watcher/blob/master/deployment/docker-compose.yml">docker-compose.yml</a> and replace yours.</p>
 
 
 
