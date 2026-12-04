@@ -1872,6 +1872,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#connectors.notifications.store.notify_if_ticket" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        notify_if_ticket
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#connectors.notifications.store.check_fields" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2315,6 +2326,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#connectors.notifications.store.notify_if_ticket" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        notify_if_ticket
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#connectors.notifications.store.check_fields" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2557,6 +2579,25 @@
 <div class="doc doc-object doc-function">
 
 
+<h3 id="connectors.notifications.store.notify_if_ticket" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">notify_if_ticket</span><span class="p">(</span><span class="n">type_id</span><span class="p">,</span> <span class="n">channel</span><span class="p">)</span></code>
+
+<a href="#connectors.notifications.store.notify_if_ticket" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>False when the Slack/Citadel message of a ticket-aware notification must stay out of the room once a TheHive case
+exists for the website. True for anything else, and until someone unticks it.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="connectors.notifications.store.check_fields" class="doc doc-heading">
             <code class="highlight language-python"><span class="n">check_fields</span><span class="p">(</span><span class="n">ntype</span><span class="p">,</span> <span class="n">channel</span><span class="p">,</span> <span class="n">fields</span><span class="p">)</span></code>
 
@@ -2630,7 +2671,7 @@
 
 
 <h3 id="connectors.notifications.store.save_setting" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">save_setting</span><span class="p">(</span><span class="n">type_id</span><span class="p">,</span> <span class="n">channel</span><span class="p">,</span> <span class="n">enabled</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">template_text</span><span class="o">=</span><span class="n">UNSET</span><span class="p">,</span> <span class="n">title</span><span class="o">=</span><span class="n">UNSET</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">save_setting</span><span class="p">(</span><span class="n">type_id</span><span class="p">,</span> <span class="n">channel</span><span class="p">,</span> <span class="n">enabled</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">template_text</span><span class="o">=</span><span class="n">UNSET</span><span class="p">,</span> <span class="n">title</span><span class="o">=</span><span class="n">UNSET</span><span class="p">,</span> <span class="n">notify_if_ticket</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
 <a href="#connectors.notifications.store.save_setting" class="headerlink" title="Permanent link">&para;</a></h3>
 
@@ -2639,7 +2680,8 @@
 
         <p>Switch a notification on or off on a channel, choose the fields of its message, or replace its message (and the
 title of the TheHive alert or subject of the email) with text written by hand. None as <code>template_text</code> or <code>title</code>
-goes back to the catalogue's. Returns what is stored.
+goes back to the catalogue's. <code>notify_if_ticket</code> (Slack/Citadel of a ticket-aware notification only): False keeps
+the message out of the room when a TheHive case exists; None leaves it as it is. Returns what is stored.
 KeyError: unknown notification or channel. ValueError: the notification has no such message, or a bad value.</p>
 
 
