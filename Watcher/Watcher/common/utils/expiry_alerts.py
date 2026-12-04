@@ -48,9 +48,56 @@ def regression_context(domain, old_expiry, today):
     }
 
 
-def _send(type_id, ctx, domain_name):
-    """Every channel the instance switched on for this notification; a failing one does not stop the next."""
-    from common.utils.job_log import run_channel
+def _thehive_comment_text(type_id, ctx):
+    if type_id == SITE_EXPIRING:
+        lines = ["**[SITE EXPIRY]**", f"*Domain:* {ctx['domain_name_sanitized']}",
+                 f"*Expires on:* {ctx['expiry']} ({ctx['days_text']})"]
+    else:
+        lines = ["**[SITE AVAILABLE]**", f"*Domain:* {ctx['domain_name_sanitized']}",
+                 "*Status:* no longer registered, available"]
+        if ctx.get('expiry'):
+            lines.append(f"*Last expiry date:* {ctx['expiry']}")
+    if ctx.get('registrar'):
+        lines.append(f"*Registrar:* {ctx['registrar']}")
+    lines += [f"*Actions in progress:* {ctx['actions']}", f"*Checked with the registry:* {ctx['checked']}"]
+    return "\n".join(lines)
+
+
+def _comment_thehive(type_id, ctx, site):
+    """
+    Comment the TheHive case (else alert) of the website's ticket, as the UDRP decision does; never opens an alert.
+    True when the comment was added.
+    """
+    from common.utils.update_thehive import add_comment_to_item, search_thehive_for_ticket_id
+    from connectors.core import get_thehive_config, is_paused
+
+    cfg = get_thehive_config()
+    if not cfg.get('url') or not cfg.get('key') or is_paused('thehive'):
+        logger.debug("TheHive not configured: no comment for %s on %s.", type_id, site.domain_name)
+        return False
+    comment = _thehive_comment_text(type_id, ctx)
+    for item_type in ('case', 'alert'):
+        found_type, item = search_thehive_for_ticket_id(site.ticket_id, cfg['url'], cfg['key'], item_type=item_type)
+        if item:
+            item_id = item.get('_id') or item.get('id')
+            ok = add_comment_to_item(found_type, item_id, comment, cfg['url'], cfg['key'])
+            if ok:
+                logger.info("TheHive comment added on %s %s for %s on %s.", found_type, item_id, type_id, site.domain_name)
+            return bool(ok)
+    logger.info("No TheHive case/alert found for ticket %s (%s): no comment.", site.ticket_id, site.domain_name)
+    return False
+
+
+def _send(type_id, ctx, domain_name, site=None):
+    """
+    Every channel the instance switched on for this notification; a failing one does not stop the next. With the
+    monitored `site`: Slack/Citadel may stay out of the room when a TheHive case exists (setting of the channel), and
+    the TheHive case or alert of its ticket gets a comment when at least one channel is on.
+    True when at least one thing went out (Slack, Citadel, the email or the TheHive comment); False only when nothing
+    did, so that the next run tries again.
+    """
+    from common.utils.job_log import report_channel, run_channel
+    from common.utils.update_thehive import CASE_SKIPPED, CaseGate
     from common.utils.send_citadel_messages import send_citadel_message
     from common.utils.send_email_notifications import send_email_notifications
     from common.utils.send_slack_messages import send_slack_message
@@ -74,16 +121,41 @@ def _send(type_id, ctx, domain_name):
         if recipients:
             send_email_notifications(email_subject(type_id, ctx), ntype.email.sample_body(ctx), recipients, app_name=type_id)
 
-    sent = False
+    gate = CaseGate(type_id, site.ticket_id) if site is not None else None
+
+    def room_skipped(channel):
+        if gate is None or channel not in ('slack', 'citadel'):
+            return False
+        try:
+            return gate.skips(channel)
+        except Exception as exc:
+            # Any doubt: the room gets the message, as before
+            logger.error("Could not check the TheHive case of %s on %s for %s: %s", type_id, channel, domain_name, exc)
+            return False
+
+    sent = active = False
     for channel, send in (('slack', slack), ('citadel', citadel), ('email', email)):
         try:
             if not is_enabled(type_id, channel):
+                continue
+            active = True
+            if room_skipped(channel):
+                report_channel(channel, CASE_SKIPPED)
+                logger.info("%s notification not sent on %s for %s: a TheHive case exists.", type_id, channel, domain_name)
                 continue
             run_channel(channel, send)
             sent = True
         except Exception as exc:
             logger.error("%s notification on %s failed for %s: %s", type_id, channel, domain_name, exc)
-    return sent
+
+    if site is None or not active or not site.ticket_id:
+        return sent
+    try:
+        commented = _comment_thehive(type_id, ctx, site)
+    except Exception as exc:
+        logger.error("TheHive comment of %s failed for %s: %s", type_id, domain_name, exc)
+        commented = False
+    return sent or commented
 
 
 def notify_expiring(domain, today=None):
@@ -151,7 +223,7 @@ def notify_site_expiring(site, today=None):
     if not 0 <= (site.domain_expiry - today).days <= EXPIRING_DAYS:
         return False
     try:
-        sent = _send(SITE_EXPIRING, site_expiring_context(site, today), site.domain_name)
+        sent = _send(SITE_EXPIRING, site_expiring_context(site, today), site.domain_name, site=site)
     except Exception as exc:
         logger.error("Could not notify that the domain of %s expires soon: %s", site.domain_name, exc)
         return False
@@ -184,7 +256,7 @@ def site_available_context(site):
 def notify_site_available(site):
     """Tell that the domain of a monitored website, registered until now, is available. True when it went out."""
     try:
-        return _send(SITE_AVAILABLE, site_available_context(site), site.domain_name)
+        return _send(SITE_AVAILABLE, site_available_context(site), site.domain_name, site=site)
     except Exception as exc:
         logger.error("Could not notify that the domain of %s is available: %s", site.domain_name, exc)
         return False

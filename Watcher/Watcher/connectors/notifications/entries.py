@@ -204,6 +204,7 @@ WEBSITE_MONITORING = NotificationType(
     },
     email=EmailSpec('[' + TAG + '{ticket_id}] {alert_type} on {domain_name_sanitized}', samples.email_website_monitoring),
     thehive_meta={'severity': 1, 'tlp': 1, 'pap': 1},
+    ticket_aware=True,
 )
 
 _DNS_TITLE = "🚨 Suspicious domain: {dns_domain_name_sanitized}"
@@ -250,6 +251,8 @@ DNS_FINDER = NotificationType(
              "{{#if alert.dns_twisted.fuzzer}}| **Detection method** | {alert.dns_twisted.fuzzer} |\n{{/if}}"
              "\n[Open in Watcher]({object_url})\n",
         title="New Twisted DNS found - {dns_domain_name_sanitized}"),
+    # The case looked for is the one of the parent domain's monitored website.
+    ticket_aware=True,
 )
 
 DNS_FINDER_CERT_TRANSPARENCY = NotificationType(
@@ -452,6 +455,7 @@ UDRP_DECISION = NotificationType(
         'citadel': Layout(head=_citadel_head(_UDRP_TITLE, _UDRP_TAG), tail=_citadel_tail('Open the decision in Watcher')),
     },
     email=EmailSpec('[UDRP DECISION] {domain_name_sanitized}', samples.email_udrp_decision),
+    ticket_aware=True,
 )
 
 _PAGE_TITLE = "📄 {page_name} changed"
@@ -561,6 +565,7 @@ SITE_DOMAIN_EXPIRING = NotificationType(
         'citadel': Layout(head=_citadel_head(_SITE_EXPIRING_TITLE, _SITE_EXPIRING_TAG, _SITE_EXPIRING_INTRO), tail=_citadel_tail('Open the website in Watcher')),
     },
     email=EmailSpec('[SITE EXPIRY] {domain_name_sanitized} expires {days_text}', samples.email_site_domain_expiring),
+    ticket_aware=True,
 )
 
 _SITE_AVAILABLE_TITLE = "🔓 {domain_name_sanitized} is no longer registered"
@@ -587,6 +592,7 @@ SITE_DOMAIN_AVAILABLE = NotificationType(
         'citadel': Layout(head=_citadel_head(_SITE_AVAILABLE_TITLE, _SITE_AVAILABLE_TAG, _SITE_AVAILABLE_INTRO), tail=_citadel_tail('Open the website in Watcher')),
     },
     email=EmailSpec('[SITE AVAILABLE] {domain_name_sanitized} is no longer registered', samples.email_site_domain_available),
+    ticket_aware=True,
 )
 
 register(

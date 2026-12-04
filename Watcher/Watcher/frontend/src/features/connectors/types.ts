@@ -118,12 +118,16 @@ export interface NotificationChannelSetting {
     /** What the message can read, with an example value. */
     variables: NotificationVariable[];
     connector: { id: string; status: ConnectorStatus; health: HealthStatus; paused?: boolean };
+    /** Slack and Citadel of a ticket-aware notification only: false keeps the message out of the room when a TheHive case exists. */
+    notify_if_ticket?: boolean;
 }
 
 export interface NotificationType {
     id: string;
     label: string;
     module: string;
+    /** About a monitored website that may have a TheHive case. */
+    ticket_aware?: boolean;
     channels: Partial<Record<NotificationChannel, NotificationChannelSetting>>;
 }
 
