@@ -58,6 +58,8 @@ class NotificationType:
     thehive_meta: dict = field(default_factory=dict)
     # DNS Finder opens one TheHive alert per alert of a group notification, with its own fixed description.
     thehive_per_alert: Layout | None = None
+    # About a monitored website that may have a TheHive case: Slack/Citadel can be kept out of the room once it exists.
+    ticket_aware: bool = False
 
     @property
     def channels(self):

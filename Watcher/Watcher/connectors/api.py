@@ -215,6 +215,7 @@ class NotificationSettingView(APIView):
             save_setting(
                 type_id, channel, enabled=request.data.get('enabled'), fields=request.data.get('fields'),
                 template_text=request.data.get('template', UNSET), title=request.data.get('title', UNSET),
+                notify_if_ticket=request.data.get('notify_if_ticket'),
             )
             return Response(describe(type_id))
         except KeyError as exc:
