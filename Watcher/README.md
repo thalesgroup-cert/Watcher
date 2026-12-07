@@ -1256,7 +1256,9 @@ A dedicated `/connectors` page (**superusers**; everyone else only sees their ow
 - Each LLM connector (OpenAI, Anthropic, Gemini, Ollama, Generic LLM Provider) has a **Use as the default AI** switch. The selected connector shows a **Default** badge and is used by every AI feature of Watcher.
 - Only one connector can be the Default AI at a time: selecting a new one replaces the previous choice.
 - **A Default AI must be selected** for the summaries to use your provider. Without one, Watcher uses the **local AI** (the `llm` container).
-- If the Default AI fails (service unreachable, invalid key...), the fallback of `FALLBACK_LLM_PROVIDER` is tried, then the **Local AI** connector (the `llm` container, downloaded at the first start).
+- If the Default AI fails (service unreachable, invalid key, quota...), the AIs of the **AI fallback order** take over one after the other, then the **Local AI** connector (the `llm` container, downloaded at the first start).
+- The **AI fallback order** panel, above the connectors, sets that order: add a configured AI, move it up or down, or remove it. An AI that is not in the list is never used as a fallback, even when configured. A ranked AI that is not configured or paused is skipped when its turn comes. Each fallback gets `LLM_FALLBACK_TIMEOUT` seconds (60 by default) before the next one is tried.
+- While no AI is ranked, the fallback of `FALLBACK_LLM_PROVIDER` is used instead, as before.
 - The **Overview** of an AI connector shows its **usage** over 7, 30 or 90 days (calls, tokens in and out, and an estimated cost from the LiteLLM price list), and the settings of the AI summaries: the typewriter effect and the waiting time between two regenerations.
 
 
