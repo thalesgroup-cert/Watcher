@@ -235,6 +235,8 @@ GENERIC_LLM_MODEL = os.environ.get('GENERIC_LLM_MODEL', '')
 
 DEFAULT_LLM_PROVIDER = os.environ.get('DEFAULT_LLM_PROVIDER', '')
 FALLBACK_LLM_PROVIDER = os.environ.get('FALLBACK_LLM_PROVIDER', 'local_llm')
+# Seconds given to each fallback AI before trying the next one (the default AI and the local AI keep 120)
+LLM_FALLBACK_TIMEOUT = int(os.environ.get('LLM_FALLBACK_TIMEOUT', 60))
 
 # Context for IA to Threats Watcher
 THREATS_WATCHER_CONTEXT = os.environ.get('THREATS_WATCHER_CONTEXT', '')
