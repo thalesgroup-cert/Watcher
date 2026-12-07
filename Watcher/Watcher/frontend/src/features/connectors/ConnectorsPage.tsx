@@ -28,6 +28,7 @@ import Search from '@mui/icons-material/Search';
 import { getErrorMessage } from '../../api/client';
 import { selectUser, useAuthStore } from '../auth/store';
 import { useUrlParams } from '../../lib/useUrlParams';
+import { AiFallbackOrder, isAiConnector } from './components/AiFallbackOrder';
 import { ConnectorCard } from './components/ConnectorCard';
 import { ConnectorDrawer, type ConnectorTab } from './components/ConnectorDrawer';
 import { LightBoard } from './components/LightBoard';
@@ -165,6 +166,10 @@ function HelpSection() {
                             <strong>.env</strong> live
                         </li>
                         <li>
+                            AI connectors: the <strong>Default AI</strong> writes the summaries. When it fails, the AIs of the{' '}
+                            <strong>AI fallback order</strong> take over in their order, then the local AI as a last resort
+                        </li>
+                        <li>
                             Passwords, tokens and API keys are encrypted before being stored, and shown masked by default, click the eye icon to
                             reveal
                         </li>
@@ -278,6 +283,8 @@ export default function ConnectorsPage() {
             <LightBoard connectors={connectors} active={filters.light} onPick={(light) => setFilter('light')(light)} />
 
             <HelpSection />
+
+            {!isLoading && connectors.some(isAiConnector) && <AiFallbackOrder connectors={connectors} />}
 
             {error && (
                 <Alert severity="error" sx={{ mb: 2 }}>

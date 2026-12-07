@@ -392,3 +392,73 @@ describe('Connectors - pause', () => {
         cy.contains('button', /^Test$/).should('not.be.disabled');
     });
 });
+
+// The AI fallback order: the default AI, then the ranked AIs one after the other, then the local AI (mocked).
+describe('Connectors - the AI fallback order', () => {
+    const USER = { id: 1, username: 'admin', first_name: 'Ada', last_name: 'Admin', email: '', is_superuser: true, is_staff: true, groups: [], permissions: [] };
+    const NAMES = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini', ollama: 'Ollama', local_llm: 'Local AI' };
+    const ai = (id, extra = {}) => ({ id, name: NAMES[id], category: 'Artificial Intelligence', description: '', version: '1.0', status: 'configured', health: { status: 'healthy', checked_at: new Date().toISOString(), message: 'ok' },
+        readonly: false, is_default_llm: id === 'openai', llm_fallback_order: null, paused: false, author: 'Thales CERT', fields: [], ...extra });
+    let order;
+    const connectors = () => [
+        ai('anthropic', { llm_fallback_order: order.includes('anthropic') ? order.indexOf('anthropic') + 1 : null }),
+        ai('gemini', { llm_fallback_order: order.includes('gemini') ? order.indexOf('gemini') + 1 : null }),
+        ai('local_llm'),
+        ai('ollama', { status: 'partial', llm_fallback_order: order.includes('ollama') ? order.indexOf('ollama') + 1 : null }),
+        ai('openai'),
+    ];
+    const panel = () => cy.get('[data-testid="ai-fallback-order"]', { timeout: 20000 });
+    const steps = () => panel().find('ol > li');
+
+    beforeEach(() => {
+        cy.on('uncaught:exception', () => false);
+        order = ['anthropic'];
+        cy.intercept('GET', '/api/auth/user', { statusCode: 200, body: USER });
+        cy.intercept('GET', '/api/auth/profile', { statusCode: 200, body: { theme: '', preferences: {}, avatar_color: null } });
+        cy.intercept('GET', '/api/connectors/', (req) => req.reply({ statusCode: 200, body: connectors() }));
+        cy.intercept('POST', '/api/connectors/llm-fallback-order/', (req) => {
+            order = req.body.order;
+            req.reply({ statusCode: 200, body: connectors() });
+        }).as('saveOrder');
+        cy.visit('/#/connectors', { onBeforeLoad: (win) => win.document.cookie = 'session_active=1' });
+    });
+
+    it('shows the default AI first, the ranked ones, and the local AI last', () => {
+        steps().should('have.length', 3);
+        steps().eq(0).should('contain', 'OpenAI').and('contain', 'default AI');
+        steps().eq(1).should('contain', 'Anthropic');
+        steps().eq(2).should('contain', 'Local AI').and('contain', 'always last');
+        cy.get('[data-testid="fallback-ai-badge"]').should('have.length', 1).and('contain', 'Fallback #1');
+    });
+
+    it('adds a configured AI at the end, and offers neither the default, the local nor an unconfigured one', () => {
+        panel().find('[role="combobox"]').click();
+        cy.get('li[role="option"]').then(($options) => {
+            expect([...$options].map((o) => o.textContent)).to.deep.equal(['Gemini']);
+        });
+        cy.contains('li[role="option"]', 'Gemini').click();
+        panel().contains('button', 'Add as fallback #2').click();
+        cy.wait('@saveOrder').its('request.body').should('deep.equal', { order: ['anthropic', 'gemini'] });
+        steps().eq(2).should('contain', 'Gemini');
+        cy.get('[data-testid="fallback-ai-badge"]').should('have.length', 2);
+    });
+
+    it('moves an AI up and removes one, each change saving the whole order', () => {
+        order = ['anthropic', 'gemini'];
+        cy.reload();
+        cy.get('button[aria-label="Move Gemini up"]', { timeout: 20000 }).click();
+        cy.wait('@saveOrder').its('request.body').should('deep.equal', { order: ['gemini', 'anthropic'] });
+        steps().eq(1).should('contain', 'Gemini');
+        cy.get('button[aria-label="Move Gemini up"]').should('be.disabled');
+        cy.get('button[aria-label="Remove Anthropic from the fallback order"]').click();
+        cy.wait('@saveOrder').its('request.body').should('deep.equal', { order: ['gemini'] });
+        steps().should('have.length', 3);
+    });
+
+    it('marks a ranked AI that is not configured as skipped', () => {
+        order = ['ollama', 'anthropic'];
+        cy.reload();
+        steps().eq(1).should('contain', 'Ollama').and('contain', 'Not configured: skipped');
+        steps().eq(2).should('contain', 'Anthropic').and('not.contain', 'skipped');
+    });
+});

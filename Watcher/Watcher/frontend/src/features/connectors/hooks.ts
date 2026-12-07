@@ -64,6 +64,19 @@ export function useSetDefaultLlm() {
     });
 }
 
+/** Saves the whole AI fallback order; the answer is every connector, so the list is replaced at once. */
+export function useSetLlmFallbackOrder() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (order: string[]) => api.setLlmFallbackOrder(order),
+        onSuccess: (connectors) => {
+            queryClient.setQueryData<Connector[]>(CONNECTORS_KEY, connectors);
+            notifySuccess('AI fallback order saved');
+        },
+        onError: notifyError,
+    });
+}
+
 export function usePauseConnector() {
     const replace = useReplaceInCache();
     return useMutation({
