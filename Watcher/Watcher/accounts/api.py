@@ -5,6 +5,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from django.http import Http404, HttpResponse
 from knox.models import AuthToken
+from django.contrib.auth.models import update_last_login
 from django.contrib.auth.signals import user_logged_out
 from .core import AVATAR_MAX_BYTES, InvalidAvatarImage, clear_auth_cookies, process_avatar_image, set_auth_cookies, upload_config
 from .serializers import UserSerializer, LoginSerializer, UserPasswordChangeSerializer, UserProfileSerializer
@@ -20,6 +21,7 @@ class LoginAPI(generics.GenericAPIView):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.validated_data
+        update_last_login(None, user)  # a Knox sign-in is not a Django one: "Last login" of the administration would stay empty
         token = AuthToken.objects.create(user)[1]
         response = Response({
             "user": UserSerializer(user, context=self.get_serializer_context()).data,

@@ -19,13 +19,26 @@ def health_check(plain):
     url = plain('CYBER_WATCH_EPSS_API_URL')
     if not url:
         return {'success': False, 'message': 'EPSS API URL not configured (CVEs get no EPSS score)'}
-    try:
-        # A well-known CVE: the answer holds its score when the service works
-        resp = requests.get(url, params={'cve': 'CVE-2021-44228'}, timeout=5)
+    # A well-known CVE: the answer holds its score when the service works. The service is sometimes slow: two tries, 10 s each.
+    reason = ''
+    for _ in range(2):
+        try:
+            resp = requests.get(url, params={'cve': 'CVE-2021-44228'}, timeout=10)
+        except requests.exceptions.Timeout:
+            reason = 'No answer from the EPSS service in 10 seconds (slow, or blocked by a firewall or a proxy)'
+            continue
+        except requests.exceptions.RequestException as exc:
+            reason = f'The EPSS service cannot be reached: {exc}'
+            continue
+        if resp.status_code == 429:
+            return {'success': False, 'message': 'HTTP 429: the EPSS service limits its requests, try again in a few minutes'}
         if resp.status_code != 200:
-            return {'success': False, 'message': f'HTTP {resp.status_code}'}
-        if not (resp.json().get('data') or []):
-            return {'success': False, 'message': 'The service answered without a score'}
+            return {'success': False, 'message': f'HTTP {resp.status_code} from the EPSS service'}
+        try:
+            has_score = bool(resp.json().get('data'))
+        except ValueError:
+            has_score = False
+        if not has_score:
+            return {'success': False, 'message': 'The EPSS service answered without a score (not the expected format)'}
         return {'success': True, 'message': f'EPSS API reachable at {url}'}
-    except Exception as exc:
-        return {'success': False, 'message': str(exc)}
+    return {'success': False, 'message': reason}

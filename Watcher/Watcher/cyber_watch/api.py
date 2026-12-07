@@ -1,7 +1,7 @@
 from datetime import timedelta
 
-from django.db.models import Count, Exists, IntegerField, Max, OuterRef, Prefetch, Q, Subquery, Value
-from django.db.models.functions import Coalesce, Concat, TruncDate
+from django.db.models import CharField, Count, Exists, IntegerField, Max, OuterRef, Prefetch, Q, Subquery, Value
+from django.db.models.functions import Cast, Coalesce, Concat, TruncDate
 from django.utils import timezone
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
@@ -96,7 +96,39 @@ class VisitorsSeeTheTopCves(permissions.DjangoModelPermissionsOrAnonReadOnly):
             and params.get('page', '1') == '1'
             and not params.get('matched')
             and not params.get('search')
+            and not params.get('product')
+            and not params.get('epss_min')
         )
+
+
+def vulnerability_filters(queryset, params):
+    """
+    The filters on what a CVE is, for the list of CVEs and for the matches (through their CVE): ?severity=CRITICAL,HIGH (or "none"),
+    ?exploited=yes|no, ?epss_min=0.1 (0 to 1), ?product=text (in the vendors and products).
+    """
+    severity = [s.strip().upper() for s in params.get('severity', '').split(',') if s.strip()]
+    if severity:
+        condition = Q(severity__in=[s for s in severity if s in SEVERITIES])
+        if 'NONE' in severity:
+            condition |= Q(severity='')
+        queryset = queryset.filter(condition)
+    if params.get('exploited') in ('yes', 'no'):
+        queryset = queryset.filter(exploited=params['exploited'] == 'yes')
+    try:
+        epss_min = float(params.get('epss_min', ''))
+    except ValueError:
+        epss_min = None
+    if epss_min is not None:
+        queryset = queryset.filter(epss__gte=epss_min)
+    product = params.get('product', '').strip()
+    if product:
+        queryset = queryset.annotate(
+            product_text=Concat(Cast('vendors', CharField()), Value(' '), Cast('products', CharField()), output_field=CharField())
+        ).filter(product_text__icontains=product)
+    return queryset
+
+
+VULNERABILITY_PARAMS = ('severity', 'exploited', 'epss_min', 'product')
 
 
 class CVEAlertViewSet(BulkActionMixin, viewsets.ModelViewSet):
@@ -121,23 +153,16 @@ class CVEAlertViewSet(BulkActionMixin, viewsets.ModelViewSet):
         if self.action != 'list':
             return queryset
         queryset = by_status(queryset, params)
-        severity = [s.strip().upper() for s in params.get('severity', '').split(',') if s.strip()]
-        if severity:
-            condition = Q(severity__in=[s for s in severity if s in SEVERITIES])
-            if 'NONE' in severity:
-                condition |= Q(severity='')
-            queryset = queryset.filter(condition)
+        queryset = vulnerability_filters(queryset, params)
         queryset = since(queryset, params, 'published')
         # ?kind=cve|advisory: the CVEs, or the other advisories of the source (OSV, GHSA, PYSEC...), which are not CVEs
         if params.get('kind') == 'cve':
             queryset = queryset.filter(cve_id__startswith='CVE-')
         elif params.get('kind') == 'advisory':
             queryset = queryset.exclude(cve_id__startswith='CVE-')
-        if params.get('exploited') in ('yes', 'no'):
-            queryset = queryset.filter(exploited=params['exploited'] == 'yes')
         search = params.get('search', '').strip()
         if search:
-            queryset = queryset.filter(Q(cve_id__icontains=search) | Q(description__icontains=search))
+            queryset = queryset.filter(Q(cve_id__icontains=search) | Q(description__icontains=search) | Q(title__icontains=search))
         if params.get('matched') in ('yes', 'no'):
             matched = Exists(WatchRuleHit.objects.filter(hit_type='cve', object_id=OuterRef('cve_id')))
             queryset = queryset.filter(matched if params['matched'] == 'yes' else ~matched)
@@ -285,6 +310,10 @@ class WatchRuleHitViewSet(BulkActionMixin, viewsets.ModelViewSet):
         if params.get('hit_type') in dict(WatchRuleHit.HIT_TYPE_CHOICES):
             queryset = queryset.filter(hit_type=params['hit_type'])
         queryset = since(queryset, params, 'hit_at')
+        if any(params.get(p) for p in VULNERABILITY_PARAMS):
+            # What the CVE is (severity, KEV, EPSS, product): the hits of the CVEs that answer, never the victims
+            cves = vulnerability_filters(CVEAlert.objects.all(), params).values('cve_id')
+            queryset = queryset.filter(hit_type='cve', object_id__in=cves)
         search = params.get('search', '').strip()
         if search:
             queryset = queryset.filter(
@@ -294,6 +323,12 @@ class WatchRuleHitViewSet(BulkActionMixin, viewsets.ModelViewSet):
 
     def bulk_label(self, obj):
         return obj.object_id.replace('::', ' · ')
+
+    @action(detail=False, methods=['get'])
+    def rules(self, request):
+        """The rules that have matches [{id, name}]: the menu of the filter, for whoever sees the matches (not only the rules)."""
+        rows = WatchRule.objects.filter(pk__in=WatchRuleHit.objects.values('rule_id')).order_by('name').values('id', 'name')
+        return Response(list(rows))
 
     def list(self, request, *args, **kwargs):
         queryset = self.filter_queryset(self.get_queryset())

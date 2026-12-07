@@ -198,6 +198,25 @@ function ChannelPanel({ type, channel, setting }: { type: NotificationType; chan
                     }
                     label={<Typography variant="body2">Send this notification on {name}</Typography>}
                 />
+                {type.ticket_aware && (channel === 'slack' || channel === 'citadel') && (
+                    <Box>
+                        <FormControlLabel
+                            control={
+                                <Checkbox
+                                    size="small"
+                                    checked={setting.notify_if_ticket ?? true}
+                                    disabled={update.isPending}
+                                    onChange={(e) => update.mutate({ typeId: type.id, channel, notify_if_ticket: e.target.checked })}
+                                />
+                            }
+                            label={<Typography variant="body2">Notify even when a TheHive case exists</Typography>}
+                        />
+                        <Typography variant="caption" color="text.secondary" component="p" sx={{ ml: 4 }}>
+                            Unticked: when TheHive has a case for the website&apos;s ticket, only the case gets a comment. If TheHive cannot be reached, the
+                            message is sent.
+                        </Typography>
+                    </Box>
+                )}
                 {channel === 'email' && (
                     <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                         Goes to the users subscribed to email for this module. The layout of the email is fixed; its subject can be changed below.

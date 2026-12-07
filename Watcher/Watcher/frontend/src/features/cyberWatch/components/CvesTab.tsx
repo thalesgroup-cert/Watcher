@@ -17,7 +17,7 @@ import { countOf, SearchField } from '../../../ui/SearchField';
 import { ActiveFilters } from '../../../ui/ActiveFilters';
 import { BULK_MAX_ITEMS, SelectionBar } from '../../../ui/SelectionBar';
 import { useBulk } from '../../bulk/useBulk';
-import { ARCHIVE_STATES, PERIODS, SEVERITIES, severityMeta } from '../catalog';
+import { ARCHIVE_STATES, EPSS_LEVELS, PERIODS, SEVERITIES, severityMeta } from '../catalog';
 import { CVE_BULK, useArchiveCve, useCves, useCyberStatistics } from '../hooks';
 import type { ArchiveState, Cve, CveFilters, Match, Period, SeverityFilter } from '../types';
 import { CveTable } from './tables';
@@ -41,15 +41,17 @@ export function readCveFilters(params: URLSearchParams): CveFilters {
         period: period && PERIODS.some((p) => p.value === period) ? period : '',
         matched: matched === 'yes' || matched === 'no' ? matched : '',
         exploited: exploited === 'yes' ? 'yes' : '',
+        epss: EPSS_LEVELS.some((l) => l.value && l.value === params.get('cepss')) ? (params.get('cepss') as string) : '',
+        product: params.get('cproduct') ?? '',
         kind: kind === 'advisory' || kind === 'all' ? kind : 'cve',
     };
 }
 
 export function cveFilterParams(f: CveFilters) {
-    return { cstatus: f.status === 'active' ? null : f.status, cq: f.search, csev: f.severity.join(','), cperiod: f.period, cmatched: f.matched, cexploited: f.exploited, ckind: f.kind === 'cve' ? null : f.kind, cpage: null };
+    return { cstatus: f.status === 'active' ? null : f.status, cq: f.search, csev: f.severity.join(','), cperiod: f.period, cmatched: f.matched, cexploited: f.exploited, cepss: f.epss, cproduct: f.product, ckind: f.kind === 'cve' ? null : f.kind, cpage: null };
 }
 
-export const NO_CVE_FILTERS: CveFilters = { status: 'active', search: '', severity: [], period: '', matched: '', exploited: '', kind: 'cve' };
+export const NO_CVE_FILTERS: CveFilters = { status: 'active', search: '', severity: [], period: '', matched: '', exploited: '', epss: '', product: '', kind: 'cve' };
 
 interface CvesTabProps {
     canChange: boolean;
@@ -87,7 +89,7 @@ export function CvesTab({ canChange, onOpenMatch }: CvesTabProps) {
     const bulkArchive = (archived: boolean) =>
         void bulk.update([...selected], { is_archived: archived }, archived ? 'CVEs - archive' : 'CVEs - restore').then((done) => done && clearSelection());
 
-    const isFiltered = filters.status !== 'active' || !!(filters.search || filters.severity.length || filters.period || filters.matched || filters.exploited || filters.kind !== 'cve');
+    const isFiltered = filters.status !== 'active' || !!(filters.search || filters.severity.length || filters.period || filters.matched || filters.exploited || filters.epss || filters.product || filters.kind !== 'cve');
     const kpi = (patch: Partial<CveFilters>) => {
         const target = { ...NO_CVE_FILTERS, ...patch };
         return {
@@ -176,6 +178,14 @@ export function CvesTab({ canChange, onOpenMatch }: CvesTabProps) {
                             <MenuItem value="">Any</MenuItem>
                             <MenuItem value="yes">Exploited in the wild</MenuItem>
                         </TextField>
+                        <TextField select size="small" label="EPSS" value={filters.epss} onChange={(e) => setFilters({ epss: e.target.value })} sx={{ minWidth: 140 }} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+                            {EPSS_LEVELS.map((l) => (
+                                <MenuItem key={l.value || 'any'} value={l.value}>
+                                    {l.label}
+                                </MenuItem>
+                            ))}
+                        </TextField>
+                        <SearchField value={filters.product} onChange={(product) => setFilters({ product })} placeholder="Vendor or product…" ariaLabel="Filter on vendor or product" />
                         {isFiltered && (
                             <Button size="small" color="inherit" startIcon={<FilterAltOffOutlined />} onClick={() => update(cveFilterParams(NO_CVE_FILTERS))} sx={{ color: 'text.secondary' }}>
                                 Clear
@@ -187,6 +197,8 @@ export function CvesTab({ canChange, onOpenMatch }: CvesTabProps) {
                                 filters.period && { key: 'period', label: 'Published', value: PERIODS.find((p) => p.value === filters.period)?.label ?? filters.period, onRemove: () => setFilters({ period: '' }) },
                                 filters.matched && { key: 'matched', label: 'Watch rules', value: filters.matched === 'yes' ? 'Matched by a rule' : 'Not matched', onRemove: () => setFilters({ matched: '' }) },
                                 filters.exploited && { key: 'exploited', label: 'Exploitation', value: 'Exploited in the wild', onRemove: () => setFilters({ exploited: '' }) },
+                                filters.epss && { key: 'epss', label: 'EPSS', value: EPSS_LEVELS.find((l) => l.value === filters.epss)?.label ?? filters.epss, onRemove: () => setFilters({ epss: '' }) },
+                                filters.product && { key: 'product', label: 'Product', value: filters.product, onRemove: () => setFilters({ product: '' }) },
                                 filters.kind !== 'cve' && { key: 'kind', label: 'Type', value: filters.kind === 'advisory' ? 'Other advisories' : 'CVEs and advisories', onRemove: () => setFilters({ kind: 'cve' }) },
                             ]}
                         />

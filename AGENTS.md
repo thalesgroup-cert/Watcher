@@ -193,7 +193,7 @@ docker compose exec \
 ```
 All 113 migrations applied cleanly (one harmless warning: `threats_watcher.Source.url` — `mysql.W003`, a unique `CharField` over MySQL's 255-byte index limit — pre-existing, not something this deployment caused). `createsuperuser` is interactive by default (`make superuser` just runs it with no flags) — use `--noinput` + the three `DJANGO_SUPERUSER_*` env vars instead when scripting this, same as any Django project.
 
-`populate_db` (`threats_watcher/management/commands/populate_db.py`) is the **only** custom management command in the project. It **prints nothing to stdout** (it logs via `logging.getLogger('watcher')`, not `print`/`self.stdout.write`) — a silent run is success, not failure; confirm with `manage.py shell -c "from threats_watcher.models import BannedWord, Source; print(BannedWord.objects.count(), Source.objects.count())"` (104 banned words / 217 RSS sources seeded from `threats_watcher/datas/*.csv` on this run), plus two default Groups (`Analysts Group`, `Analysts Read Only Group`).
+`populate_db` (`common/management/commands/populate_db.py`) is the **only** custom management command in the project. It **prints nothing to stdout** (it logs via `logging.getLogger('watcher')`, not `print`/`self.stdout.write`) — a silent run is success, not failure; confirm with `manage.py shell -c "from threats_watcher.models import BannedWord, Source; print(BannedWord.objects.count(), Source.objects.count())"` (104 banned words / 217 RSS sources seeded from `threats_watcher/datas/*.csv` on this run), plus two default Groups (`Analysts Group`, `Analysts Read Only Group`).
 
 ### 5. Verify
 

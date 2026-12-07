@@ -63,6 +63,7 @@ describe('Cyber Watch', () => {
       const rows = objectId ? MATCHES.filter((m) => m.object_id === objectId) : rule ? MATCHES.filter((m) => String(m.rule) === String(rule)) : MATCHES;
       req.reply({ statusCode: 200, body: page(rows) });
     }).as('matches');
+    cy.intercept('GET', `${API}watch-rule-hits/rules/`, { statusCode: 200, body: [{ id: 1, name: 'Edge devices' }, { id: 2, name: 'Healthcare sector' }] });
     cy.intercept('GET', `${API}watch-rule-hits/21/`, { statusCode: 200, body: MATCHES[0] });
     cy.intercept('GET', `${API}watch-rule-hits/22/`, { statusCode: 200, body: MATCHES[1] });
     cy.intercept('GET', `${API}cves/?*`, { statusCode: 200, body: page(CVES) }).as('cves');
@@ -253,22 +254,51 @@ describe('Cyber Watch', () => {
       cy.get('[data-testid="cve-row"]').first().click();
       cy.get('.MuiDrawer-paper').within(() => {
         cy.contains('h3', 'Exploitation').closest('section').within(() => {
-          cy.contains('Yes, in the CISA catalogue of exploited vulnerabilities since');
+          cy.contains('CISA KEV').parent().should('contain', 'Yes').and('contain', 'added');
           cy.contains('Fix by');
           cy.contains('Known to be used by ransomware groups');
-          cy.contains('94 % chance of being exploited in the next 30 days (EPSS), more likely than 99 % of the CVEs');
         });
+        cy.contains('h3', 'Score').closest('section').contains('94 %');
       });
+    });
+
+    it('gives the VOC the facts of the sheet, and the filters', () => {
+      const ENRICHED = {
+        ...CVES[0], title: 'Example Server RCE', aliases: ['GHSA-aaaa-bbbb-cccc'], epss: 0.00175, epss_percentile: 0.52,
+        cvss_metrics: [{ version: '3.1', score: 9.8, severity: 'CRITICAL', vector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H' }, { version: '4.0', score: 9.3, severity: 'CRITICAL', vector: 'CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N' }],
+        vendors: ['Example'], products: ['Example Server'], cwes: ['CWE-78'], ssvc: { exploitation: 'active' }, remediation: 'Update to 2.0.1',
+        kev_action: 'Apply the updates', references: [{ url: 'https://example.com/poc', type: 'exploit' }],
+      };
+      cy.intercept('GET', `${API}cves/1/`, { statusCode: 200, body: ENRICHED });
+      cy.get('[data-testid="cve-row"]').first().click();
+      cy.get('.MuiDrawer-paper').within(() => {
+        cy.contains('Example Server RCE');
+        cy.contains('CVSS 3.1').parent().should('contain', 'Critical - 9.8');
+        cy.contains('CVSS 4.0').parent().should('contain', 'Critical - 9.3');
+        cy.contains('CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H');
+        cy.contains('0.00175 = 0.18 %'); // the decimal and the percentage, as the VOC writes them
+        cy.contains('52 % of the CVEs score lower');
+        cy.contains('CWE-78');
+        cy.contains('Update to 2.0.1');
+        cy.contains('Public exploit').parent().should('contain', 'https://example.com/poc');
+      });
+      // The filters of the toolbar are the ones of the API
+      cy.get('body').type('{esc}');
+      cy.contains('.MuiTextField-root', 'EPSS').click();
+      cy.contains('li', '10 % or more').click();
+      cy.get('@cves.all').should((calls) => expect(calls.at(-1).request.url).to.include('epss_min=0.1'));
+      cy.get('input[aria-label="Filter on vendor or product"]').type('netscaler');
+      cy.get('@cves.all').should((calls) => expect(calls.at(-1).request.url).to.include('product=netscaler'));
     });
 
     it('says plainly when a CVE is not exploited and not scored yet', () => {
       cy.intercept('GET', `${API}cves/3/`, { statusCode: 200, body: CVES[2] });
       cy.get('[data-testid="cve-row"]').eq(2).click();
       cy.get('.MuiDrawer-paper', { timeout: 20000 }).contains('h3', 'Exploitation').closest('section').within(() => {
-        cy.contains('Not in the CISA catalogue of exploited vulnerabilities');
-        cy.contains('Not scored yet (EPSS)');
+        cy.contains('CISA KEV').parent().should('contain', 'No');
         cy.contains('Ransomware').should('not.exist');
       });
+      cy.get('.MuiDrawer-paper').contains('h3', 'Score').closest('section').contains('Not scored yet');
     });
   });
 

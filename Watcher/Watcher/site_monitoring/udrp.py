@@ -248,11 +248,13 @@ def notify_udrp_decision(site, decision):
     ticket = site.ticket_id or 'N/A'
     label = "favourable (Transfer/Cancel)" if decision == 'won' else "unfavourable (Denied)"
     domain_sanitized = site.domain_name.replace('.', '[.]')
+    from common.utils.update_thehive import CaseGate
+    gate = CaseGate('udrp_decision', site.ticket_id)
 
     channels = (
         ('TheHive', lambda: _notify_thehive(site, domain_sanitized, today, ticket, label)),
-        ('Slack', lambda: _notify_slack(domain_sanitized, today, ticket, label)),
-        ('Citadel', lambda: _notify_citadel(domain_sanitized, today, ticket, label)),
+        ('Slack', lambda: _notify_slack(domain_sanitized, today, ticket, label, gate)),
+        ('Citadel', lambda: _notify_citadel(domain_sanitized, today, ticket, label, gate)),
         ('Email', lambda: _notify_email(site, decision, label, today, domain_sanitized)),
     )
     # One failing channel must not stop the next ones, nor the caller that still has to save and queue the transfer.
@@ -324,24 +326,36 @@ def _udrp_context(domain_sanitized, today, ticket, label):
     }
 
 
-def _notify_slack(domain_sanitized, today, ticket, label):
+def _room_skipped(channel, gate, domain_sanitized):
+    """True (reported and logged) when a TheHive case keeps the UDRP message out of the room on this channel."""
+    from common.utils.job_log import report_channel
+    from common.utils.update_thehive import CASE_SKIPPED
+
+    if gate is None or not gate.skips(channel):
+        return False
+    report_channel(channel, CASE_SKIPPED)
+    logger.info("UDRP decision not sent on %s for %s: a TheHive case exists.", channel, domain_sanitized)
+    return True
+
+
+def _notify_slack(domain_sanitized, today, ticket, label, gate=None):
     from common.utils.send_slack_messages import send_slack_message
     from connectors.core import get_slack_config
     from connectors.notifications import is_enabled, render_message
 
-    if not is_enabled('udrp_decision', 'slack'):
+    if not is_enabled('udrp_decision', 'slack') or _room_skipped('slack', gate, domain_sanitized):
         return
 
     content = render_message('udrp_decision', 'slack', _udrp_context(domain_sanitized, today, ticket, label))
     send_slack_message(content, get_slack_config()['channel'], app_name='udrp_checker')
 
 
-def _notify_citadel(domain_sanitized, today, ticket, label):
+def _notify_citadel(domain_sanitized, today, ticket, label, gate=None):
     from common.utils.send_citadel_messages import send_citadel_message
     from connectors.core import get_citadel_config
     from connectors.notifications import is_enabled, render_message
 
-    if not is_enabled('udrp_decision', 'citadel'):
+    if not is_enabled('udrp_decision', 'citadel') or _room_skipped('citadel', gate, domain_sanitized):
         return
 
     formatted_body = render_message('udrp_decision', 'citadel', _udrp_context(domain_sanitized, today, ticket, label))

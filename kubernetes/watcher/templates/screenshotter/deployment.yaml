@@ -35,6 +35,8 @@ spec:
           env:
             - name: SCREENSHOT_PROXY
               value: {{ .Values.screenshotter.proxy | quote }}
+            - name: SCREENSHOT_IGNORE_HTTPS_ERRORS
+              value: {{ .Values.screenshotter.ignoreHttpsErrors | default false | quote }}
             - name: SCREENSHOT_USER_AGENT
               value: {{ .Values.screenshotter.userAgent | quote }}
             - name: SCREENSHOT_MAX_HEIGHT

@@ -4,6 +4,7 @@ import EditOutlined from '@mui/icons-material/EditOutlined';
 import StarRounded from '@mui/icons-material/StarRounded';
 import WifiTethering from '@mui/icons-material/WifiTethering';
 import { getErrorMessage } from '../../../api/client';
+import { clickableCardSx, isInsideControl } from '../../../ui/clickableCard';
 import { useSetDefaultLlm, useTestConnector } from '../hooks';
 import type { Connector, TestResult } from '../types';
 import { checkedText, connectorLight, StateIcon, useLight } from './State';
@@ -13,10 +14,13 @@ const RESULT_TIMEOUT_MS = 10_000;
 
 interface ConnectorCardProps {
     connector: Connector;
+    /** The card, anywhere: opens the connector on its Overview. */
+    onOpen: (connector: Connector) => void;
+    /** The Edit button: opens the connector on its Configuration. */
     onEditClick: (connector: Connector) => void;
 }
 
-export function ConnectorCard({ connector, onEditClick }: ConnectorCardProps) {
+export function ConnectorCard({ connector, onOpen, onEditClick }: ConnectorCardProps) {
     const [testResult, setTestResult] = useState<TestResult | null>(null);
     const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
     const test = useTestConnector();
@@ -44,7 +48,20 @@ export function ConnectorCard({ connector, onEditClick }: ConnectorCardProps) {
     const detail = connector.health?.message ? ` ${connector.health.message}` : '';
 
     return (
-        <Card data-light={light} sx={{ height: '100%', display: 'flex', flexDirection: 'column', textAlign: 'center' }}>
+        <Card
+            data-light={light}
+            data-testid={`connector-card-${connector.id}`}
+            tabIndex={0}
+            aria-label={`${connector.name}: open its overview`}
+            onClick={(e) => {
+                if (!isInsideControl(e.target)) onOpen(connector);
+            }}
+            onKeyDown={(e) => {
+                // Enter on the card itself, not on a button inside it
+                if (e.key === 'Enter' && e.target === e.currentTarget) onOpen(connector);
+            }}
+            sx={{ height: '100%', display: 'flex', flexDirection: 'column', textAlign: 'center', ...clickableCardSx }}
+        >
             <CardContent sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', py: 3 }}>
                 <Box sx={{ mb: 2, height: 72, minWidth: 72, maxWidth: 144, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <ConnectorLogo connector={connector} size={72} />
@@ -104,7 +121,10 @@ export function ConnectorCard({ connector, onEditClick }: ConnectorCardProps) {
                     size="small"
                     variant="contained"
                     startIcon={<EditOutlined fontSize="small" />}
-                    onClick={() => onEditClick(connector)}
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        onEditClick(connector);
+                    }}
                 >
                     {connector.readonly ? 'View' : 'Edit'}
                 </Button>

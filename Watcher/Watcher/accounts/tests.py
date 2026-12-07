@@ -285,6 +285,50 @@ class AvatarAPITest(APITestCase):
         self.assertEqual(TimelineEventSerializer(event).data['avatar'], config)
 
 
+class UserAdminTest(TestCase):
+    """The user list of the administration: last login, open sessions and the filter on the last login."""
+
+    def setUp(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        now = timezone.now()
+        self.admin = User.objects.create_superuser('admin_col', 'a@example.com', 'pass12345')
+        self.admin.last_login = now
+        self.admin.save()
+        self.client.force_login(self.admin)
+        self.never = User.objects.create_user('col_never', 'n@example.com', 'pass')
+        self.recent = User.objects.create_user('col_recent', 'r@example.com', 'pass')
+        self.old = User.objects.create_user('col_old', 'o@example.com', 'pass')
+        User.objects.filter(pk=self.recent.pk).update(last_login=now - timedelta(hours=2))
+        User.objects.filter(pk=self.old.pk).update(last_login=now - timedelta(days=90))
+
+    def _names(self, **params):
+        response = self.client.get('/admin/auth/user/', params)
+        self.assertEqual(response.status_code, 200)
+        return {row.username for row in response.context['cl'].result_list}
+
+    def test_the_list_has_the_last_login_and_the_open_sessions(self):
+        AuthToken.objects.create(self.recent)
+        AuthToken.objects.create(self.recent)
+        response = self.client.get('/admin/auth/user/')
+        self.assertContains(response, 'Last login')
+        self.assertContains(response, 'Never')
+        self.assertContains(response, 'Open sessions')
+        found = {row.username: row._open_sessions for row in response.context['cl'].result_list}
+        self.assertEqual((found['col_recent'], found['col_never']), (2, 0))
+
+    def test_an_expired_session_is_not_open(self):
+        from datetime import timedelta
+        AuthToken.objects.create(self.recent, expiry=timedelta(seconds=-1))
+        found = {row.username: row._open_sessions for row in self.client.get('/admin/auth/user/').context['cl'].result_list}
+        self.assertEqual(found['col_recent'], 0)
+
+    def test_the_filter_on_the_last_login(self):
+        self.assertEqual(self._names(last_login_in='never') & {'col_never', 'col_recent', 'col_old'}, {'col_never'})
+        self.assertEqual(self._names(last_login_in='day') & {'col_never', 'col_recent', 'col_old'}, {'col_recent'})
+        self.assertEqual(self._names(last_login_in='older') & {'col_never', 'col_recent', 'col_old'}, {'col_old'})
+
+
 class KnoxCookieAuthTest(APITestCase):
     """The browser keeps its Knox token in an httpOnly cookie; scripts keep using the Authorization header."""
 
@@ -304,6 +348,31 @@ class KnoxCookieAuthTest(APITestCase):
         self.assertEqual(token_cookie['samesite'], 'Strict')
         self.assertFalse(indicator['httponly'])
         self.assertEqual(token_cookie.value, response.json()['token'])
+
+    def test_signing_in_sets_the_last_login_of_the_administration(self):
+        self.assertIsNone(self.user.last_login)
+        self.login()
+        self.user.refresh_from_db()
+        self.assertIsNotNone(self.user.last_login)
+
+    def test_a_refused_sign_in_says_who_and_why_in_the_access_log_and_never_the_password(self):
+        with self.assertLogs('watcher.access', level='WARNING') as logged:
+            self.client.post('/api/auth/login', {'username': 'cookie-user', 'password': 'secret-wrong'}, format='json')
+        text = ' '.join(logged.output)
+        self.assertIn("'cookie-user'", text)
+        self.assertIn('incorrect credentials', text)
+        self.assertNotIn('secret-wrong', text)
+
+    def test_an_inactive_account_is_told_apart_in_the_log(self):
+        User.objects.filter(pk=self.user.pk).update(is_active=False)
+        with self.assertLogs('watcher.access', level='WARNING') as logged:
+            self.login()
+        self.assertIn('not active', ' '.join(logged.output))
+
+    def test_a_refused_sign_in_leaves_it_empty(self):
+        self.client.post('/api/auth/login', {'username': 'cookie-user', 'password': 'wrong'}, format='json')
+        self.user.refresh_from_db()
+        self.assertIsNone(self.user.last_login)
 
     def test_the_cookie_is_secure_only_when_the_request_is(self):
         self.assertFalse(self.login().cookies[KNOX_COOKIE]['secure'])
@@ -372,6 +441,8 @@ class KnoxCookieAuthTest(APITestCase):
         self.assertEqual(response.url, '/?sso=1')
         self.assertTrue(response.cookies[KNOX_COOKIE]['httponly'])
         self.assertEqual(AuthToken.objects.filter(user=self.user).count(), 1)
+        self.user.refresh_from_db()
+        self.assertIsNotNone(self.user.last_login)
 
 
 def _picture(size=(600, 400), image_format='PNG', mode='RGB'):

@@ -1,5 +1,6 @@
 import logging
 
+from django.contrib.auth.models import update_last_login
 from django.middleware.csrf import get_token
 from django.shortcuts import redirect
 from mozilla_django_oidc.views import OIDCAuthenticationCallbackView
@@ -23,6 +24,7 @@ class SSOCallbackView(OIDCAuthenticationCallbackView):
             logger.error("OIDC: user is not authenticated")
             return self.login_failure()
 
+        update_last_login(None, user)
         _, raw_token = AuthToken.objects.create(user)
         logger.info('OIDC SSO: Knox token issued for user %s', user.username)
 

@@ -157,6 +157,8 @@ describe('Errors and empty lists', () => {
   describe('an address the app does not know', () => {
     beforeEach(() => {
       quiet();
+      // The connectors answer arrays: the catch-all above answers an object, which crashed the page the test goes back to
+      cy.intercept('GET', '/api/connectors/**', { statusCode: 200, body: [] });
       cy.visit('/#/no/such/page', { onBeforeLoad: (win) => win.document.cookie = 'session_active=1' });
     });
 

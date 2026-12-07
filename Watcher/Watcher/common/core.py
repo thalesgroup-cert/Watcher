@@ -27,7 +27,10 @@ from .utils import job_log
 from .mail_template.base import dns_source
 from .utils.job_log import job_count, logged_job, note_channel, report_channel, reported_notification, run_channel
 from .utils import expiry_alerts, expiry_check, registration_actions
-from .utils.update_thehive import search_thehive_for_ticket_id, update_existing_alert_case, create_new_alert, search_thehive_for_observable
+from .utils.update_thehive import (
+    CASE_SKIPPED, CaseGate, search_thehive_for_ticket_id, update_existing_alert_case, create_new_alert,
+    search_thehive_for_observable,
+)
 from connectors.core import get_thehive_config, get_slack_config, get_citadel_config
 from connectors.core import record_event
 from connectors.notifications import digest, email_subject, find_type, is_enabled, render_message, render_per_alert, render_thehive_title, thehive_meta
@@ -718,6 +721,35 @@ def _send_channel(type_id, channel, app_name, send, context=None):
     _deliver(type_id, channel, app_name, send)
 
 
+def _send_room_channel(type_id, channel, app_name, send, context, gate):
+    """
+    `_send_channel` for Slack or Citadel, unless `gate` (a CaseGate, or None) keeps the message out of the room because a
+    TheHive case exists: then the channel is reported as skipped and nothing enters the digest. A channel that is off
+    is left to `_send_channel`, which reports it.
+    """
+    if gate is not None:
+        try:
+            skip = is_enabled(type_id, channel) and gate.skips(channel)
+        except Exception as exc:
+            # Any doubt: the room gets the message, as before
+            logger.error(f"Could not check the TheHive case of the {type_id} notification on {channel}: {exc}")
+            skip = False
+        if skip:
+            report_channel(channel, CASE_SKIPPED)
+            logger.info(f"{type_id} notification not sent on {channel} for {app_name}: a TheHive case exists")
+            return
+    _send_channel(type_id, channel, app_name, send, context=context)
+
+
+def _parent_site_ticket(subdomain):
+    """Ticket of the monitored website of the parent domain of a suspicious domain (as DNS Finder's TheHive alert)."""
+    extracted = tldextract.extract(subdomain)
+    if not extracted.suffix:
+        return None
+    parent_site = Site.objects.filter(domain_name=f"{extracted.domain}.{extracted.suffix}").first()
+    return parent_site.ticket_id if parent_site else None
+
+
 def _send_digest(key, items):
     """End of a job: the messages kept for a channel go one by one, or as a single one from the threshold on."""
     type_id, channel, app_name = key
@@ -789,6 +821,8 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
     api_key = _thehive_cfg['key']
 
     thehive_severity = ntype.thehive_meta.get('severity', 1)
+    # Set for a notification about a monitored website: may keep Slack/Citadel out of the room when a case exists
+    case_gate = None
 
     try:
         common_data = {}
@@ -866,6 +900,7 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                 'app_name': 'website_monitoring'
             }
 
+            case_gate = CaseGate(template_key, site.ticket_id)
             website_url = site.domain_name
             alert_id = alert_data.get('id', '-')
             email_body = get_site_monitoring_template(website_url, alert_id, alert_data, link_url=object_link)
@@ -1020,6 +1055,8 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                     )
 
             _send_channel('dns_finder', 'thehive', app_name, send_dns_finder_thehive)
+            # The case is the one of the parent domain's monitored website, looked up only if a channel needs it
+            case_gate = CaseGate(template_key, lambda: _parent_site_ticket(subdomain))
 
             source = context_data.get('source')
             if source in ('certstream_keyword', 'print_callback'):
@@ -1182,15 +1219,15 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
         if isinstance(email_body, str):
             email_body = clean_html_for_email(email_body)
 
-    _send_channel(template_key, 'slack', app_name, lambda: send_slack_message(
+    _send_room_channel(template_key, 'slack', app_name, lambda: send_slack_message(
         render_message(template_key, 'slack', slack_data), get_slack_config()['channel'], app_name,
-        attachments=slack_attachments), context=slack_data)
+        attachments=slack_attachments), slack_data, case_gate)
 
-    _send_channel(template_key, 'citadel', app_name, lambda: send_citadel_message(
+    _send_room_channel(template_key, 'citadel', app_name, lambda: send_citadel_message(
         content=citadel_content(template_key, citadel_data),
         room_id=get_citadel_config()['room_id'],
         app_name=common_data.get('app_name')
-    ), context=citadel_data)
+    ), citadel_data, case_gate)
 
     def send_thehive():
         formatted_title = render_thehive_title(template_key, common_data)

@@ -12,6 +12,14 @@ export type Period = '' | 'today' | '7d' | '30d';
 /** A CVE reference as cve.circl.lu gives it (OSV: {url, type}), or a bare URL. */
 export type Reference = string | { url: string; type?: string };
 
+/** One CVSS score of a CVE with its vector (the 3.x score first, then 4.0). */
+export interface CvssMetric {
+    version: string;
+    score: number | null;
+    severity: string;
+    vector: string;
+}
+
 export interface Cve {
     id: number;
     cve_id: string;
@@ -33,6 +41,21 @@ export interface Cve {
     /** EPSS: the probability (0 to 1) that it is exploited in the next 30 days, and the share of the CVEs it beats. */
     epss: number | null;
     epss_percentile: number | null;
+    /** What the enrichment adds (the full record of the source, the CISA catalogue). Empty until the CVE is enriched. */
+    title?: string;
+    cvss_metrics?: CvssMetric[];
+    cwes?: string[];
+    vendors?: string[];
+    products?: string[];
+    aliases?: string[];
+    /** CISA's SSVC reading: exploitation (none, poc, active), automatable, technical_impact. */
+    ssvc?: { exploitation?: string; automatable?: string; technical_impact?: string };
+    remediation?: string;
+    source_updated?: string | null;
+    kev_name?: string;
+    kev_action?: string;
+    kev_notes?: string;
+    enriched_at?: string | null;
 }
 
 export interface Victim {
@@ -45,6 +68,9 @@ export interface Victim {
     sector: string;
     attacked_at: string | null;
     url: string;
+    description?: string;
+    domain?: string;
+    data_size?: string;
     fetched_at: string;
     is_archived: boolean;
     hits_count: number;
@@ -56,6 +82,9 @@ export interface Group {
     description: string;
     source: string;
     first_seen: string | null;
+    aliases?: string[];
+    tools?: string[];
+    techniques?: string[];
     victim_count: number;
     last_attack_at: string | null;
 }
@@ -152,6 +181,9 @@ export interface MatchFilters {
     type: '' | HitType;
     rule: string;
     period: Period;
+    /** The least EPSS (0 to 1, as text) and a text in the vendors and products of the CVE behind the match. */
+    epss: string;
+    product: string;
 }
 
 export interface CveFilters {
@@ -162,6 +194,9 @@ export interface CveFilters {
     matched: '' | 'yes' | 'no';
     /** Exploited in the wild (CISA catalogue). */
     exploited: '' | 'yes';
+    /** The least EPSS (0 to 1, as text) and a text in the vendors and products. */
+    epss: string;
+    product: string;
     /** The CVEs (the default), the other advisories of the source (OSV, GHSA, Debian...), or both. */
     kind: 'cve' | 'advisory' | 'all';
 }

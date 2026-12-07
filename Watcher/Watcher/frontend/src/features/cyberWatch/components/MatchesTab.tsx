@@ -18,8 +18,8 @@ import { countOf, SearchField } from '../../../ui/SearchField';
 import { ActiveFilters } from '../../../ui/ActiveFilters';
 import { BULK_MAX_ITEMS, SelectionBar } from '../../../ui/SelectionBar';
 import { useBulk } from '../../bulk/useBulk';
-import { HIT_TYPES, PERIODS } from '../catalog';
-import { MATCH_BULK, useAllRules, useArchiveMatch, useCyberStatistics, useMatches } from '../hooks';
+import { EPSS_LEVELS, HIT_TYPES, PERIODS } from '../catalog';
+import { MATCH_BULK, useArchiveMatch, useCyberStatistics, useMatches, useMatchRules } from '../hooks';
 import type { ArchiveState, HitType, Match, MatchFilters, Period } from '../types';
 import { MatchDrawer } from './MatchDrawer';
 import { MatchTable } from './tables';
@@ -44,15 +44,17 @@ export function readMatchFilters(params: URLSearchParams): MatchFilters {
         type: type && HIT_TYPES.some((t) => t.value === type) ? type : '',
         rule: /^\d+$/.test(params.get('rule') ?? '') ? (params.get('rule') as string) : '',
         period: period && PERIODS.some((p) => p.value === period) ? period : '',
+        epss: EPSS_LEVELS.some((l) => l.value && l.value === params.get('epss')) ? (params.get('epss') as string) : '',
+        product: params.get('product') ?? '',
     };
 }
 
 /** URL changes for a set of match filters: defaults are left out, the page goes back to 1. */
 export function matchFilterParams(f: MatchFilters) {
-    return { status: f.status === 'active' ? null : f.status, q: f.search, type: f.type, rule: f.rule, period: f.period, page: null };
+    return { status: f.status === 'active' ? null : f.status, q: f.search, type: f.type, rule: f.rule, period: f.period, epss: f.epss, product: f.product, page: null };
 }
 
-export const NO_MATCH_FILTERS: MatchFilters = { status: 'active', search: '', type: '', rule: '', period: '' };
+export const NO_MATCH_FILTERS: MatchFilters = { status: 'active', search: '', type: '', rule: '', period: '', epss: '', product: '' };
 
 interface MatchesTabProps {
     canChange: boolean;
@@ -75,7 +77,7 @@ export function MatchesTab({ canChange, canSeeRules, onOpenTarget, onOpenRule, o
     const matchId = Number(params.get('match')) || null;
 
     const { data: stats } = useCyberStatistics();
-    const { data: rules = [] } = useAllRules(canSeeRules);
+    const { data: rules = [] } = useMatchRules();
     const list = useMatches(filters, { page, pageSize, ordering });
     const rows = list.data?.results ?? [];
     const archive = useArchiveMatch();
@@ -98,7 +100,7 @@ export function MatchesTab({ canChange, canSeeRules, onOpenTarget, onOpenRule, o
             .update(selectedIds, { is_archived: archived }, archived ? 'Watch rule matches - archive' : 'Watch rule matches - back to review')
             .then((done) => done && clearSelection());
 
-    const isFiltered = filters.status !== 'active' || !!(filters.search || filters.type || filters.rule || filters.period);
+    const isFiltered = filters.status !== 'active' || !!(filters.search || filters.type || filters.rule || filters.period || filters.epss || filters.product);
     const kpi = (status: ArchiveState, type: MatchFilters['type']) => ({
         selected: filters.status === status && filters.type === type && !filters.search && !filters.rule && !filters.period,
         onClick: () => update(matchFilterParams({ ...NO_MATCH_FILTERS, status, type })),
@@ -142,16 +144,22 @@ export function MatchesTab({ canChange, canSeeRules, onOpenTarget, onOpenRule, o
                                 </MenuItem>
                             ))}
                         </TextField>
-                        {canSeeRules && (
-                            <TextField select size="small" label="Rule" value={filters.rule} onChange={(e) => setFilters({ rule: e.target.value })} sx={{ minWidth: 190 }}>
-                                <MenuItem value="">Any</MenuItem>
-                                {rules.map((r) => (
-                                    <MenuItem key={r.id} value={String(r.id)}>
-                                        {r.name}
-                                    </MenuItem>
-                                ))}
-                            </TextField>
-                        )}
+                        <TextField select size="small" label="Rule" value={filters.rule} onChange={(e) => setFilters({ rule: e.target.value })} sx={{ minWidth: 190 }}>
+                            <MenuItem value="">Any</MenuItem>
+                            {rules.map((r) => (
+                                <MenuItem key={r.id} value={String(r.id)}>
+                                    {r.name}
+                                </MenuItem>
+                            ))}
+                        </TextField>
+                        <TextField select size="small" label="EPSS" value={filters.epss} onChange={(e) => setFilters({ epss: e.target.value })} sx={{ minWidth: 140 }} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+                            {EPSS_LEVELS.map((l) => (
+                                <MenuItem key={l.value || 'any'} value={l.value}>
+                                    {l.label}
+                                </MenuItem>
+                            ))}
+                        </TextField>
+                        <SearchField value={filters.product} onChange={(product) => setFilters({ product })} placeholder="Vendor or product…" ariaLabel="Filter on vendor or product" />
                         <TextField
                             select
                             size="small"
@@ -176,6 +184,8 @@ export function MatchesTab({ canChange, canSeeRules, onOpenTarget, onOpenRule, o
                             chips={[
                                 filters.type && { key: 'type', label: 'Type', value: HIT_TYPES.find((t) => t.value === filters.type)?.plural ?? filters.type, onRemove: () => setFilters({ type: '' }) },
                                 filters.rule && { key: 'rule', label: 'Rule', value: rules.find((r) => String(r.id) === filters.rule)?.name ?? filters.rule, onRemove: () => setFilters({ rule: '' }) },
+                                filters.epss && { key: 'epss', label: 'EPSS', value: EPSS_LEVELS.find((l) => l.value === filters.epss)?.label ?? filters.epss, onRemove: () => setFilters({ epss: '' }) },
+                                filters.product && { key: 'product', label: 'Product', value: filters.product, onRemove: () => setFilters({ product: '' }) },
                                 filters.period && { key: 'period', label: 'Matched', value: PERIODS.find((p) => p.value === filters.period)?.label ?? filters.period, onRemove: () => setFilters({ period: '' }) },
                             ]}
                         />
@@ -243,6 +253,7 @@ export function MatchesTab({ canChange, canSeeRules, onOpenTarget, onOpenRule, o
                 pending={archive.isPending}
                 onOpenTarget={onOpenTarget}
                 onOpenRule={canSeeRules ? onOpenRule : undefined}
+                onFilterRule={(ruleId) => update({ ...matchFilterParams({ ...filters, rule: String(ruleId) }), match: null })}
                 onGroup={onGroup}
                 onArchive={
                     canChange

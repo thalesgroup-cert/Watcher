@@ -25,6 +25,21 @@ class CVEAlert(models.Model):
     # EPSS (FIRST.org): the probability, 0 to 1, that it is exploited in the next 30 days, and the share of the CVEs it beats
     epss            = models.FloatField(null=True, blank=True)
     epss_percentile = models.FloatField(null=True, blank=True)
+    # What the full record of the source and the CISA catalogue add (filled by the enrichment, never on the page): the VOC reads the
+    # facts here instead of searching them in several places. `cvss_metrics`: [{version, score, severity, vector}], 3.x before 4.0.
+    title           = models.CharField(max_length=300, blank=True)
+    cvss_metrics    = models.JSONField(default=list, blank=True)
+    cwes            = models.JSONField(default=list, blank=True)
+    vendors         = models.JSONField(default=list, blank=True)
+    products        = models.JSONField(default=list, blank=True)
+    aliases         = models.JSONField(default=list, blank=True)
+    ssvc            = models.JSONField(default=dict, blank=True)  # CISA's reading: exploitation, automatable, technical_impact
+    remediation     = models.TextField(blank=True)  # the solutions and workarounds of the vendor
+    source_updated  = models.DateTimeField(null=True, blank=True)
+    kev_name        = models.CharField(max_length=300, blank=True)
+    kev_action      = models.TextField(blank=True)
+    kev_notes       = models.TextField(blank=True)
+    enriched_at     = models.DateTimeField(null=True, blank=True)
     fetched_at   = models.DateTimeField(default=timezone.now)
     is_archived  = models.BooleanField(default=False)
 
@@ -45,6 +60,9 @@ class RansomwareGroup(models.Model):
     description = models.TextField(blank=True)
     source      = models.CharField(max_length=50, default='ransomware.live')
     first_seen  = models.DateField(null=True, blank=True)
+    aliases     = models.JSONField(default=list, blank=True)
+    tools       = models.JSONField(default=list, blank=True)  # what the group is known to use
+    techniques  = models.JSONField(default=list, blank=True)  # MITRE ATT&CK: "T1059 Command and Scripting Interpreter"
     fetched_at  = models.DateTimeField(default=timezone.now)
 
     class Meta:
@@ -66,6 +84,9 @@ class RansomwareVictim(models.Model):
     sector      = models.CharField(max_length=150, blank=True)
     attacked_at = models.DateTimeField(null=True, blank=True)
     url         = models.URLField(max_length=750, blank=True)
+    description = models.TextField(blank=True)  # what the group says of the victim
+    domain      = models.CharField(max_length=255, blank=True)
+    data_size   = models.CharField(max_length=100, blank=True)
     fetched_at   = models.DateTimeField(default=timezone.now)
     is_archived  = models.BooleanField(default=False)
 
