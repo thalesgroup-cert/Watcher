@@ -1608,6 +1608,97 @@ class DefaultLLMAPITest(APITestCase):
         self.assertTrue(obj.is_default_llm)
 
 
+class LLMFallbackOrderTest(TestCase):
+    """set_llm_fallback_order rewrites the whole chain; is_connector_configured decides who can take part."""
+
+    def setUp(self):
+        core_mod._REGISTRY = {}
+        core_mod._connectors_seeded = False
+
+    def _ranks(self):
+        return dict(ConnectorOverride.objects.filter(llm_fallback_order__isnull=False)
+                    .values_list('connector_id', 'llm_fallback_order'))
+
+    def test_order_is_saved_as_ranks_starting_at_one(self):
+        from connectors.core import set_llm_fallback_order, get_llm_fallback_order
+        set_llm_fallback_order(['anthropic', 'gemini'])
+        self.assertEqual(self._ranks(), {'anthropic': 1, 'gemini': 2})
+        self.assertEqual(get_llm_fallback_order(), ['anthropic', 'gemini'])
+
+    def test_connectors_left_out_lose_their_rank(self):
+        from connectors.core import set_llm_fallback_order
+        set_llm_fallback_order(['anthropic', 'gemini', 'ollama'])
+        set_llm_fallback_order(['ollama'])
+        self.assertEqual(self._ranks(), {'ollama': 1})
+
+    def test_empty_list_clears_the_chain(self):
+        from connectors.core import set_llm_fallback_order
+        set_llm_fallback_order(['anthropic'])
+        set_llm_fallback_order([])
+        self.assertEqual(self._ranks(), {})
+
+    def test_keeps_the_default_ai_and_the_pause(self):
+        from connectors.core import set_llm_fallback_order
+        ConnectorOverride.objects.create(connector_id='openai', is_default_llm=True)
+        ConnectorOverride.objects.create(connector_id='anthropic', paused=True)
+        set_llm_fallback_order(['anthropic'])
+        self.assertTrue(ConnectorOverride.objects.get(connector_id='openai').is_default_llm)
+        self.assertTrue(ConnectorOverride.objects.get(connector_id='anthropic').paused)
+
+    def test_rejects_bad_lists(self):
+        from connectors.core import set_llm_fallback_order
+        for bad in ('anthropic', None, ['anthropic', 'anthropic'], [1]):
+            with self.assertRaises(ValueError, msg=bad):
+                set_llm_fallback_order(bad)
+
+    def test_rejects_the_local_ai_and_non_ai_connectors(self):
+        from connectors.core import set_llm_fallback_order
+        for bad in (['local_llm'], ['anthropic', 'slack']):
+            with self.assertRaises(KeyError, msg=bad):
+                set_llm_fallback_order(bad)
+        self.assertEqual(self._ranks(), {})
+
+    def test_rank_is_in_the_connector_dict(self):
+        from connectors.core import set_llm_fallback_order
+        set_llm_fallback_order(['gemini'])
+        self.assertEqual(get_connector_by_id('gemini')['llm_fallback_order'], 1)
+        self.assertIsNone(get_connector_by_id('anthropic')['llm_fallback_order'])
+
+    @override_settings(OPENAI_API_KEY='', OPENAI_MODEL='')
+    def test_is_connector_configured(self):
+        from connectors.core import is_connector_configured
+        self.assertFalse(is_connector_configured('openai'))
+        save_connector_overrides('openai', {'OPENAI_API_KEY': 'sk-test', 'OPENAI_MODEL': 'openai/gpt-4o-mini'})
+        self.assertTrue(is_connector_configured('openai'))
+        self.assertFalse(is_connector_configured('does_not_exist'))
+
+
+class LLMFallbackOrderAPITest(APITestCase):
+    """POST /api/connectors/llm-fallback-order/"""
+
+    URL = '/api/connectors/llm-fallback-order/'
+
+    def setUp(self):
+        core_mod._REGISTRY = {}
+        core_mod._connectors_seeded = False
+
+    def test_only_an_administrator_sets_it(self):
+        self.client.force_authenticate(User.objects.create_user('fb_user', 'u@test.com', 'pass'))
+        self.assertEqual(self.client.post(self.URL, {'order': ['anthropic']}, format='json').status_code, 403)
+
+    def test_sets_the_order_and_returns_every_connector(self):
+        self.client.force_authenticate(User.objects.create_superuser('fb_admin', 'a@test.com', 'pass'))
+        resp = self.client.post(self.URL, {'order': ['anthropic', 'openai']}, format='json')
+        self.assertEqual(resp.status_code, 200)
+        ranks = {c['id']: c['llm_fallback_order'] for c in resp.json()}
+        self.assertEqual((ranks['anthropic'], ranks['openai'], ranks['gemini']), (1, 2, None))
+
+    def test_bad_payload_returns_400(self):
+        self.client.force_authenticate(User.objects.create_superuser('fb_admin2', 'b@test.com', 'pass'))
+        for payload in ({}, {'order': 'anthropic'}, {'order': ['slack']}, {'order': ['local_llm']}, {'order': ['openai', 'openai']}):
+            self.assertEqual(self.client.post(self.URL, payload, format='json').status_code, 400, payload)
+
+
 class CommonLLMHealthCheckTest(TestCase):
     """common_health_check is shared by every LiteLLM connector (openai, anthropic, gemini, ollama, generic)."""
 

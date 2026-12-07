@@ -11,6 +11,7 @@ from .core import (
     save_connector_overrides,
     reset_connector_field,
     set_paused,
+    set_llm_fallback_order,
     test_connector,
 )
 from .notifications import UNSET, describe, describe_all, get_type, preview, save_setting
@@ -192,6 +193,24 @@ class ConnectorViewSet(viewsets.ViewSet):
         except Exception as exc:
             logger.error("Error setting default AI for connector '%s': %s", pk, exc)
             return Response({'error': f"Failed to set default AI for '{pk}'"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+    @action(detail=False, methods=['post'], url_path='llm-fallback-order')
+    def llm_fallback_order(self, request):
+        """
+        POST /api/connectors/llm-fallback-order/ - {"order": ["anthropic", "gemini"]}: the AIs that take over,
+        in this order, when the default AI fails. Those left out no longer take part. Returns every connector.
+        """
+        try:
+            set_llm_fallback_order(request.data.get('order'))
+            return Response(get_all_connectors())
+        except ValueError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except KeyError as exc:
+            return Response({'error': str(exc.args[0])}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as exc:
+            logger.error("Error saving the AI fallback order: %s", exc)
+            return Response({'error': 'Failed to save the AI fallback order'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 class NotificationListView(APIView):

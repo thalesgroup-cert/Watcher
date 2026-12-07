@@ -16,6 +16,14 @@ class ConnectorOverride(models.Model):
         help_text="Check to set this AI as the default."
     )
 
+    llm_fallback_order = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        verbose_name="AI fallback order",
+        help_text="Rank (1 = first) at which this AI takes over when the default AI fails. "
+                  "Empty = never used as a fallback. The local AI is always tried last."
+    )
+
     class Meta:
         verbose_name = 'Connector Override'
         verbose_name_plural = 'Connector Overrides'

@@ -231,6 +231,55 @@ def set_paused(connector_id: str, paused: bool) -> None:
     ConnectorOverride.objects.update_or_create(connector_id=connector_id, defaults={'paused': paused})
 
 
+# The local AI (llm container) is always the last resort: it never takes a rank in the fallback chain.
+LOCAL_AI = 'local_llm'
+
+
+def is_connector_configured(connector_id: str) -> bool:
+    """Whether every required field of the connector has a value (saved, .env or LiteLLM default)."""
+    registry = _get_registry()
+    if connector_id not in registry:
+        return False
+    definition = registry[connector_id]['definition']
+    filled_map = {f['name']: bool(_resolve_raw(connector_id, f)) for f in definition.get('fields', [])}
+    return _compute_status(definition, filled_map) == 'configured'
+
+
+def set_llm_fallback_order(connector_ids: list) -> None:
+    """
+    Replace the whole AI fallback chain: connector_ids[0] gets rank 1, the next rank 2, and so on.
+    Every AI connector left out loses its rank and no longer takes part in the fallback.
+    ValueError: not a list of distinct ids. KeyError: an id that is not a rankable AI connector.
+    """
+    from django.db import transaction
+    from .contrib.common_llm import LLM_FIELDS
+    from .models import ConnectorOverride
+
+    if not isinstance(connector_ids, list) or not all(isinstance(c, str) for c in connector_ids):
+        raise ValueError("'order' must be a list of connector ids")
+    if len(set(connector_ids)) != len(connector_ids):
+        raise ValueError("'order' contains the same connector twice")
+    rankable = set(LLM_FIELDS) - {LOCAL_AI}
+    unknown = [c for c in connector_ids if c not in rankable or c not in _get_registry()]
+    if unknown:
+        raise KeyError(f"Not a rankable AI connector: {', '.join(unknown)}")
+
+    with transaction.atomic():
+        ConnectorOverride.objects.filter(llm_fallback_order__isnull=False).exclude(
+            connector_id__in=connector_ids).update(llm_fallback_order=None)
+        for rank, connector_id in enumerate(connector_ids, start=1):
+            ConnectorOverride.objects.update_or_create(connector_id=connector_id, defaults={'llm_fallback_order': rank})
+
+
+def get_llm_fallback_order() -> list:
+    """The ranked AI connectors, rank 1 first (configured or not, paused or not)."""
+    from .models import ConnectorOverride
+    return list(ConnectorOverride.objects.filter(llm_fallback_order__isnull=False)
+                .exclude(connector_id=LOCAL_AI)
+                .order_by('llm_fallback_order', 'connector_id')
+                .values_list('connector_id', flat=True))
+
+
 def _compute_status(definition: dict, filled_map: dict) -> str:
     """configured / partial / disabled, from which required fields are filled (not whether the service answers: see get_connector_health)."""
     required = [f['name'] for f in definition.get('fields', []) if f.get('required', False)]
@@ -245,20 +294,20 @@ def _compute_status(definition: dict, filled_map: dict) -> str:
 
 
 def _get_override_and_auto_seeded(connector_id: str) -> tuple:
-    """Return (overrides dict, set of field names that were auto-seeded rather than human-chosen, is_default_llm)."""
+    """Return (overrides dict, auto-seeded field names, is_default_llm, llm_fallback_order)."""
     from .models import ConnectorOverride
     try:
         obj = ConnectorOverride.objects.get(connector_id=connector_id)
-        return obj.overrides, set(obj.auto_seeded_fields), getattr(obj, 'is_default_llm', False)
+        return obj.overrides, set(obj.auto_seeded_fields), obj.is_default_llm, obj.llm_fallback_order
     except ConnectorOverride.DoesNotExist:
-        return {}, set(), False
+        return {}, set(), False, None
 
 
 def _build_connector_dict(connector_id: str, reveal: bool = False) -> dict:
     registry = _get_registry()
     entry = registry[connector_id]
     definition = entry['definition']
-    override_dict, auto_seeded, is_default_llm = _get_override_and_auto_seeded(connector_id)
+    override_dict, auto_seeded, is_default_llm, llm_fallback_order = _get_override_and_auto_seeded(connector_id)
 
     fields_out = []
     filled_map = {}
@@ -305,6 +354,7 @@ def _build_connector_dict(connector_id: str, reveal: bool = False) -> dict:
         'status': _compute_status(definition, filled_map),
         'health': get_connector_health(connector_id),
         'is_default_llm': is_default_llm,
+        'llm_fallback_order': llm_fallback_order,
         'paused': is_paused(connector_id),
         'fields': fields_out,
     }
