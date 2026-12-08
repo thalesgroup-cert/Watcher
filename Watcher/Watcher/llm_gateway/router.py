@@ -43,9 +43,11 @@ class LLMRouter:
 
     def _call_litellm(self, prompt: str, connector_id: str, **kwargs) -> str:
         """Prepares and executes the request to any LLM via LiteLLM."""
-        from connectors.core import is_paused
+        from connectors.core import is_connector_configured, is_paused
         if is_paused(connector_id):
             raise LLMGatewayError(f"Connector '{connector_id}' is paused.")
+        if not is_connector_configured(connector_id):
+            raise LLMGatewayError(f"Connector '{connector_id}' is missing a required field: not called.")
 
         config = self._get_llm_config(connector_id)
         
@@ -204,7 +206,6 @@ class LLMRouter:
             if position > 0:
                 logger.info(f"Falling back to '{connector_id}'.")
                 if connector_id != LOCAL_AI:
-                    # An API that hangs must not delay the next one for minutes; the local AI on CPU keeps its time
                     call_kwargs.setdefault('timeout', fallback_timeout)
             try:
                 return self._call_litellm(prompt, connector_id, **call_kwargs)

@@ -2048,7 +2048,8 @@ class ConnectorEventTest(APITestCase):
         config = {'api_key': 'k', 'model': 'anthropic/claude-test', 'base_url': ''}
         answer = MagicMock()
         answer.choices = [MagicMock(message=MagicMock(content='a summary'))]
-        with patch.object(LLMRouter, '_get_llm_config', return_value=config):
+        with patch.object(LLMRouter, '_get_llm_config', return_value=config), \
+             patch('connectors.core.is_connector_configured', return_value=True):
             with patch('litellm.completion', return_value=answer):
                 self.assertEqual(LLMRouter()._call_litellm('write', 'anthropic'), 'a summary')
             with patch('litellm.completion', side_effect=litellm.AuthenticationError('bad key', 'anthropic', 'claude')):
@@ -2166,7 +2167,8 @@ class AIUsageTest(APITestCase):
         response.choices[0].message.content = 'text'
         response.usage.prompt_tokens, response.usage.completion_tokens = 12, 3
         with patch('litellm.completion', return_value=response), patch('litellm.completion_cost', return_value=0.0005), \
-             patch('connectors.core.get_config_value', return_value='x'), patch('connectors.core.litellm_default_api_base', return_value=None):
+             patch('connectors.core.get_config_value', return_value='x'), patch('connectors.core.litellm_default_api_base', return_value=None), \
+             patch('connectors.core.is_connector_configured', return_value=True):
             LLMRouter().generate_text('hi', provider_name='openai')
         row = AIUsage.objects.get(connector_id='openai')
         self.assertEqual((row.calls, row.failed, row.prompt_tokens, row.completion_tokens, row.cost), (1, 0, 12, 3, 0.0005))

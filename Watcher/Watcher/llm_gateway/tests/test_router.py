@@ -196,12 +196,13 @@ class RouterFallbackOrderTests(TestCase):
         with self.settings(LLM_FALLBACK_TIMEOUT=15):
             LLMRouter().generate_text("prompt", provider_name="openai")
         timeouts = [c.kwargs.get('timeout') for c in mock_call.call_args_list]
-        self.assertEqual(timeouts, [None, 15, None])  # default AI and local AI keep their own
+        self.assertEqual(timeouts, [None, 15, None])
 
 
 class RouterModelUsedTests(TestCase):
     """model_used names the model that answered, never one that failed."""
 
+    @patch('connectors.core.is_connector_configured', return_value=True)
     @patch('llm_gateway.router.record_ai_usage')
     @patch('llm_gateway.router.record_event')
     @patch('llm_gateway.router.litellm.completion')
@@ -224,3 +225,47 @@ class RouterModelUsedTests(TestCase):
         router.model_used = 'stale'
         router.generate_text("prompt", provider_name="openai")
         self.assertIsNone(router.model_used)
+
+class RouterUnconfiguredConnectorTests(TestCase):
+    """A connector missing a required field is never called, even as the default AI: without its URL,
+    LiteLLM would send its key to the provider's public address."""
+
+    def setUp(self):
+        import connectors.core as core_mod
+        core_mod._REGISTRY = {}
+        core_mod._connectors_seeded = False
+
+    def _default_without_url(self):
+        from connectors.core import save_connector_overrides, set_llm_fallback_order
+        from connectors.models import ConnectorOverride
+        save_connector_overrides('generic_llm_provider', {'GENERIC_LLM_KEY': 'corp-key', 'GENERIC_LLM_MODEL': 'mistral/corp-model'})
+        ConnectorOverride.objects.filter(connector_id='generic_llm_provider').update(is_default_llm=True)
+        _configure('anthropic')
+        set_llm_fallback_order(['anthropic'])
+
+    @patch('llm_gateway.router.record_ai_usage')
+    @patch('llm_gateway.router.record_event')
+    @patch('llm_gateway.router.litellm.completion')
+    def test_unconfigured_default_ai_is_skipped_without_a_call(self, mock_completion, *_):
+        from unittest.mock import MagicMock
+        answer = MagicMock()
+        answer.choices[0].message.content = "ok"
+        mock_completion.return_value = answer
+        with self.settings(GENERIC_LLM_URL='', DEFAULT_LLM_PROVIDER=''):
+            self._default_without_url()
+            router = LLMRouter()
+            self.assertEqual(router.generate_text("prompt"), "ok")
+        self.assertEqual([c.kwargs['model'] for c in mock_completion.call_args_list], ['anthropic/model'])
+        self.assertEqual(router.model_used, 'anthropic/model')
+
+    @patch('llm_gateway.router.record_ai_usage')
+    @patch('llm_gateway.router.record_event')
+    @patch('llm_gateway.router.litellm.completion')
+    def test_unconfigured_connector_asked_by_name_is_skipped_without_a_call(self, mock_completion, *_):
+        mock_completion.side_effect = AssertionError("no call expected for an unconfigured connector")
+        with self.settings(GENERIC_LLM_URL='', FALLBACK_LLM_PROVIDER='local_llm', LOCAL_LLM_MODEL=''):
+            self._default_without_url()
+            from connectors.core import set_llm_fallback_order
+            set_llm_fallback_order([])
+            self.assertIsNone(LLMRouter().generate_text("prompt", provider_name='generic_llm_provider'))
+        mock_completion.assert_not_called()

@@ -28,7 +28,7 @@ import Search from '@mui/icons-material/Search';
 import { getErrorMessage } from '../../api/client';
 import { selectUser, useAuthStore } from '../auth/store';
 import { useUrlParams } from '../../lib/useUrlParams';
-import { AiFallbackOrder, isAiConnector } from './components/AiFallbackOrder';
+import { AI_CATEGORY, AiFallbackOrder, isAiConnector } from './components/AiFallbackOrder';
 import { ConnectorCard } from './components/ConnectorCard';
 import { ConnectorDrawer, type ConnectorTab } from './components/ConnectorDrawer';
 import { LightBoard } from './components/LightBoard';
@@ -79,13 +79,16 @@ const GRID_SX = {
 
 function ConnectorsGrid({
     data,
+    all,
     grouped,
     onEdit,
 }: {
     data: Connector[];
+    all: Connector[];
     grouped: boolean;
     onEdit: (c: Connector) => void;
 }) {
+    const withFallbackOrder = all.some(isAiConnector);
     if (data.length === 0) {
         return (
             <Box sx={{ textAlign: 'center', py: 6, color: 'text.secondary' }}>
@@ -96,12 +99,19 @@ function ConnectorsGrid({
     }
 
     if (!grouped) {
-        return (
-            <Box sx={GRID_SX}>
-                {data.map((c) => (
-                    <ConnectorCard key={c.id} connector={c} onEditClick={onEdit} />
-                ))}
-            </Box>
+       return (
+            <>
+                {withFallbackOrder && data.some(isAiConnector) && (
+                    <Box sx={{ mb: 3 }}>
+                        <AiFallbackOrder connectors={all} />
+                    </Box>
+                )}
+                <Box sx={GRID_SX}>
+                    {data.map((c) => (
+                        <ConnectorCard key={c.id} connector={c} onEditClick={onEdit} />
+                    ))}
+                </Box>
+            </>
         );
     }
 
@@ -123,6 +133,11 @@ function ConnectorsGrid({
                     >
                         {category}
                     </Typography>
+                    {category === AI_CATEGORY && withFallbackOrder && (
+                        <Box sx={{ mb: 2 }}>
+                            <AiFallbackOrder connectors={all} />
+                        </Box>
+                    )}
                     <Box sx={GRID_SX}>
                         {byCategory[category].map((c) => (
                             <ConnectorCard key={c.id} connector={c} onEditClick={onEdit} />
@@ -284,8 +299,6 @@ export default function ConnectorsPage() {
 
             <HelpSection />
 
-            {!isLoading && connectors.some(isAiConnector) && <AiFallbackOrder connectors={connectors} />}
-
             {error && (
                 <Alert severity="error" sx={{ mb: 2 }}>
                     {getErrorMessage(error, 'Failed to load connectors.')}
@@ -366,7 +379,7 @@ export default function ConnectorsPage() {
                         </ToggleButton>
                     </Box>
 
-                    <ConnectorsGrid data={visible} grouped={grouped} onEdit={(c) => update({ connector: c.id, ctab: c.readonly ? null : 'configuration' })} />
+                    <ConnectorsGrid data={visible} all={connectors} grouped={grouped} onEdit={(c) => update({ connector: c.id, ctab: c.readonly ? null : 'configuration' })} />
 
                     {pageCount > 1 && (
                         <Box sx={{ display: 'flex', justifyContent: 'center', mt: 3 }}>

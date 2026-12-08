@@ -455,6 +455,21 @@ describe('Connectors - the AI fallback order', () => {
         steps().should('have.length', 3);
     });
 
+    it('sits in the Artificial Intelligence section and shows the logo of each AI next to its name', () => {
+        panel().parent().parent().should('contain', 'Artificial Intelligence');
+        steps().eq(0).find('img').should('have.attr', 'src').and('contain', '/connectors/openai.png');
+        steps().eq(1).find('img').should('have.attr', 'src').and('contain', '/connectors/anthropic.png');
+        steps().eq(2).find('img').should('have.attr', 'src').and('contain', '/connectors/local_llm.png');
+    });
+
+    it('folds and unfolds, with the chain on one line when folded', () => {
+        cy.get('[data-testid="ai-fallback-order-toggle"]', { timeout: 20000 }).should('have.attr', 'aria-expanded', 'true').click();
+        steps().should('not.be.visible');
+        panel().should('contain', 'OpenAI → Anthropic → Local AI');
+        cy.get('[data-testid="ai-fallback-order-toggle"]').should('have.attr', 'aria-expanded', 'false').click();
+        steps().should('be.visible');
+    });
+
     it('marks a ranked AI that is not configured as skipped', () => {
         order = ['ollama', 'anthropic'];
         cy.reload();

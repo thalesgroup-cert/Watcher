@@ -41,9 +41,7 @@ export interface Connector {
     readonly?: boolean;
     /** Paused by hand: its settings stay, nothing goes through it until it is resumed. */
     paused?: boolean;
-    /** The AI connector that writes the summaries (one at most); the ranked fallbacks, then the local AI, take over when it fails. */
     is_default_llm?: boolean;
-    /** Rank in the AI fallback order (1 = first to take over when the default AI fails); null = never a fallback. */
     llm_fallback_order?: number | null;
     fields: ConnectorField[];
 }
