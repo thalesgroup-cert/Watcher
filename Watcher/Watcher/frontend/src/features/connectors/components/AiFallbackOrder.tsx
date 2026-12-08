@@ -191,7 +191,7 @@ export function AiFallbackOrder({ connectors }: { connectors: Connector[] }) {
                                                 </span>
                                             </Tooltip>
                                             <Tooltip title="Move down">
-                                                <span>
+                                                <span style={index === ranked.length - 1 ? { visibility: 'hidden' } : undefined}>
                                                     <IconButton
                                                         size="small"
                                                         aria-label={`Move ${c.name} down`}

@@ -456,6 +456,7 @@ describe('Connectors - the AI fallback order', () => {
         cy.wait('@saveOrder').its('request.body').should('deep.equal', { order: ['gemini', 'anthropic'] });
         steps().eq(1).should('contain', 'Gemini');
         steps().eq(2).should('contain', 'Anthropic');
+        cy.get('button[aria-label="Move Anthropic down"]').should('not.be.visible');
     });
 
     it('moves rank 1 up to the default AI, the former default AI taking rank 1', () => {
@@ -507,5 +508,33 @@ describe('Connectors - the AI fallback order', () => {
         cy.reload();
         steps().eq(1).should('contain', 'Ollama').and('contain', 'Not configured: skipped');
         steps().eq(2).should('contain', 'Anthropic').and('not.contain', 'skipped');
+    });
+});
+
+// A secret typed in is shown as it is: asking the server would bring back the stored one, empty at the first setup
+describe('Connectors - a secret typed in', () => {
+    const USER = { id: 1, username: 'admin', first_name: 'Ada', last_name: 'Admin', email: '', is_superuser: true, is_staff: true, groups: [], permissions: [] };
+    const openai = { id: 'openai', name: 'OpenAI', category: 'Artificial Intelligence', description: '', version: '1.0', status: 'disabled', health: { status: 'unknown', checked_at: null, message: '' },
+        readonly: false, is_default_llm: false, llm_fallback_order: null, paused: false, author: 'Thales CERT',
+        fields: [{ name: 'OPENAI_API_KEY', label: 'OpenAI API Key', type: 'password', settings_key: 'OPENAI_API_KEY', sensitive: true, value: '', overridden: false, from_default: false }] };
+
+    beforeEach(() => {
+        cy.on('uncaught:exception', () => false);
+        cy.intercept('GET', '/api/auth/user', { statusCode: 200, body: USER });
+        cy.intercept('GET', '/api/auth/profile', { statusCode: 200, body: { theme: '', preferences: {}, avatar_color: null } });
+        cy.intercept('GET', '/api/connectors/', { statusCode: 200, body: [openai] });
+        cy.intercept({ method: 'GET', pathname: '/api/connectors/openai/', query: { reveal: 'true' } }, { statusCode: 200, body: openai }).as('reveal');
+        cy.visit('/#/connectors', { onBeforeLoad: (win) => win.document.cookie = 'session_active=1' });
+        cy.contains('[data-light]', 'OpenAI', { timeout: 20000 }).contains('button', 'Edit').click();
+        cy.contains('[role="tab"]', 'Configuration').click();
+    });
+
+    it('shows the key typed in without reading the stored one, and hides it again', () => {
+        cy.get('#field-OPENAI_API_KEY').type('sk-typed-key').should('have.attr', 'type', 'password');
+        cy.get('button[aria-label="Show value"]').click();
+        cy.get('#field-OPENAI_API_KEY').should('have.attr', 'type', 'text').and('have.value', 'sk-typed-key');
+        cy.get('@reveal.all').should('have.length', 0);
+        cy.get('button[aria-label="Hide value"]').click();
+        cy.get('#field-OPENAI_API_KEY').should('have.attr', 'type', 'password').and('have.value', 'sk-typed-key');
     });
 });
