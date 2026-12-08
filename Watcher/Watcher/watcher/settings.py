@@ -601,6 +601,11 @@ LOGGING = {
             'level': TRACE_LEVEL,
             'propagate': False,
         },
+        'llm_gateway': {
+            'handlers': ['file_common', 'console'],
+            'level': TRACE_LEVEL,
+            'propagate': False,
+        },
         'watcher': {
             'handlers': ['file_common'],
             'level': TRACE_LEVEL,

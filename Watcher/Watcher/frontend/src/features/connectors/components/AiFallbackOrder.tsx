@@ -1,15 +1,13 @@
 import { useState, type ReactNode } from 'react';
-import { Box, Button, Card, CardContent, Chip, CircularProgress, Collapse, IconButton, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
-import AddRounded from '@mui/icons-material/AddRounded';
+import { Box, Card, CardContent, Chip, CircularProgress, Collapse, IconButton, Stack, Tooltip, Typography } from '@mui/material';
 import ArrowDownwardRounded from '@mui/icons-material/ArrowDownwardRounded';
 import ArrowUpwardRounded from '@mui/icons-material/ArrowUpwardRounded';
-import CloseRounded from '@mui/icons-material/CloseRounded';
 import ExpandLess from '@mui/icons-material/ExpandLess';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import LowPriorityRounded from '@mui/icons-material/LowPriorityRounded';
 import StarRounded from '@mui/icons-material/StarRounded';
-import { useSetLlmFallbackOrder } from '../hooks';
+import { useSetDefaultLlm, useSetLlmFallbackOrder } from '../hooks';
 import type { Connector } from '../types';
 
 export const LOCAL_AI = 'local_llm';
@@ -45,7 +43,6 @@ function AiLogo({ connector, dimmed = false }: { connector: Connector; dimmed?: 
 }
 
 function skippedReason(c: Connector): string | null {
-    if (c.is_default_llm) return 'Default AI, already tried first';
     if (c.status !== 'configured') return 'Not configured: skipped';
     if (c.paused) return 'Paused: skipped';
     return null;
@@ -65,7 +62,7 @@ function Step({ rank, children, actions }: { rank: string; children: ReactNode; 
 
 export function AiFallbackOrder({ connectors }: { connectors: Connector[] }) {
     const save = useSetLlmFallbackOrder();
-    const [toAdd, setToAdd] = useState('');
+    const setDefault = useSetDefaultLlm();
     const [open, setOpen] = useState(readOpen);
     const toggle = () =>
         setOpen((wasOpen) => {
@@ -83,19 +80,16 @@ export function AiFallbackOrder({ connectors }: { connectors: Connector[] }) {
     const ranked = ais
         .filter((c) => c.id !== LOCAL_AI && c.llm_fallback_order != null)
         .sort((a, b) => (a.llm_fallback_order ?? 0) - (b.llm_fallback_order ?? 0));
-    const addable = ais.filter((c) => c.id !== LOCAL_AI && c.llm_fallback_order == null && !c.is_default_llm && c.status === 'configured');
     const ids = ranked.map((c) => c.id);
-    const busy = save.isPending;
+        const busy = save.isPending || setDefault.isPending;
+    const defaultSkipped = defaultAi ? skippedReason(defaultAi) : null;
 
     const move = (index: number, delta: number) => {
         const order = [...ids];
         [order[index], order[index + delta]] = [order[index + delta], order[index]];
         save.mutate(order);
     };
-    const add = () => {
-        if (!toAdd) return;
-        save.mutate([...ids, toAdd], { onSuccess: () => setToAdd('') });
-    };
+    const promote = (c: Connector) => setDefault.mutate({ id: c.id, isDefault: true });
 
     const chain = [...new Set([defaultAi?.name, ...ranked.filter((c) => !skippedReason(c)).map((c) => c.name), localAi?.name ?? 'Local AI'])]
         .filter(Boolean)
@@ -110,7 +104,7 @@ export function AiFallbackOrder({ connectors }: { connectors: Connector[] }) {
                     <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 700 }}>
                         AI fallback order
                     </Typography>
-                    <Tooltip title="If the default AI fails, the AIs below take over in this order. Unlisted AIs are never used as a fallback; the local AI always comes last.">
+                        <Tooltip title="If the default AI fails, the AIs below take over in this order. An AI joins the list once its test succeeds, and leaves it when it is paused or its settings change. The local AI always comes last.">
                         <InfoOutlined fontSize="small" color="action" onClick={(e) => e.stopPropagation()} />
                     </Tooltip>
                     {busy && <CircularProgress size={16} sx={{ ml: 1 }} />}
@@ -132,8 +126,27 @@ export function AiFallbackOrder({ connectors }: { connectors: Connector[] }) {
                 </Box>
 
                 <Collapse in={open} id="ai-fallback-order-content">
-                    <Stack component="ol" spacing={0.5} sx={{ listStyle: 'none', m: 0, p: 0, mt: 1, mb: 1.5, maxWidth: 720 }}>
-                        <Step rank={String(rank++)}>
+                    <Stack component="ol" spacing={0.5} sx={{ listStyle: 'none', m: 0, p: 0, mt: 1 }}>
+                        <Step
+                            rank={String(rank++)}
+                            actions={
+                                defaultAi &&
+                                ranked.length > 0 && (
+                                    <Tooltip title={`Make ${ranked[0].name} the default AI`}>
+                                        <span>
+                                            <IconButton
+                                                size="small"
+                                                aria-label={`Swap ${defaultAi.name} with ${ranked[0].name}`}
+                                                disabled={busy || !!skippedReason(ranked[0])}
+                                                onClick={() => promote(ranked[0])}
+                                            >
+                                                <ArrowDownwardRounded fontSize="small" />
+                                            </IconButton>
+                                        </span>
+                                    </Tooltip>
+                                )
+                            }
+                        >
                             <StarRounded fontSize="small" color="primary" />
                             {defaultAi && <AiLogo connector={defaultAi} />}
                             {defaultAi ? (
@@ -148,7 +161,14 @@ export function AiFallbackOrder({ connectors }: { connectors: Connector[] }) {
                                     No default AI: switch "Default AI" on a card
                                 </Typography>
                             )}
+                            {defaultSkipped && <Chip size="small" variant="outlined" color="warning" label={defaultSkipped} />}
                         </Step>
+
+                        {ranked.length === 0 && (
+                            <Typography component="li" variant="body2" color="text.secondary" sx={{ px: 1.5, py: 0.25, fontStyle: 'italic' }}>
+                                No fallback AI yet: an AI is added here once its test succeeds on its card.
+                            </Typography>
+                        )}
 
                         {ranked.map((c, index) => {
                             const reason = skippedReason(c);
@@ -158,9 +178,14 @@ export function AiFallbackOrder({ connectors }: { connectors: Connector[] }) {
                                     rank={String(rank++)}
                                     actions={
                                         <Stack direction="row" spacing={0.5}>
-                                            <Tooltip title="Move up">
+                                            <Tooltip title={index === 0 ? 'Make it the default AI' : 'Move up'}>
                                                 <span>
-                                                    <IconButton size="small" aria-label={`Move ${c.name} up`} disabled={busy || index === 0} onClick={() => move(index, -1)}>
+                                                    <IconButton
+                                                        size="small"
+                                                        aria-label={index === 0 ? `Make ${c.name} the default AI` : `Move ${c.name} up`}
+                                                        disabled={busy || (index === 0 && !!reason)}
+                                                        onClick={() => (index === 0 ? promote(c) : move(index, -1))}
+                                                    >
                                                         <ArrowUpwardRounded fontSize="small" />
                                                     </IconButton>
                                                 </span>
@@ -174,19 +199,6 @@ export function AiFallbackOrder({ connectors }: { connectors: Connector[] }) {
                                                         onClick={() => move(index, 1)}
                                                     >
                                                         <ArrowDownwardRounded fontSize="small" />
-                                                    </IconButton>
-                                                </span>
-                                            </Tooltip>
-                                            <Tooltip title="Remove from the fallback order">
-                                                <span>
-                                                    <IconButton
-                                                        size="small"
-                                                        color="error"
-                                                        aria-label={`Remove ${c.name} from the fallback order`}
-                                                        disabled={busy}
-                                                        onClick={() => save.mutate(ids.filter((id) => id !== c.id))}
-                                                    >
-                                                        <CloseRounded fontSize="small" />
                                                     </IconButton>
                                                 </span>
                                             </Tooltip>
@@ -209,31 +221,6 @@ export function AiFallbackOrder({ connectors }: { connectors: Connector[] }) {
                             </Typography>
                             {localAi?.paused && <Chip size="small" variant="outlined" color="warning" label="Paused: skipped" />}
                         </Step>
-                    </Stack>
-
-                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                        <TextField
-                            select
-                            size="small"
-                            label="Add a fallback AI"
-                            value={toAdd}
-                            disabled={busy || addable.length === 0}
-                            onChange={(e) => setToAdd(e.target.value)}
-                            helperText={addable.length === 0 ? 'No other configured AI to add' : undefined}
-                            sx={{ minWidth: 280 }}
-                        >
-                            {addable.map((c) => (
-                                <MenuItem key={c.id} value={c.id}>
-                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                        <AiLogo connector={c} />
-                                        {c.name}
-                                    </Box>
-                                </MenuItem>
-                            ))}
-                        </TextField>
-                        <Button variant="contained" size="small" startIcon={<AddRounded />} disabled={busy || !toAdd} onClick={add}>
-                            Add as fallback #{ranked.length + 1}
-                        </Button>
                     </Stack>
                 </Collapse>
             </CardContent>

@@ -1254,10 +1254,10 @@ A dedicated `/connectors` page (**superusers**; everyone else only sees their ow
 ### AI Connectors & Default AI
 
 - Each LLM connector (OpenAI, Anthropic, Gemini, Ollama, Generic LLM Provider) has a **Use as the default AI** switch. The selected connector shows a **Default** badge and is used by every AI feature of Watcher.
-- Only one connector can be the Default AI at a time: selecting a new one replaces the previous choice.
+- Only one connector can be the Default AI at a time: selecting a new one replaces the previous choice, which takes rank 1 of the AI fallback order when it works.
 - **A Default AI must be selected** for the summaries to use your provider. Without one, Watcher uses the **local AI** (the `llm` container).
 - If the Default AI fails (service unreachable, invalid key, quota...), the AIs of the **AI fallback order** take over one after the other, then the **Local AI** connector (the `llm` container, downloaded at the first start).
-- The **AI fallback order** panel, above the connectors, sets that order: add a configured AI, move it up or down, or remove it. An AI that is not in the list is never used as a fallback, even when configured. A ranked AI that is not configured or paused is skipped when its turn comes. Each fallback gets `LLM_FALLBACK_TIMEOUT` seconds (60 by default) before the next one is tried.
+- The **AI fallback order** panel, at the top of the Artificial Intelligence section, shows that order. An AI joins it at the end once its **Test** succeeds, and leaves it when it is paused, when a test fails, or when its settings change (until a new test succeeds); the weekly automatic check never changes it. Move an AI up or down with the arrows: moving rank 1 up makes it the Default AI, and the former Default AI takes rank 1. Each fallback gets `LLM_FALLBACK_TIMEOUT` seconds (60 by default) before the next one is tried.
 - While no AI is ranked, the fallback of `FALLBACK_LLM_PROVIDER` is used instead, as before.
 - The **Overview** of an AI connector shows its **usage** over 7, 30 or 90 days (calls, tokens in and out, and an estimated cost from the LiteLLM price list), and the settings of the AI summaries: the typewriter effect and the waiting time between two regenerations.
 

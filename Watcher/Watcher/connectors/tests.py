@@ -1686,18 +1686,158 @@ class LLMFallbackOrderAPITest(APITestCase):
         self.client.force_authenticate(User.objects.create_user('fb_user', 'u@test.com', 'pass'))
         self.assertEqual(self.client.post(self.URL, {'order': ['anthropic']}, format='json').status_code, 403)
 
-    def test_sets_the_order_and_returns_every_connector(self):
+    def test_reorders_the_ranked_ais_and_returns_every_connector(self):
+        from connectors.core import set_llm_fallback_order
+        set_llm_fallback_order(['openai', 'anthropic'])
         self.client.force_authenticate(User.objects.create_superuser('fb_admin', 'a@test.com', 'pass'))
         resp = self.client.post(self.URL, {'order': ['anthropic', 'openai']}, format='json')
         self.assertEqual(resp.status_code, 200)
         ranks = {c['id']: c['llm_fallback_order'] for c in resp.json()}
         self.assertEqual((ranks['anthropic'], ranks['openai'], ranks['gemini']), (1, 2, None))
 
+    def test_an_ai_is_neither_added_nor_removed_by_hand(self):
+        from connectors.core import get_llm_fallback_order, set_llm_fallback_order
+        set_llm_fallback_order(['openai', 'anthropic'])
+        self.client.force_authenticate(User.objects.create_superuser('fb_admin3', 'c@test.com', 'pass'))
+        for order in (['openai'], ['openai', 'anthropic', 'gemini'], ['openai', 'gemini']):
+            self.assertEqual(self.client.post(self.URL, {'order': order}, format='json').status_code, 400, order)
+        self.assertEqual(get_llm_fallback_order(), ['openai', 'anthropic'])
+
     def test_bad_payload_returns_400(self):
         self.client.force_authenticate(User.objects.create_superuser('fb_admin2', 'b@test.com', 'pass'))
         for payload in ({}, {'order': 'anthropic'}, {'order': ['slack']}, {'order': ['local_llm']}, {'order': ['openai', 'openai']}):
             self.assertEqual(self.client.post(self.URL, payload, format='json').status_code, 400, payload)
 
+
+
+class AutomaticFallbackOrderTest(TestCase):
+    """An AI joins the fallback order once its test succeeds, and leaves it when it is paused, changed or fails."""
+
+    def setUp(self):
+        core_mod._REGISTRY = {}
+        core_mod._connectors_seeded = False
+
+    @staticmethod
+    def _configure(connector_id, model=None):
+        from connectors.contrib.common_llm import LLM_FIELDS
+        fields = LLM_FIELDS[connector_id]
+        save_connector_overrides(connector_id, {fields['api_key']: 'key', fields['model']: model or f'{connector_id}/model',
+                                                fields['base_url']: f'http://{connector_id}.test'})
+
+    @staticmethod
+    def _test(connector_id, works=True, kind='test'):
+        mock = {'return_value': MagicMock()} if works else {'side_effect': Exception('unreachable')}
+        with patch('connectors.contrib.common_llm.litellm.completion', **mock):
+            return test_connector(connector_id, kind=kind)
+
+    def _works(self, *connector_ids):
+        for connector_id in connector_ids:
+            self._configure(connector_id)
+            self.assertTrue(self._test(connector_id)['success'], connector_id)
+
+    @staticmethod
+    def _order():
+        from connectors.core import get_llm_fallback_order
+        return get_llm_fallback_order()
+
+    @staticmethod
+    def _default():
+        return ConnectorOverride.objects.filter(is_default_llm=True).values_list('connector_id', flat=True).first()
+
+    def test_a_working_ai_joins_at_the_end(self):
+        self._works('anthropic', 'gemini')
+        self.assertEqual(self._order(), ['anthropic', 'gemini'])
+
+    def test_a_configured_ai_never_tested_stays_out(self):
+        self._configure('anthropic')
+        self.assertEqual(self._order(), [])
+
+    def test_a_failed_test_takes_it_out_and_the_next_ones_move_up(self):
+        self._works('anthropic', 'gemini', 'ollama')
+        self._test('anthropic', works=False)
+        self.assertEqual(self._order(), ['gemini', 'ollama'])
+        self.assertEqual(ConnectorOverride.objects.get(connector_id='gemini').llm_fallback_order, 1)
+
+    def test_a_change_takes_it_out_until_a_new_test_succeeds(self):
+        self._works('anthropic', 'gemini')
+        self._configure('anthropic', model='anthropic/other-model')
+        self.assertEqual(self._order(), ['gemini'])
+        self.assertTrue(self._test('anthropic')['success'])
+        self.assertEqual(self._order(), ['gemini', 'anthropic'])
+
+    def test_saving_the_same_values_changes_nothing(self):
+        self._works('anthropic')
+        self._configure('anthropic')
+        self.assertEqual(self._order(), ['anthropic'])
+
+    def test_a_reset_field_takes_it_out(self):
+        self._works('anthropic')
+        reset_connector_field('anthropic', 'ANTHROPIC_MODEL')
+        self.assertEqual(self._order(), [])
+
+    def test_paused_it_leaves_resumed_it_comes_back_last(self):
+        from connectors.core import set_paused
+        self._works('anthropic', 'gemini')
+        set_paused('anthropic', True)
+        self.assertEqual(self._order(), ['gemini'])
+        set_paused('anthropic', False)
+        self.assertEqual(self._order(), ['gemini', 'anthropic'])
+
+    def test_resumed_after_a_change_it_waits_for_a_test(self):
+        from connectors.core import set_paused
+        self._works('anthropic')
+        set_paused('anthropic', True)
+        self._configure('anthropic', model='anthropic/other-model')
+        set_paused('anthropic', False)
+        self.assertEqual(self._order(), [])
+
+    def test_the_weekly_check_changes_nothing(self):
+        self._works('anthropic', 'gemini')
+        self._test('anthropic', works=False, kind='health')
+        self.assertEqual(self._order(), ['anthropic', 'gemini'])
+
+    def test_the_local_ai_is_never_ranked(self):
+        self._configure('local_llm')
+        with patch('connectors.contrib.local_llm.connector.probe', return_value=(True, 'The local AI is ready.')):
+            self.assertTrue(test_connector('local_llm')['success'])
+        self.assertEqual(self._order(), [])
+
+    def test_the_default_ai_is_not_ranked_when_tested(self):
+        from connectors.core import set_default_llm
+        self._configure('openai')
+        set_default_llm('openai', True)
+        self._test('openai')
+        self.assertEqual(self._order(), [])
+
+    def test_a_new_default_ai_swaps_with_the_former_one(self):
+        from connectors.core import set_default_llm
+        self._works('openai', 'anthropic', 'gemini', 'ollama')
+        set_default_llm('openai', True)
+        self.assertEqual((self._default(), self._order()), ('openai', ['anthropic', 'gemini', 'ollama']))
+        set_default_llm('anthropic', True)  # rank 1 moved up: the former default AI takes its place
+        self.assertEqual((self._default(), self._order()), ('anthropic', ['openai', 'gemini', 'ollama']))
+        set_default_llm('ollama', True)  # from rank 3: the former default AI takes rank 1, the others move down
+        self.assertEqual((self._default(), self._order()), ('ollama', ['anthropic', 'openai', 'gemini']))
+
+    def test_a_former_default_ai_that_does_not_work_leaves_the_order(self):
+        from connectors.core import set_default_llm
+        self._works('openai', 'anthropic')
+        set_default_llm('openai', True)
+        self._configure('openai', model='openai/other-model')
+        set_default_llm('anthropic', True)
+        self.assertEqual((self._default(), self._order()), ('anthropic', []))
+
+    def test_no_default_ai_any_more_takes_rank_one(self):
+        from connectors.core import set_default_llm
+        self._works('openai', 'anthropic')
+        set_default_llm('openai', True)
+        set_default_llm('openai', False)
+        self.assertEqual((self._default(), self._order()), (None, ['openai', 'anthropic']))
+
+    def test_the_default_ai_is_an_ai_connector(self):
+        from connectors.core import set_default_llm
+        with self.assertRaises(KeyError):
+            set_default_llm('slack', True)
 
 class CommonLLMHealthCheckTest(TestCase):
     """common_health_check is shared by every LiteLLM connector (openai, anthropic, gemini, ollama, generic)."""

@@ -15,10 +15,12 @@ export function useConnectors(enabled: boolean) {
 
 function useReplaceInCache() {
     const queryClient = useQueryClient();
-    return (updated: Connector) =>
+    return (updated: Connector) => {
         queryClient.setQueryData<Connector[]>(CONNECTORS_KEY, (current) =>
             current?.map((c) => (c.id === updated.id ? updated : c)),
         );
+        if (updated.category === 'Artificial Intelligence') void queryClient.invalidateQueries({ queryKey: CONNECTORS_KEY, exact: true });
+    };
 }
 
 export function useUpdateConnector() {

@@ -24,6 +24,8 @@ class ConnectorOverride(models.Model):
                   "Empty = never used as a fallback. The local AI is always tried last."
     )
 
+    config_changed_at = models.DateTimeField(null=True, blank=True)
+
     class Meta:
         verbose_name = 'Connector Override'
         verbose_name_plural = 'Connector Overrides'

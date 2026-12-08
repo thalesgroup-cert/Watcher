@@ -398,14 +398,17 @@ describe('Connectors - the AI fallback order', () => {
     const USER = { id: 1, username: 'admin', first_name: 'Ada', last_name: 'Admin', email: '', is_superuser: true, is_staff: true, groups: [], permissions: [] };
     const NAMES = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini', ollama: 'Ollama', local_llm: 'Local AI' };
     const ai = (id, extra = {}) => ({ id, name: NAMES[id], category: 'Artificial Intelligence', description: '', version: '1.0', status: 'configured', health: { status: 'healthy', checked_at: new Date().toISOString(), message: 'ok' },
-        readonly: false, is_default_llm: id === 'openai', llm_fallback_order: null, paused: false, author: 'Thales CERT', fields: [], ...extra });
+        readonly: false, is_default_llm: id === defaultId, llm_fallback_order: null, paused: false, author: 'Thales CERT', fields: [], ...extra });
     let order;
+    let defaultId;
+    let defaultExtra;
+    const rank = (id) => (order.includes(id) ? order.indexOf(id) + 1 : null);
     const connectors = () => [
-        ai('anthropic', { llm_fallback_order: order.includes('anthropic') ? order.indexOf('anthropic') + 1 : null }),
-        ai('gemini', { llm_fallback_order: order.includes('gemini') ? order.indexOf('gemini') + 1 : null }),
+        ai('anthropic', { llm_fallback_order: rank('anthropic') }),
+        ai('gemini', { llm_fallback_order: rank('gemini') }),
         ai('local_llm'),
-        ai('ollama', { status: 'partial', llm_fallback_order: order.includes('ollama') ? order.indexOf('ollama') + 1 : null }),
-        ai('openai'),
+        ai('ollama', { status: 'partial', llm_fallback_order: rank('ollama') }),
+        ai('openai', { llm_fallback_order: rank('openai'), ...defaultExtra }),
     ];
     const panel = () => cy.get('[data-testid="ai-fallback-order"]', { timeout: 20000 });
     const steps = () => panel().find('ol > li');
@@ -413,6 +416,8 @@ describe('Connectors - the AI fallback order', () => {
     beforeEach(() => {
         cy.on('uncaught:exception', () => false);
         order = ['anthropic'];
+        defaultId = 'openai';
+        defaultExtra = {},
         cy.intercept('GET', '/api/auth/user', { statusCode: 200, body: USER });
         cy.intercept('GET', '/api/auth/profile', { statusCode: 200, body: { theme: '', preferences: {}, avatar_color: null } });
         cy.intercept('GET', '/api/connectors/', (req) => req.reply({ statusCode: 200, body: connectors() }));
@@ -420,6 +425,12 @@ describe('Connectors - the AI fallback order', () => {
             order = req.body.order;
             req.reply({ statusCode: 200, body: connectors() });
         }).as('saveOrder');
+        cy.intercept('POST', '/api/connectors/*/set-default-llm/', (req) => {
+            const id = req.url.split('/').slice(-3)[0];
+            order = [defaultId, ...order.filter((c) => c !== id && c !== defaultId)];
+            defaultId = id;
+            req.reply({ statusCode: 200, body: connectors().find((c) => c.id === id) });
+        }).as('setDefault');
         cy.visit('/#/connectors', { onBeforeLoad: (win) => win.document.cookie = 'session_active=1' });
     });
 
@@ -431,28 +442,49 @@ describe('Connectors - the AI fallback order', () => {
         cy.get('[data-testid="fallback-ai-badge"]').should('have.length', 1).and('contain', 'Fallback #1');
     });
 
-    it('adds a configured AI at the end, and offers neither the default, the local nor an unconfigured one', () => {
-        panel().find('[role="combobox"]').click();
-        cy.get('li[role="option"]').then(($options) => {
-            expect([...$options].map((o) => o.textContent)).to.deep.equal(['Gemini']);
-        });
-        cy.contains('li[role="option"]', 'Gemini').click();
-        panel().contains('button', 'Add as fallback #2').click();
-        cy.wait('@saveOrder').its('request.body').should('deep.equal', { order: ['anthropic', 'gemini'] });
-        steps().eq(2).should('contain', 'Gemini');
-        cy.get('[data-testid="fallback-ai-badge"]').should('have.length', 2);
+        it('offers no way to add or remove an AI by hand', () => {
+        steps().should('have.length', 3);
+        panel().find('[role="combobox"]').should('not.exist');
+        panel().find('button[aria-label^="Remove"]').should('not.exist');
+        panel().should('not.contain', 'Add as fallback');
     });
 
-    it('moves an AI up and removes one, each change saving the whole order', () => {
+    it('moves an AI up, each change saving the whole order', () => {
         order = ['anthropic', 'gemini'];
         cy.reload();
         cy.get('button[aria-label="Move Gemini up"]', { timeout: 20000 }).click();
         cy.wait('@saveOrder').its('request.body').should('deep.equal', { order: ['gemini', 'anthropic'] });
         steps().eq(1).should('contain', 'Gemini');
-        cy.get('button[aria-label="Move Gemini up"]').should('be.disabled');
-        cy.get('button[aria-label="Remove Anthropic from the fallback order"]').click();
-        cy.wait('@saveOrder').its('request.body').should('deep.equal', { order: ['gemini'] });
-        steps().should('have.length', 3);
+        steps().eq(2).should('contain', 'Anthropic');
+    });
+
+    it('moves rank 1 up to the default AI, the former default AI taking rank 1', () => {
+        order = ['anthropic', 'gemini'];
+        cy.reload();
+        cy.get('button[aria-label="Make Anthropic the default AI"]', { timeout: 20000 }).click();
+        cy.wait('@setDefault').its('request.body').should('deep.equal', { is_default_llm: true });
+        steps().eq(0).should('contain', 'Anthropic').and('contain', 'default AI');
+        steps().eq(1).should('contain', 'OpenAI');
+        steps().eq(2).should('contain', 'Gemini');
+    });
+
+    it('moves the default AI down to rank 1 the same way', () => {
+        cy.get('button[aria-label="Swap OpenAI with Anthropic"]', { timeout: 20000 }).click();
+        cy.wait('@setDefault').its('request.url').should('contain', '/api/connectors/anthropic/set-default-llm/');
+        steps().eq(0).should('contain', 'Anthropic');
+        steps().eq(1).should('contain', 'OpenAI');
+    });
+
+    it('says how an AI joins the list when none is ranked', () => {
+        order = [];
+        cy.reload();
+        panel().should('contain', 'an AI is added here once its test succeeds');
+    });
+
+    it('marks the default AI as skipped when it is not configured', () => {
+        defaultExtra = { status: 'partial' };
+        cy.reload();
+        steps().eq(0).should('contain', 'OpenAI').and('contain', 'Not configured: skipped');
     });
 
     it('sits in the Artificial Intelligence section and shows the logo of each AI next to its name', () => {
