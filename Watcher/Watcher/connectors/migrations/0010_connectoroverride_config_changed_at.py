@@ -31,7 +31,7 @@ def keep_only_working_ais(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('connectors', '0008_connectoroverride_llm_fallback_order'),
+        ('connectors', '0009_connectoroverride_llm_fallback_order'),
     ]
 
     operations = [

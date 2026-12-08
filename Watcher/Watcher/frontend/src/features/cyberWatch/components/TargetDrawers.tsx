@@ -7,11 +7,12 @@ import { since } from '../../../lib/dates';
 import { fonts } from '../../../styles/theme';
 import { SideDrawer } from '../../../ui/SideDrawer';
 import { dateAgo } from '../../timeline/format';
-import { countryLabel, isKnownSector, referenceUrls } from '../catalog';
+import { countryLabel, isKnownSector, referenceUrls, sortedReferences } from '../catalog';
 import { useCve, useGroup, useMatchesOf, useVictim } from '../hooks';
 import type { Cve, Match, Victim } from '../types';
 import { DrawerHeader, Facts, Section } from './parts';
-import { day, epssPercent, ExploitedChip, GroupChip, isCve, KeywordChips, nvd, SeverityChip } from './tables';
+import { VulnerabilitySheet } from './VulnerabilitySheet';
+import { ExploitedChip, GroupChip, isCve, KeywordChips, nvd, SeverityChip } from './tables';
 
 /** Rules that matched a CVE or a victim; a click opens the match. */
 function RulesMatched({ objectId, type, onOpenMatch }: { objectId: string | null; type: Match['hit_type']; onOpenMatch: (m: Match) => void }) {
@@ -113,40 +114,7 @@ export function CveDrawer({ open, id, initial, onClose, previous, next, onNaviga
                     </Box>
                 ) : (
                     <>
-                        <Section title="Description">
-                            <Typography variant="body2" sx={{ lineHeight: 1.7 }}>
-                                {cve.description || 'cve.circl.lu has no description for it yet.'}
-                            </Typography>
-                            <Box sx={{ mt: 1.5 }}>
-                                <Facts
-                                    rows={[
-                                        ['Published', cve.published ? dateAgo(cve.published) : 'Not published yet'],
-                                        ['Collected', dateAgo(cve.fetched_at)],
-                                    ]}
-                                />
-                            </Box>
-                        </Section>
-                        <Divider />
-                        <Section title="Exploitation">
-                            <Facts
-                                rows={[
-                                    [
-                                        'In the wild',
-                                        cve.exploited
-                                            ? `Yes, in the CISA catalogue of exploited vulnerabilities${cve.kev_added ? ` since ${day(cve.kev_added)}` : ''}`
-                                            : 'Not in the CISA catalogue of exploited vulnerabilities',
-                                    ],
-                                    ['Fix by', cve.exploited && cve.kev_due ? day(cve.kev_due) : ''],
-                                    ['Ransomware', cve.kev_ransomware ? 'Known to be used by ransomware groups' : ''],
-                                    [
-                                        'Likelihood',
-                                        cve.epss !== null && cve.epss !== undefined
-                                            ? `${epssPercent(cve.epss)} chance of being exploited in the next 30 days (EPSS)${cve.epss_percentile !== null && cve.epss_percentile !== undefined ? `, more likely than ${Math.floor(cve.epss_percentile * 100)} % of the CVEs` : ''}`
-                                            : 'Not scored yet (EPSS)',
-                                    ],
-                                ]}
-                            />
-                        </Section>
+                        <VulnerabilitySheet cve={cve} />
                         <Divider />
                         <Section title="Watch rules">
                             <RulesMatched objectId={cve.cve_id} type="cve" onOpenMatch={onOpenMatch} />
@@ -156,10 +124,13 @@ export function CveDrawer({ open, id, initial, onClose, previous, next, onNaviga
                                 <Divider />
                                 <Section title={`References (${referenceUrls(cve.references).length})`}>
                                     <Stack spacing={0.5}>
-                                        {referenceUrls(cve.references).map((ref) => (
-                                            <Link key={ref} href={ref} target="_blank" rel="noopener noreferrer" variant="body2" sx={{ overflowWrap: 'anywhere' }}>
-                                                {ref}
-                                            </Link>
+                                        {sortedReferences(cve.references).map((ref) => (
+                                            <Stack key={ref.url} direction="row" spacing={1} sx={{ alignItems: 'baseline' }}>
+                                                <Link href={ref.url} target="_blank" rel="noopener noreferrer" variant="body2" sx={{ overflowWrap: 'anywhere', minWidth: 0 }}>
+                                                    {ref.url}
+                                                </Link>
+                                                {ref.tags && <Chip size="small" variant="outlined" label={ref.tags} sx={{ flexShrink: 0, maxWidth: 160 }} />}
+                                            </Stack>
                                         ))}
                                     </Stack>
                                 </Section>
@@ -179,12 +150,27 @@ function GroupSection({ groupId, onGroup }: { groupId: number; onGroup: (id: num
         <>
             <Facts
                 rows={[
-                    ['Victims posted', group.victim_count.toLocaleString('en-GB')],
+                    ['Victims posted', <Chip key="v" size="small" color="error" label={group.victim_count.toLocaleString('en-GB')} />],
                     ['Latest post', group.last_attack_at ? dateAgo(group.last_attack_at) : ''],
                     ['First seen', group.first_seen ?? ''],
+                    ['Also known as', (group.aliases ?? []).join(', ')],
                     ['Source', group.source],
                 ]}
             />
+            {[['Tools', group.tools ?? []], ['Techniques (ATT&CK)', group.techniques ?? []]].map(([name, values]) =>
+                (values as string[]).length ? (
+                    <Box key={name as string} sx={{ mt: 1.5 }}>
+                        <Typography variant="body2" color="text.secondary" sx={{ mb: 0.5 }}>
+                            {name as string}
+                        </Typography>
+                        <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5 }}>
+                            {(values as string[]).slice(0, 24).map((v) => (
+                                <Chip key={v} size="small" variant="outlined" color={name === 'Tools' ? 'warning' : 'info'} label={v} sx={{ maxWidth: 260 }} />
+                            ))}
+                        </Stack>
+                    </Box>
+                ) : null,
+            )}
             {group.description && (
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5, lineHeight: 1.7, display: '-webkit-box', WebkitLineClamp: 6, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
                     {group.description}
@@ -250,12 +236,19 @@ export function VictimDrawer({ open, id, initial, onClose, previous, next, onNav
                         <Section title="Victim">
                             <Facts
                                 rows={[
-                                    ['Country', countryLabel(victim.country) || 'Unknown'],
-                                    ['Sector', isKnownSector(victim.sector) ? victim.sector : 'Unknown'],
+                                    ['Country', <Chip key="c" size="small" color="info" variant="outlined" label={countryLabel(victim.country) || 'Unknown'} />],
+                                    ['Sector', <Chip key="s" size="small" color="secondary" variant="outlined" label={isKnownSector(victim.sector) ? victim.sector : 'Unknown'} />],
                                     ['Posted', victim.attacked_at ? dateAgo(victim.attacked_at) : 'Unknown'],
+                                    ['Domain', victim.domain || ''],
+                                    ['Data size', victim.data_size ? <Chip key="d" size="small" color="warning" label={victim.data_size} /> : ''],
                                     ['Collected', dateAgo(victim.fetched_at)],
                                 ]}
                             />
+                            {victim.description && (
+                                <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5, lineHeight: 1.7, overflowWrap: 'anywhere' }}>
+                                    {victim.description}
+                                </Typography>
+                            )}
                         </Section>
                         <Divider />
                         <Section title="Watch rules">

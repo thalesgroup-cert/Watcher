@@ -2038,6 +2038,149 @@ class SiteDomainAvailableNotificationTest(TestCase):
             self.assertFalse(expiry_alerts.notify_site_available(site))
 
 
+_THEHIVE_CFG = {'url': 'https://thehive.example', 'key': 'k', 'custom_field': 'watcher-id', 'verify_ssl': True}
+
+
+class SiteExpiryTheHiveCaseTest(TestCase):
+    """
+    Expiry and availability of a monitored website: Slack/Citadel stay out of the room when a TheHive case exists and the
+    box is unticked; the case (else alert) of the ticket gets a comment. Marked as sent as soon as one thing went out
+    (Slack, Citadel, the email or the comment); not marked only when nothing did.
+    """
+
+    def setUp(self):
+        NotificationSetting.objects.all().delete()
+        self.today = timezone.now().date()
+        self.slack = self.enterContext(patch('common.utils.send_slack_messages.send_slack_message'))
+        self.citadel = self.enterContext(patch('common.utils.send_citadel_messages.send_citadel_message'))
+        self.email = self.enterContext(patch('common.utils.send_email_notifications.send_email_notifications'))
+        self.enterContext(patch('connectors.core.get_slack_config', return_value={'channel': 'C1'}))
+        self.enterContext(patch('connectors.core.get_citadel_config', return_value={'room_id': '!room'}))
+        self.enterContext(patch('connectors.core.get_thehive_config', return_value=_THEHIVE_CFG))
+        self.enterContext(patch('common.utils.update_thehive.get_thehive_config', return_value=_THEHIVE_CFG))
+        self.found = {'case': {'_id': 'case-1'}, 'alert': None}
+        self.search = self.enterContext(patch(
+            'common.utils.update_thehive.search_thehive_for_ticket_id',
+            side_effect=lambda ticket, url, key, item_type=None: (item_type, self.found[item_type]) if self.found.get(item_type) else (None, None)))
+        self.comment = self.enterContext(patch('common.utils.update_thehive.add_comment_to_item', return_value=True))
+
+    def _site(self, name='soon.example', ticket_id='T-9', **extra):
+        values = dict(domain_expiry=self.today + timedelta(days=12), domain_expiry_source='RDAP', domain_expiry_check='ok',
+                      domain_expiry_checked_at=timezone.now(), legitimacy=5, registrar='Example Registrar', ticket_id=ticket_id)
+        values.update(extra)
+        return Site.objects.create(domain_name=name, **values)
+
+    def _settings(self, type_id='site_domain_expiring', untick=('slack', 'citadel'), channels=('slack', 'citadel')):
+        from connectors.notifications import save_setting
+        for channel in channels:
+            save_setting(type_id, channel, enabled=True)
+        for channel in untick:
+            save_setting(type_id, channel, notify_if_ticket=False)
+
+    def _expiring(self, site):
+        from common.utils import expiry_alerts
+        sent = expiry_alerts.notify_site_expiring(site)
+        site.refresh_from_db()
+        return sent
+
+    def test_a_case_and_a_comment_skip_the_room_and_count_as_sent(self):
+        self._settings()
+        site = self._site()
+        self.assertTrue(self._expiring(site))
+        self.slack.assert_not_called()
+        self.citadel.assert_not_called()
+        self.comment.assert_called_once()
+        item_type, item_id, text = self.comment.call_args.args[:3]
+        self.assertEqual((item_type, item_id), ('case', 'case-1'))
+        self.assertIn('[SITE EXPIRY]', text)
+        self.assertIn('soon[.]example', text)
+        self.assertEqual(site.domain_expiry_alerted, site.domain_expiry)
+
+    def test_a_skipped_room_with_a_failed_comment_is_not_marked(self):
+        self._settings()
+        self.comment.return_value = False
+        site = self._site()
+        self.assertFalse(self._expiring(site))
+        self.slack.assert_not_called()
+        self.assertIsNone(site.domain_expiry_alerted)
+
+    def test_a_skipped_room_and_a_failed_comment_with_the_email_sent_is_marked(self):
+        user = User.objects.create_user('expiry_mail', 'expiry-mail@test.com', 'pass')
+        Subscriber.objects.create(user_rec=user, email=True)
+        self._settings(untick=('slack',), channels=('slack', 'email'))
+        self.comment.return_value = False
+        site = self._site()
+        self.assertTrue(self._expiring(site))
+        self.slack.assert_not_called()
+        self.comment.assert_called_once()
+        self.email.assert_called_once()
+        self.assertEqual(site.domain_expiry_alerted, site.domain_expiry)
+
+    def test_ticked_the_room_gets_it_and_the_case_still_gets_a_comment(self):
+        self._settings(untick=())
+        site = self._site()
+        self.assertTrue(self._expiring(site))
+        self.slack.assert_called_once()
+        self.citadel.assert_called_once()
+        self.comment.assert_called_once()
+
+    def test_without_a_case_the_alert_gets_the_comment_and_the_room_the_message(self):
+        self.found = {'case': None, 'alert': {'_id': 'alert-1'}}
+        self._settings()
+        site = self._site()
+        self.assertTrue(self._expiring(site))
+        self.slack.assert_called_once()
+        self.assertEqual(self.comment.call_args.args[:2], ('alert', 'alert-1'))
+
+    def test_nothing_found_in_thehive_opens_nothing(self):
+        self.found = {'case': None, 'alert': None}
+        self._settings()
+        site = self._site()
+        self.assertTrue(self._expiring(site))
+        self.slack.assert_called_once()
+        self.comment.assert_not_called()
+
+    def test_a_failing_thehive_sends_to_the_room(self):
+        self._settings()
+        self.search.side_effect = RuntimeError('TheHive is down')
+        site = self._site()
+        self.assertTrue(self._expiring(site))
+        self.slack.assert_called_once()
+        self.citadel.assert_called_once()
+        self.comment.assert_not_called()
+
+    def test_without_ticket_nothing_is_asked(self):
+        self._settings()
+        site = self._site(ticket_id=None)
+        self.assertTrue(self._expiring(site))
+        self.slack.assert_called_once()
+        self.search.assert_not_called()
+
+    def test_with_every_channel_off_thehive_gets_no_comment(self):
+        site = self._site()
+        self.assertFalse(self._expiring(site))
+        self.search.assert_not_called()
+        self.comment.assert_not_called()
+        self.assertIsNone(site.domain_expiry_alerted)
+
+    def test_the_email_is_unchanged(self):
+        user = User.objects.create_user('expiry_recipient', 'expiry@test.com', 'pass')
+        Subscriber.objects.create(user_rec=user, email=True)
+        self._settings(channels=('slack', 'citadel', 'email'))
+        self.assertTrue(self._expiring(self._site()))
+        self.slack.assert_not_called()
+        self.email.assert_called_once()
+
+    def test_an_available_domain_follows_the_same_rules(self):
+        from common.utils import expiry_alerts
+        self._settings(type_id='site_domain_available', untick=('slack',))
+        site = self._site('dropped.example')
+        self.assertTrue(expiry_alerts.notify_site_available(site))
+        self.slack.assert_not_called()
+        self.citadel.assert_called_once()
+        self.assertIn('[SITE AVAILABLE]', self.comment.call_args.args[2])
+
+
 class MxConfirmationTest(TestCase):
     """The MX records are said to be gone only when two passes in a row find none: one empty answer can be a resolver failing."""
 

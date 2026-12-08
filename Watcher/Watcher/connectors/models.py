@@ -76,6 +76,9 @@ class NotificationSetting(models.Model):
     custom_template = models.TextField(default=None, null=True, blank=True)
     # Title of the TheHive alert or subject of the email, written by hand.
     custom_title = models.CharField(max_length=500, default=None, null=True, blank=True)
+    # Slack/Citadel of a notification about a monitored website: False keeps the message out of the room when a TheHive
+    # case already exists for the website's ticket (the case gets the comment).
+    notify_if_ticket = models.BooleanField(default=True)
 
     class Meta:
         unique_together = [('notification_type', 'channel')]

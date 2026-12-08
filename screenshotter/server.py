@@ -17,6 +17,7 @@ from playwright.sync_api import sync_playwright
 
 import egress
 import guard
+import proxy
 import reasons
 
 logging.basicConfig(level=logging.INFO, format='[%(asctime)s] %(levelname)s | screenshotter: %(message)s',
@@ -27,9 +28,11 @@ PORT = 8080  # also the one of the HEALTHCHECK of the image
 # The browser looks like an ordinary one: nothing in it tells that a Thales tool visits the page
 USER_AGENT = os.environ.get('SCREENSHOT_USER_AGENT') or (
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36')
-# Optional proxy for the browser, to leave from another address: http://host:port. The addresses are then checked by the
-# request filter only, and by that proxy: use a proxy that refuses private addresses.
+# Optional proxy for the browser, to leave from another address: http://host:port or http://user:password@host:port. The
+# addresses are then checked by the request filter only, and by that proxy: use a proxy that refuses private addresses.
 PROXY = os.environ.get('SCREENSHOT_PROXY', '')
+# Off by default: accept an invalid certificate (a proxy that inspects TLS, a page with an expired or self-signed one)
+IGNORE_HTTPS_ERRORS = os.environ.get('SCREENSHOT_IGNORE_HTTPS_ERRORS', '').strip().lower() in ('1', 'true', 'yes')
 EGRESS = ''  # the address of the proxy of `egress`, started with the server
 WIDTH = 1280
 VIEWPORT_HEIGHT = 800
@@ -45,13 +48,13 @@ def capture(url):
     """The JPEG of a page (its first MAX_HEIGHT pixels). Raises on a page that does not load."""
     launch = {'args': ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu']}
     if PROXY or EGRESS:
-        launch['proxy'] = {'server': PROXY or EGRESS}
+        launch['proxy'] = proxy.proxy_settings(PROXY or EGRESS)
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(**launch)
         try:
             context = browser.new_context(
                 viewport={'width': WIDTH, 'height': VIEWPORT_HEIGHT}, user_agent=USER_AGENT, accept_downloads=False,
-                service_workers='block', locale='en-US')
+                service_workers='block', locale='en-US', ignore_https_errors=IGNORE_HTTPS_ERRORS)
 
             def check(route):
                 if guard.allowed(route.request.url):

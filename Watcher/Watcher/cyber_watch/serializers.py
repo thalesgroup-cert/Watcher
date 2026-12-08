@@ -15,6 +15,11 @@ class CVEAlertSerializer(serializers.ModelSerializer):
     class Meta:
         model = CVEAlert
         fields = '__all__'
+        # Only the archive state is edited: the rest comes from the sources
+        read_only_fields = ('cve_id', 'description', 'cvss_score', 'severity', 'published', 'references', 'exploited', 'kev_added',
+                            'kev_due', 'kev_ransomware', 'epss', 'epss_percentile', 'title', 'cvss_metrics', 'cwes', 'vendors',
+                            'products', 'aliases', 'ssvc', 'remediation', 'source_updated', 'kev_name', 'kev_action',
+                            'kev_notes', 'enriched_at', 'fetched_at')
 
     def get_hits_count(self, obj):
         count = getattr(obj, 'hits_count', None)

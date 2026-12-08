@@ -147,7 +147,7 @@ def add_comment_to_item(item_type, item_id, comment, thehive_url, api_key):
     :param comment: The comment to add to the item.
     :param thehive_url: The URL of TheHive instance.
     :param api_key: The API key for authenticating with TheHive.
-    :return: None
+    :return: True when TheHive accepted the comment, False otherwise.
     """
     url = f"{thehive_url}/api/v1/{item_type}/{item_id}/comment"
     headers = {'Content-Type': 'application/json', 'Authorization': f'Bearer {api_key}'}
@@ -157,8 +157,65 @@ def add_comment_to_item(item_type, item_id, comment, thehive_url, api_key):
     try:
         response = requests.post(url, headers=headers, json=data, verify=get_thehive_config()['verify_ssl'], proxies=proxies)
         response.raise_for_status()
+        return True
     except requests.exceptions.RequestException as e:
         logger.error(f"Error while adding comment: {e}")
+        return False
+
+
+def has_thehive_case(ticket_id):
+    """
+    True when TheHive has a case for this ticket, whatever its status. False when there is no ticket, TheHive is not
+    configured or paused, or the search fails: the caller then notifies as if there were no case.
+
+    :param ticket_id: The ticket of the monitored website (TheHive custom field).
+    :return: True when a case exists.
+    :rtype: bool
+    """
+    if not ticket_id:
+        return False
+    try:
+        from connectors.core import is_paused
+        cfg = get_thehive_config()
+        if not cfg.get('url') or not cfg.get('key') or is_paused('thehive'):
+            return False
+        _type, case = search_thehive_for_ticket_id(ticket_id, cfg['url'], cfg['key'], item_type="case")
+        return bool(case)
+    except Exception as exc:
+        logger.warning(f"Could not look for a TheHive case for ticket {ticket_id}: {exc}")
+        return False
+
+
+CASE_SKIPPED = 'skipped: TheHive case exists'
+
+
+class CaseGate:
+    """
+    Whether the Slack/Citadel message of one notification stays out of the room because a TheHive case exists for the
+    website's ticket and the channel has "Notify even when a TheHive case exists" unticked. TheHive is asked at most
+    once per notification, and only when a channel needs the answer.
+
+    :param type_id: The notification type.
+    :param ticket_id: The website's ticket, or a function that returns it (looked up only when needed).
+    """
+
+    def __init__(self, type_id, ticket_id):
+        self.type_id = type_id
+        self._ticket_id = ticket_id
+        self._case = None
+
+    def skips(self, channel):
+        """
+        :param channel: 'slack' or 'citadel' (any other channel is never skipped).
+        :return: True when the message must not go to the room.
+        """
+        from connectors.notifications import notify_if_ticket
+        if notify_if_ticket(self.type_id, channel):
+            return False
+        if self._case is None:
+            ticket_id = self._ticket_id() if callable(self._ticket_id) else self._ticket_id
+            self._case = has_thehive_case(ticket_id)
+        return self._case
 
 
 def create_observables(observables, parent_domain=None, subdomain=None, tlp=1, pap=1):

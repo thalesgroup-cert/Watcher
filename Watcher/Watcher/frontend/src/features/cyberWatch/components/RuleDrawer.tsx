@@ -16,7 +16,7 @@ import { DrawerHeader, Facts, Section } from './parts';
 import { KeywordChip } from './tables';
 
 function LatestMatches({ rule, onOpenMatch, onShowAll }: { rule: Rule; onOpenMatch: (m: Match) => void; onShowAll: () => void }) {
-    const { data } = useMatches({ status: 'all', search: '', type: '', rule: String(rule.id), period: '' }, { page: 1, pageSize: 5, ordering: '-hit_at' });
+    const { data } = useMatches({ status: 'all', search: '', type: '', epss: '', product: '', rule: String(rule.id), period: '' }, { page: 1, pageSize: 5, ordering: '-hit_at' });
     if (!data) return <Skeleton height={60} />;
     if (!data.results.length) {
         return (

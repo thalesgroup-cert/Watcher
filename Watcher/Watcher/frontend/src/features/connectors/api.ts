@@ -11,6 +11,8 @@ export interface NotificationDraft {
 
 export interface NotificationUpdate extends NotificationDraft {
     enabled?: boolean;
+    /** Slack/Citadel of a ticket-aware notification: false keeps it out of the room when a TheHive case exists. */
+    notify_if_ticket?: boolean;
 }
 
 export const fetchConnectors = () =>

@@ -6,6 +6,8 @@ from . import template
 from .catalogue import CHANNELS, CHANNEL_CONNECTORS, all_types, get_type, render_text, render_title
 
 UNSET = object()  # "leave as it is", where None means "back to the default"
+# The room channels a ticket-aware notification can keep quiet when a TheHive case exists.
+TICKET_CHANNELS = ('slack', 'citadel')
 
 _DOTTED = re.compile(r'\{([A-Za-z_]\w*(?:\.\w+)+)\}')
 _SCALARS = (str, int, float, bool, type(None))
@@ -36,6 +38,29 @@ def get_setting(type_id, channel):
 def is_enabled(type_id, channel):
     """On for the notification, and the connector of the channel is not paused."""
     return get_setting(type_id, channel)[0] and not is_paused(CHANNEL_CONNECTORS[channel])
+
+
+def notify_if_ticket(type_id, channel):
+    """
+    False when the Slack/Citadel message of a ticket-aware notification must stay out of the room once a TheHive case
+    exists for the website. True for anything else, and until someone unticks it.
+    """
+    ntype = get_type(type_id)
+    if not ntype.ticket_aware or channel not in TICKET_CHANNELS:
+        return True
+    row = _row(type_id, channel)
+    return True if row is None else row.notify_if_ticket
+
+
+def _check_notify_if_ticket(ntype, channel, value):
+    if value is None:
+        return
+    if not isinstance(value, bool):
+        raise ValueError("'notify_if_ticket' must be true or false")
+    if not ntype.ticket_aware:
+        raise ValueError(f"'{ntype.id}' is not about a monitored website: it has no TheHive case option")
+    if channel not in TICKET_CHANNELS:
+        raise ValueError(f"The TheHive case option only exists on {' and '.join(TICKET_CHANNELS)}")
 
 
 def check_fields(ntype, channel, fields):
@@ -100,11 +125,12 @@ def _allowed(ntype):
     return {v['name'] for v in variables(ntype)}
 
 
-def save_setting(type_id, channel, enabled=None, fields=None, template_text=UNSET, title=UNSET):
+def save_setting(type_id, channel, enabled=None, fields=None, template_text=UNSET, title=UNSET, notify_if_ticket=None):
     """
     Switch a notification on or off on a channel, choose the fields of its message, or replace its message (and the
     title of the TheHive alert or subject of the email) with text written by hand. None as `template_text` or `title`
-    goes back to the catalogue's. Returns what is stored.
+    goes back to the catalogue's. `notify_if_ticket` (Slack/Citadel of a ticket-aware notification only): False keeps
+    the message out of the room when a TheHive case exists; None leaves it as it is. Returns what is stored.
     KeyError: unknown notification or channel. ValueError: the notification has no such message, or a bad value.
     """
     ntype = get_type(type_id)
@@ -117,10 +143,13 @@ def save_setting(type_id, channel, enabled=None, fields=None, template_text=UNSE
     chosen = None if fields is None else check_fields(ntype, channel, fields)
     new_template = _check_template(ntype, channel, template_text)
     new_title = _check_title(channel, ntype, title)
+    _check_notify_if_ticket(ntype, channel, notify_if_ticket)
 
     row, _ = NotificationSetting.objects.get_or_create(notification_type=type_id, channel=channel)
     if enabled is not None:
         row.enabled = enabled
+    if notify_if_ticket is not None:
+        row.notify_if_ticket = notify_if_ticket
     if chosen is not None:
         # Kept as "not chosen" when it is the default, so fields added to the catalogue later show up by themselves.
         row.selected_fields = None if chosen == ntype.default_fields(channel) else chosen
@@ -215,7 +244,10 @@ def _describe(ntype, connectors, rows):
                 'paused': connector.get('paused', False),
             },
         }
-    return {'id': ntype.id, 'label': ntype.label, 'module': ntype.module, 'channels': channels}
+        if ntype.ticket_aware and channel in TICKET_CHANNELS:
+            channels[channel]['notify_if_ticket'] = row.notify_if_ticket if row else True
+    return {'id': ntype.id, 'label': ntype.label, 'module': ntype.module, 'ticket_aware': ntype.ticket_aware,
+            'channels': channels}
 
 
 def _rows(type_ids=None):

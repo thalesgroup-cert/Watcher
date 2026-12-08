@@ -146,6 +146,7 @@ export function Briefing() {
                         kind="breaking"
                         summary={breakingSummary}
                         testId="breaking-news"
+                        showContext
                         onReadMore={() => update({ read: 'breaking', word: null })}
                         onRegenerate={regenerateOf('breaking')}
                         regenerating={pendingOf('breaking')}

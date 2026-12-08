@@ -355,6 +355,15 @@ export function summaryPreviewHtml(text: string, { intro = 240, topic = 280 } = 
     return doc.body.innerHTML;
 }
 
+/** The "Threat Context" block of a breaking news (impact level, CVEs), as the reading panel shows it; empty when there is none. */
+export function summaryContextHtml(text: string): string {
+    if (!isHtmlSummary(text)) return '';
+    const doc = new DOMParser().parseFromString(`<body>${text}</body>`, 'text/html');
+    const head = Array.from(doc.querySelectorAll('h6')).find((h) => /threat context/i.test(h.textContent ?? ''));
+    const block = head?.parentElement;
+    return block && block !== doc.body ? block.outerHTML : '';
+}
+
 export interface SummarySource {
     url: string;
     host: string;

@@ -4,7 +4,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('connectors', '0007_notification_settings_and_events'),
+        ('connectors', '0008_notificationsetting_notify_if_ticket'),
     ]
 
     operations = [

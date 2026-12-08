@@ -4250,3 +4250,37 @@ class BulkErrorWordingTest(SimpleTestCase):
         errors = {'domain_name': ['Already exists in Legitimate Domains'], 'ticket_id': ['Too long']}
         self.assertEqual(_flatten_errors(errors, 'domain_name'), 'Already exists in Legitimate Domains; ticket_id: Too long')
         self.assertEqual(_flatten_errors(errors), 'domain_name: Already exists in Legitimate Domains; ticket_id: Too long')
+
+
+class PopulateDbTest(TestCase):
+    """populate_db seeds the blocklist and the sources, and keeps the two analyst groups up to date after an update."""
+
+    def run_command(self):
+        from django.core.management import call_command
+        call_command('populate_db')
+
+    def apps_of(self, name):
+        from django.contrib.auth.models import Group
+        return {p.content_type.app_label for p in Group.objects.get(name=name).permissions.all()}
+
+    def test_the_groups_cover_the_monitoring_modules_and_nothing_of_the_administrators(self):
+        self.run_command()
+        for name in ('Analysts Group', 'Analysts Read Only Group'):
+            apps = self.apps_of(name)
+            self.assertTrue({'cyber_watch', 'threats_watcher', 'site_monitoring', 'timeline'} <= apps, name)
+            self.assertFalse(apps & {'accounts', 'auth', 'connectors', 'admin', 'sessions', 'knox'}, name)
+        from django.contrib.auth.models import Group
+        read_only = Group.objects.get(name='Analysts Read Only Group').permissions
+        self.assertFalse(read_only.exclude(codename__startswith='view_').exists())
+
+    def test_a_group_from_an_older_version_is_brought_up_to_date(self):
+        from django.contrib.auth.models import Group
+        group = Group.objects.create(name='Analysts Group')
+        group.permissions.set(Permission.objects.filter(codename__in=['add_user', 'change_site']))
+        self.run_command()
+        self.assertEqual(Group.objects.filter(name='Analysts Group').count(), 1)
+        self.assertNotIn('auth', self.apps_of('Analysts Group'))  # what the administrators own is taken away
+        self.assertIn('cyber_watch', self.apps_of('Analysts Group'))  # the modules added since are given
+        before = group.permissions.count()
+        self.run_command()
+        self.assertEqual(group.permissions.count(), before)  # and it is the same when it runs again

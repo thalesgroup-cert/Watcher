@@ -28,6 +28,7 @@ from django.db.migrations.executor import MigrationExecutor
 import json
 import os
 import importlib
+import common.core as common_core
 
 
 class ConnectorOverrideModelTest(TestCase):
@@ -1265,6 +1266,350 @@ class UdrpDeliveryTest(TestCase):
         self.assertEqual(recipients, ['udrp@test.com'])
 
 
+TICKET_AWARE = {'website_monitoring', 'udrp_decision', 'dns_finder', 'site_domain_expiring', 'site_domain_available'}
+THEHIVE_CFG = {'url': 'https://thehive.example', 'key': 'k', 'custom_field': 'watcher-id', 'verify_ssl': True,
+               'tags': [], 'email_sender': 'watcher@example.com'}
+
+
+def _case_search(case=True, alert=False):
+    """A mocked search_thehive_for_ticket_id: a case and/or an alert for any ticket."""
+    def search(ticket_id, url, key, item_type=None):
+        if item_type == 'case' and case:
+            return 'case', {'_id': 'case-1'}
+        if item_type == 'alert' and alert:
+            return 'alert', {'_id': 'alert-1'}
+        return None, None
+    return search
+
+
+class TicketAwareSettingTest(APITestCase):
+    """The "Notify even when a TheHive case exists" box of Slack and Citadel: saved, read, refused where it means nothing."""
+
+    def setUp(self):
+        NotificationSetting.objects.all().delete()
+        self.superuser = User.objects.create_superuser('ticket_admin', 'admin@test.com', 'password')
+        self.user = User.objects.create_user('ticket_user', 'user@test.com', 'password')
+        _, self.super_token = AuthToken.objects.create(self.superuser)
+        _, self.user_token = AuthToken.objects.create(self.user)
+
+    def test_only_the_five_notifications_about_a_monitored_website_are_ticket_aware(self):
+        self.assertEqual({t.id for t in all_types() if t.ticket_aware}, TICKET_AWARE)
+        self.assertFalse(get_type('dns_finder_cert_transparency').ticket_aware)
+        self.assertFalse(get_type('dns_finder_group').ticket_aware)
+
+    def test_it_is_ticked_by_default_and_shown_on_slack_and_citadel_only(self):
+        from connectors.notifications import describe, notify_if_ticket
+        site = describe('website_monitoring')
+        self.assertTrue(site['ticket_aware'])
+        self.assertIs(site['channels']['slack']['notify_if_ticket'], True)
+        self.assertIs(site['channels']['citadel']['notify_if_ticket'], True)
+        self.assertNotIn('notify_if_ticket', site['channels']['thehive'])
+        self.assertNotIn('notify_if_ticket', site['channels']['email'])
+        leak = describe('data_leak')
+        self.assertFalse(leak['ticket_aware'])
+        self.assertNotIn('notify_if_ticket', leak['channels']['slack'])
+        self.assertTrue(notify_if_ticket('website_monitoring', 'slack'))
+        self.assertTrue(notify_if_ticket('data_leak', 'slack'))
+
+    def test_it_is_saved_per_channel(self):
+        from connectors.notifications import describe, notify_if_ticket
+        save_setting('udrp_decision', 'slack', notify_if_ticket=False)
+        self.assertFalse(notify_if_ticket('udrp_decision', 'slack'))
+        self.assertTrue(notify_if_ticket('udrp_decision', 'citadel'))
+        self.assertIs(describe('udrp_decision')['channels']['slack']['notify_if_ticket'], False)
+        # Another change of the channel leaves it as it is
+        save_setting('udrp_decision', 'slack', enabled=True)
+        self.assertFalse(notify_if_ticket('udrp_decision', 'slack'))
+        save_setting('udrp_decision', 'slack', notify_if_ticket=True)
+        self.assertTrue(notify_if_ticket('udrp_decision', 'slack'))
+
+    def test_it_is_refused_where_it_means_nothing(self):
+        for type_id, channel, value in (('data_leak', 'slack', False), ('dns_finder_group', 'citadel', False),
+                                        ('website_monitoring', 'thehive', False), ('website_monitoring', 'email', False),
+                                        ('website_monitoring', 'slack', 'no')):
+            with self.subTest(type_id=type_id, channel=channel, value=value):
+                with self.assertRaises(ValueError):
+                    save_setting(type_id, channel, notify_if_ticket=value)
+        self.assertFalse(NotificationSetting.objects.filter(notify_if_ticket=False).exists())
+
+    def test_the_api_saves_it_for_a_superuser_only(self):
+        url = BASE + 'website_monitoring/citadel/'
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {self.user_token}')
+        self.assertEqual(self.client.patch(url, {'notify_if_ticket': False}, format='json').status_code,
+                         status.HTTP_403_FORBIDDEN)
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {self.super_token}')
+        resp = self.client.patch(url, {'notify_if_ticket': False}, format='json')
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        self.assertIs(resp.data['channels']['citadel']['notify_if_ticket'], False)
+        self.assertIs(resp.data['channels']['slack']['notify_if_ticket'], True)
+        resp = self.client.patch(BASE + 'data_leak/slack/', {'notify_if_ticket': False}, format='json')
+        self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class _CaseGateMixin:
+    """TheHive mocked: configured, and a case exists for the ticket unless a test says otherwise."""
+
+    def _mock_thehive(self):
+        self.enterContext(patch('common.utils.update_thehive.get_thehive_config', return_value=THEHIVE_CFG))
+        self.search = self.enterContext(
+            patch('common.utils.update_thehive.search_thehive_for_ticket_id', side_effect=_case_search()))
+
+
+class WebsiteMonitoringCaseGateTest(_CaseGateMixin, TestCase):
+    """Slack/Citadel of a website change stay out of the room when the box is unticked and a TheHive case exists."""
+
+    def setUp(self):
+        from site_monitoring.models import Site
+        NotificationSetting.objects.all().delete()
+        self.site = Site.objects.create(domain_name='bad.example', ticket_id='T-1')
+        self.slack = self.enterContext(patch('common.core.send_slack_message'))
+        self.citadel = self.enterContext(patch('common.core.send_citadel_message'))
+        self.thehive = self.enterContext(patch('common.core.send_thehive_alert'))
+        self.email = self.enterContext(patch('common.core.send_email_notifications'))
+        self.enterContext(patch('common.core.get_site_monitoring_template', return_value='<p>body</p>'))
+        self.enterContext(patch('common.core.get_slack_config', return_value={'channel': 'C1'}))
+        self.enterContext(patch('common.core.get_citadel_config', return_value={'room_id': '!room'}))
+        self.report = self.enterContext(patch('common.core.report_channel', wraps=common_core.report_channel))
+        self._mock_thehive()
+        for channel in ('slack', 'citadel'):
+            save_setting('website_monitoring', channel, enabled=True)
+
+    def _send(self, subscribers=None):
+        from site_monitoring.models import Subscriber as SiteSubscriber
+        send_app_specific_notifications(
+            'website_monitoring',
+            {'site': self.site, 'alert_data': {'id': 7, 'type': 'IP address change detected',
+                                               'new_ip': '203.0.113.9', 'old_ip': '198.51.100.1'}},
+            SiteSubscriber.objects.none() if subscribers is None else subscribers)
+
+    def _untick(self, *channels):
+        for channel in channels:
+            save_setting('website_monitoring', channel, notify_if_ticket=False)
+
+    def test_ticked_by_default_the_room_gets_it_and_thehive_is_not_asked(self):
+        self._send()
+        self.slack.assert_called_once()
+        self.citadel.assert_called_once()
+        self.search.assert_not_called()
+
+    def test_unticked_with_a_case_the_room_is_skipped_and_reported(self):
+        from common.utils.update_thehive import CASE_SKIPPED
+        self._untick('slack', 'citadel')
+        with patch('common.core._send_channel', wraps=common_core._send_channel) as send_channel:
+            self._send()
+        self.slack.assert_not_called()
+        self.citadel.assert_not_called()
+        # Asked once for the two channels, for a case
+        self.search.assert_called_once()
+        self.assertEqual(self.search.call_args.kwargs['item_type'], 'case')
+        self.assertEqual(self.search.call_args.args[0], 'T-1')
+        self.report.assert_any_call('slack', CASE_SKIPPED)
+        self.report.assert_any_call('citadel', CASE_SKIPPED)
+        # Never handed to the sender, so never kept for the digest
+        self.assertNotIn('slack', [c.args[1] for c in send_channel.call_args_list])
+        self.assertNotIn('citadel', [c.args[1] for c in send_channel.call_args_list])
+
+    def test_a_skipped_message_does_not_enter_the_digest_of_a_job(self):
+        from common.utils import job_log
+        self._untick('slack')
+        with patch.object(job_log, 'defer_digest', return_value=True) as defer:
+            self._send()
+        self.assertNotIn('slack', [c.args[0][1] for c in defer.call_args_list])
+
+    def test_only_the_unticked_channel_is_skipped(self):
+        self._untick('slack')
+        self._send()
+        self.slack.assert_not_called()
+        self.citadel.assert_called_once()
+
+    def test_unticked_without_a_case_the_room_gets_it(self):
+        self._untick('slack', 'citadel')
+        self.search.side_effect = _case_search(case=False, alert=True)
+        self._send()
+        self.slack.assert_called_once()
+        self.citadel.assert_called_once()
+
+    def test_a_failing_thehive_sends_to_the_room(self):
+        self._untick('slack', 'citadel')
+        self.search.side_effect = RuntimeError('TheHive is down')
+        self._send()
+        self.slack.assert_called_once()
+        self.citadel.assert_called_once()
+
+    def test_thehive_not_configured_sends_to_the_room(self):
+        self._untick('slack')
+        with patch('common.utils.update_thehive.get_thehive_config', return_value={**THEHIVE_CFG, 'url': ''}):
+            self._send()
+        self.slack.assert_called_once()
+        self.search.assert_not_called()
+
+    def test_a_site_without_ticket_sends_to_the_room(self):
+        self.site.ticket_id = None
+        self.site.save()
+        self._untick('slack')
+        self._send()
+        self.slack.assert_called_once()
+        self.search.assert_not_called()
+
+    def test_a_channel_that_is_off_does_not_ask_thehive(self):
+        self._untick('slack', 'citadel')
+        save_setting('website_monitoring', 'slack', enabled=False)
+        save_setting('website_monitoring', 'citadel', enabled=False)
+        self._send()
+        self.search.assert_not_called()
+        self.slack.assert_not_called()
+
+    def test_thehive_and_email_are_unchanged(self):
+        from site_monitoring.models import Subscriber as SiteSubscriber
+        user = User.objects.create_user('site_recipient', 'site@test.com', 'pass')
+        SiteSubscriber.objects.create(user_rec=user, email=True)
+        save_setting('website_monitoring', 'thehive', enabled=True)
+        save_setting('website_monitoring', 'email', enabled=True)
+        self._untick('slack', 'citadel')
+        self._send(SiteSubscriber.objects.all())
+        self.slack.assert_not_called()
+        self.thehive.assert_called_once()
+        self.email.assert_called_once()
+
+
+class DnsFinderCaseGateTest(_CaseGateMixin, TestCase):
+    """DNS Finder looks for the case of the parent domain's monitored website, as its TheHive alert does."""
+
+    def setUp(self):
+        from site_monitoring.models import Site
+        NotificationSetting.objects.all().delete()
+        monitored = DnsMonitored.objects.create(domain_name='example.com')
+        twisted = DnsTwisted.objects.create(domain_name='login.example.com', dns_monitored=monitored)
+        self.alert = DnsAlert.objects.create(dns_twisted=twisted, source=DnsAlert.SOURCE_DNSTWIST, trigger='dnstwist')
+        self.parent = Site.objects.create(domain_name='example.com', ticket_id='T-2')
+        self.slack = self.enterContext(patch('common.core.send_slack_message'))
+        self.citadel = self.enterContext(patch('common.core.send_citadel_message'))
+        self.enterContext(patch('common.core.send_email_notifications'))
+        self.enterContext(patch('common.core.get_slack_config', return_value={'channel': 'C1'}))
+        self.enterContext(patch('common.core.get_citadel_config', return_value={'room_id': '!room'}))
+        self._mock_thehive()
+        for channel in ('slack', 'citadel'):
+            save_setting('dns_finder', channel, enabled=True)
+
+    def _send(self, source=DnsAlert.SOURCE_DNSTWIST):
+        send_app_specific_notifications('dns_finder', {'alert': self.alert, 'source': source}, Subscriber.objects.none())
+
+    def test_unticked_with_a_case_of_the_parent_site_the_room_is_skipped(self):
+        save_setting('dns_finder', 'slack', notify_if_ticket=False)
+        save_setting('dns_finder', 'citadel', notify_if_ticket=False)
+        self._send()
+        self.slack.assert_not_called()
+        self.citadel.assert_not_called()
+        self.assertEqual(self.search.call_args.args[0], 'T-2')
+
+    def test_a_certificate_transparency_alert_follows_the_same_setting(self):
+        save_setting('dns_finder', 'slack', notify_if_ticket=False)
+        self._send(source='certstream_keyword')
+        self.slack.assert_not_called()
+        self.citadel.assert_called_once()
+
+    def test_without_a_monitored_parent_site_the_room_gets_it(self):
+        self.parent.delete()
+        save_setting('dns_finder', 'slack', notify_if_ticket=False)
+        self._send()
+        self.slack.assert_called_once()
+        self.search.assert_not_called()
+
+    def test_ticked_the_room_gets_it(self):
+        self._send()
+        self.slack.assert_called_once()
+        self.search.assert_not_called()
+
+
+class UdrpCaseGateTest(_CaseGateMixin, TestCase):
+    """UDRP decision: Slack/Citadel skipped for a case, the email and the TheHive comment unchanged."""
+
+    def setUp(self):
+        from types import SimpleNamespace
+        from site_monitoring.models import Subscriber as SiteSubscriber
+        NotificationSetting.objects.all().delete()
+        self.site = SimpleNamespace(domain_name='bad.example', ticket_id='T-3')
+        self.thehive = self.enterContext(patch('site_monitoring.udrp._notify_thehive'))
+        self.slack = self.enterContext(patch('common.utils.send_slack_messages.send_slack_message'))
+        self.citadel = self.enterContext(patch('common.utils.send_citadel_messages.send_citadel_message'))
+        self.email = self.enterContext(patch('common.utils.send_email_notifications.send_email_notifications'))
+        self.enterContext(patch('connectors.core.get_slack_config', return_value={'token': 't', 'channel': 'C1'}))
+        self.enterContext(patch(
+            'connectors.core.get_citadel_config', return_value={'url': 'https://c', 'token': 't', 'room_id': '!room'}))
+        self._mock_thehive()
+        user = User.objects.create_user('udrp_case', 'udrp-case@test.com', 'pass')
+        SiteSubscriber.objects.create(user_rec=user, email=True)
+        for channel in ('slack', 'citadel', 'email'):
+            save_setting('udrp_decision', channel, enabled=True)
+
+    def _notify(self):
+        from site_monitoring.udrp import notify_udrp_decision
+        notify_udrp_decision(self.site, 'won')
+
+    def test_unticked_with_a_case_only_the_room_is_skipped(self):
+        save_setting('udrp_decision', 'slack', notify_if_ticket=False)
+        save_setting('udrp_decision', 'citadel', notify_if_ticket=False)
+        self._notify()
+        self.slack.assert_not_called()
+        self.citadel.assert_not_called()
+        self.email.assert_called_once()
+        self.thehive.assert_called_once()
+        self.search.assert_called_once()
+
+    def test_unticked_without_a_case_the_room_gets_it(self):
+        save_setting('udrp_decision', 'slack', notify_if_ticket=False)
+        self.search.side_effect = _case_search(case=False)
+        self._notify()
+        self.slack.assert_called_once()
+
+    def test_a_failing_thehive_sends_to_the_room(self):
+        save_setting('udrp_decision', 'slack', notify_if_ticket=False)
+        self.search.side_effect = RuntimeError('TheHive is down')
+        self._notify()
+        self.slack.assert_called_once()
+
+    def test_ticked_the_room_gets_it(self):
+        self._notify()
+        self.slack.assert_called_once()
+        self.citadel.assert_called_once()
+        self.search.assert_not_called()
+
+
+class HasTheHiveCaseTest(TestCase):
+    def test_false_without_ticket_configuration_or_answer(self):
+        from common.utils.update_thehive import has_thehive_case
+        with patch('common.utils.update_thehive.search_thehive_for_ticket_id', side_effect=_case_search()) as search:
+            self.assertFalse(has_thehive_case(None))
+            self.assertFalse(has_thehive_case(''))
+            with patch('common.utils.update_thehive.get_thehive_config', return_value={**THEHIVE_CFG, 'key': ''}):
+                self.assertFalse(has_thehive_case('T-1'))
+            search.assert_not_called()
+            with patch('common.utils.update_thehive.get_thehive_config', return_value=THEHIVE_CFG):
+                self.assertTrue(has_thehive_case('T-1'))
+                search.side_effect = RuntimeError('boom')
+                self.assertFalse(has_thehive_case('T-1'))
+                search.side_effect = _case_search(case=False, alert=True)
+                self.assertFalse(has_thehive_case('T-1'))
+
+    def test_false_while_thehive_is_paused(self):
+        from common.utils.update_thehive import has_thehive_case
+        ConnectorOverride.objects.update_or_create(connector_id='thehive', defaults={'paused': True})
+        with patch('common.utils.update_thehive.get_thehive_config', return_value=THEHIVE_CFG), \
+                patch('common.utils.update_thehive.search_thehive_for_ticket_id', side_effect=_case_search()) as search:
+            self.assertFalse(has_thehive_case('T-1'))
+        search.assert_not_called()
+
+    def test_add_comment_to_item_tells_whether_it_worked(self):
+        import requests
+        from common.utils.update_thehive import add_comment_to_item
+        with patch('common.utils.update_thehive.get_thehive_config', return_value=THEHIVE_CFG), \
+                patch('common.utils.update_thehive.requests.post') as post:
+            post.return_value.raise_for_status.return_value = None
+            self.assertTrue(add_comment_to_item('case', 'c1', 'hello', 'https://thehive.example', 'k'))
+            post.return_value.raise_for_status.side_effect = requests.exceptions.HTTPError('500')
+            self.assertFalse(add_comment_to_item('case', 'c1', 'hello', 'https://thehive.example', 'k'))
+
+
 migration = importlib.import_module('connectors.migrations.0007_notification_settings_and_events')
 
 # The last 3.8.0 migration of each app (before it dropped the subscribers' chat boxes) and the 4.0.0 Connectors seed that reads them:
@@ -1280,7 +1625,8 @@ BEFORE_THE_DROP = [
 
 
 def _enabled(type_id, channel):
-    return NotificationSetting.objects.get(notification_type=type_id, channel=channel).enabled
+    # Only the column the seed writes: the schema is the one of 0007, without the columns added since.
+    return NotificationSetting.objects.values_list('enabled', flat=True).get(notification_type=type_id, channel=channel)
 
 
 class SeedTest(TransactionTestCase):
