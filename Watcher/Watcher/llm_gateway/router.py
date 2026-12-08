@@ -43,9 +43,11 @@ class LLMRouter:
 
     def _call_litellm(self, prompt: str, connector_id: str, **kwargs) -> str:
         """Prepares and executes the request to any LLM via LiteLLM."""
-        from connectors.core import is_paused
+        from connectors.core import is_connector_configured, is_paused
         if is_paused(connector_id):
             raise LLMGatewayError(f"Connector '{connector_id}' is paused.")
+        if not is_connector_configured(connector_id):
+            raise LLMGatewayError(f"Connector '{connector_id}' is missing a required field: not called.")
 
         config = self._get_llm_config(connector_id)
         
@@ -53,7 +55,6 @@ class LLMRouter:
             raise LLMGatewayError(f"Connector '{connector_id}' is not an LLM connector configured in Watcher.")
 
         model = config.get('model')
-        self.model_used = f"local/{model.split('/')[-1]}" if connector_id == LOCAL_AI and model else model
         api_key = config.get('api_key')
         base_url = config.get('base_url')
         if connector_id == LOCAL_AI and not api_key:
@@ -115,6 +116,8 @@ class LLMRouter:
         try:
             response = litellm.completion(**call_kwargs)
             text = response.choices[0].message.content
+            # Only the model that answered: a failed attempt must not leave its name behind
+            self.model_used = f"local/{model.split('/')[-1]}" if connector_id == LOCAL_AI else model
             record_event(connector_id, 'ai', True, subject=model, duration=time.monotonic() - started)
             usage = getattr(response, 'usage', None)
             record_ai_usage(connector_id, True, getattr(usage, 'prompt_tokens', 0), getattr(usage, 'completion_tokens', 0), self._cost(response))
@@ -140,12 +143,33 @@ class LLMRouter:
             return 0.0
 
     def _fallbacks(self) -> list:
-        """What follows the first connector: the fallback of the settings, then the local AI."""
-        name = getattr(settings, 'FALLBACK_LLM_PROVIDER', LOCAL_AI)
-        return list(dict.fromkeys([LOCAL_AI if name in ('', 'huggingface_local') else name, LOCAL_AI]))
+        """
+        What follows the first connector, the local AI always last.
+
+        - The AIs ranked on the Connectors page (rank 1, 2, ...) that are fully configured: an AI without
+          a rank never takes part, even when configured. A paused one is skipped when its turn comes.
+        - While no AI is ranked, FALLBACK_LLM_PROVIDER from the .env, as before.
+        """
+        from connectors.core import get_llm_fallback_order, is_connector_configured
+        try:
+            ranked = get_llm_fallback_order()
+        except Exception as e:
+            logger.warning(f"Failed to fetch the AI fallback order from DB: {str(e)}")
+            ranked = []
+        if ranked:
+            middle = []
+            for connector_id in ranked:
+                if is_connector_configured(connector_id):
+                    middle.append(connector_id)
+                else:
+                    logger.info(f"Fallback AI '{connector_id}' is ranked but not configured: skipped.")
+        else:
+            name = getattr(settings, 'FALLBACK_LLM_PROVIDER', LOCAL_AI)
+            middle = [] if name in ('', 'huggingface_local', LOCAL_AI) else [name]
+        return list(dict.fromkeys(middle + [LOCAL_AI]))
 
     def _chain(self) -> list:
-        """The connectors to try, in order."""
+        """The connectors to try, in order: the default AI, the fallbacks, the local AI."""
         chain = []
         try:
             from connectors.models import ConnectorOverride
@@ -164,10 +188,27 @@ class LLMRouter:
         return any(c != LOCAL_AI and not is_paused(c) for c in self._chain())
 
     def generate_text(self, prompt: str, provider_name: str = None, **kwargs) -> str:
-        """Text from the first connector that answers (the one asked for, or the chain), None if none does."""
-        for connector_id in (list(dict.fromkeys([provider_name] + self._fallbacks())) if provider_name else self._chain()):
+        """
+        Text from the first connector that answers, None if none does. With provider_name, that connector
+        first then the fallbacks; the local AI asked for by name is tried alone.
+        """
+        self.model_used = None
+        if provider_name == LOCAL_AI:
+            chain = [LOCAL_AI]
+        elif provider_name:
+            chain = list(dict.fromkeys([provider_name] + self._fallbacks()))
+        else:
+            chain = self._chain()
+        fallback_timeout = getattr(settings, 'LLM_FALLBACK_TIMEOUT', 60)
+
+        for position, connector_id in enumerate(chain):
+            call_kwargs = dict(kwargs)
+            if position > 0:
+                logger.info(f"Falling back to '{connector_id}'.")
+                if connector_id != LOCAL_AI:
+                    call_kwargs.setdefault('timeout', fallback_timeout)
             try:
-                return self._call_litellm(prompt, connector_id, **kwargs)
+                return self._call_litellm(prompt, connector_id, **call_kwargs)
             except LLMGatewayError as e:
                 logger.warning(f"Connector '{connector_id}' did not answer: {e}")
         return None

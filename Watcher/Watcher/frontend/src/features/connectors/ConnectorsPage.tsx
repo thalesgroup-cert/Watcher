@@ -28,6 +28,7 @@ import Search from '@mui/icons-material/Search';
 import { getErrorMessage } from '../../api/client';
 import { selectUser, useAuthStore } from '../auth/store';
 import { useUrlParams } from '../../lib/useUrlParams';
+import { AI_CATEGORY, AiFallbackOrder, isAiConnector } from './components/AiFallbackOrder';
 import { ConnectorCard } from './components/ConnectorCard';
 import { ConnectorDrawer, type ConnectorTab } from './components/ConnectorDrawer';
 import { LightBoard } from './components/LightBoard';
@@ -78,15 +79,18 @@ const GRID_SX = {
 
 function ConnectorsGrid({
     data,
+    all,
     grouped,
     onOpen,
     onEdit,
 }: {
     data: Connector[];
+    all: Connector[];
     grouped: boolean;
     onOpen: (c: Connector) => void;
     onEdit: (c: Connector) => void;
 }) {
+    const withFallbackOrder = all.some(isAiConnector);
     if (data.length === 0) {
         return (
             <Box sx={{ textAlign: 'center', py: 6, color: 'text.secondary' }}>
@@ -98,11 +102,18 @@ function ConnectorsGrid({
 
     if (!grouped) {
         return (
-            <Box sx={GRID_SX}>
-                {data.map((c) => (
-                    <ConnectorCard key={c.id} connector={c} onOpen={onOpen} onEditClick={onEdit} />
-                ))}
-            </Box>
+            <>
+                {withFallbackOrder && data.some(isAiConnector) && (
+                    <Box sx={{ mb: 3 }}>
+                        <AiFallbackOrder connectors={all} />
+                    </Box>
+                )}
+                <Box sx={GRID_SX}>
+                    {data.map((c) => (
+                        <ConnectorCard key={c.id} connector={c} onOpen={onOpen} onEditClick={onEdit} />
+                    ))}
+                </Box>
+            </>
         );
     }
 
@@ -124,6 +135,11 @@ function ConnectorsGrid({
                     >
                         {category}
                     </Typography>
+                    {category === AI_CATEGORY && withFallbackOrder && (
+                        <Box sx={{ mb: 2 }}>
+                            <AiFallbackOrder connectors={all} />
+                        </Box>
+                    )}
                     <Box sx={GRID_SX}>
                         {byCategory[category].map((c) => (
                             <ConnectorCard key={c.id} connector={c} onOpen={onOpen} onEditClick={onEdit} />
@@ -165,6 +181,10 @@ function HelpSection() {
                             <strong>.env</strong> for good. Each field shows a <strong>From .env</strong> or <strong>Manually set</strong> badge,
                             and manually-set fields get a reset button to drop the override and resume following <strong>settings.py</strong>/
                             <strong>.env</strong> live
+                        </li>
+                        <li>
+                            AI connectors: the <strong>Default AI</strong> writes the summaries. When it fails, the AIs of the{' '}
+                            <strong>AI fallback order</strong> take over in their order, then the local AI as a last resort
                         </li>
                         <li>
                             Passwords, tokens and API keys are encrypted before being stored, and shown masked by default, click the eye icon to
@@ -361,7 +381,13 @@ export default function ConnectorsPage() {
                         </ToggleButton>
                     </Box>
 
-                    <ConnectorsGrid data={visible} grouped={grouped} onOpen={(c) => update({ connector: c.id, ctab: null })} onEdit={(c) => update({ connector: c.id, ctab: c.readonly ? null : 'configuration' })} />
+                    <ConnectorsGrid
+                        data={visible}
+                        all={connectors}
+                        grouped={grouped}
+                        onOpen={(c) => update({ connector: c.id, ctab: null })}
+                        onEdit={(c) => update({ connector: c.id, ctab: c.readonly ? null : 'configuration' })}
+                    />
 
                     {pageCount > 1 && (
                         <Box sx={{ display: 'flex', justifyContent: 'center', mt: 3 }}>

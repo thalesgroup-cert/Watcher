@@ -64,6 +64,10 @@ export function ConnectorConfigForm({ connector, onSaved }: ConnectorConfigFormP
     };
 
     const handleReveal = async (name: string) => {
+        if (edited.has(name)) {
+            setRevealed((prev) => new Set([...prev, name]));
+            return;
+        }
         setBusy(name, 'reveal');
         try {
             const data = await reveal.mutateAsync(connector.id);
@@ -159,11 +163,11 @@ export function ConnectorConfigForm({ connector, onSaved }: ConnectorConfigFormP
                                             endAdornment: (
                                                 <InputAdornment position="end">
                                                     {f.sensitive && isSecret && (
-                                                        <Tooltip title="Reveal stored value">
+                                                        <Tooltip title={edited.has(f.name) ? 'Show value' : 'Reveal stored value'}>
                                                             <span>
                                                                 <IconButton
                                                                     size="small"
-                                                                    aria-label="Reveal stored value"
+                                                                    aria-label={edited.has(f.name) ? 'Show value' : 'Reveal stored value'}
                                                                     disabled={pending[f.name] === 'reveal'}
                                                                     onClick={() => handleReveal(f.name)}
                                                                 >

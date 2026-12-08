@@ -56,6 +56,9 @@ export const saveMySubscription = (change: { module: string; email?: boolean; fl
 export const setDefaultLlm = (id: string, isDefault: boolean) =>
     api.post<Connector>(`/api/connectors/${id}/set-default-llm/`, { is_default_llm: isDefault }).then((res) => res.data);
 
+export const setLlmFallbackOrder = (order: string[]) =>
+    api.post<Connector[]>('/api/connectors/llm-fallback-order/', { order }).then((res) => res.data);
+
 export const fetchNotifications = () =>
     api.get<NotificationType[]>('/api/connectors/notifications/').then((res) => res.data);
 

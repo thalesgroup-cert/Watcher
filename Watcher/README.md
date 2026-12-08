@@ -243,7 +243,7 @@ To use another endpoint (an internal LLM platform, for instance), fill the **Gen
 
 Leave the base URL of OpenAI, Anthropic and Gemini empty to use the official API URL known by LiteLLM. Set it only to go through a proxy or a custom endpoint.
 
-> **Important:** Configuring a provider is not enough. Once its connector is set up, select it as **Default AI** on the [Connectors](#ai-connectors--default-ai) page. As long as no Default AI is selected, every summary is written by the local AI (the `llm` container).
+> **Important:** Once a provider is set up, test it and select it as **Default AI** on the [Connectors](#ai-connectors--default-ai) page. As long as no AI is configured and tested, every summary is written by the local AI (the `llm` container).
 
 The TLS certificates of the LLM endpoints are verified by default: the API keys go to them. Set `LITELLM_VERIFY_SSL=False` only for an endpoint with a self-signed certificate, or point `CA_PATH` to the certificate of its authority.
 
@@ -971,12 +971,19 @@ Below, you will find our 6 modules with their API functions:
 
 <summary>Connectors</summary> <br>
 
-`^api/connectors/<connector_id>/set-default-ai/`
+`^api/connectors/<connector_id>/set-default-llm/`
 - **HTTP Method:** POST
 - **Pagination:** No
 - **Description:**
-  - **POST:** Sets (`{"is_default_llm": true}`) or unsets (`{"is_default_llm": false}`) the connector as the Default AI. Superusers only.
-- **Usage:** Used by the **Use as the default AI** switch of the Connectors page.
+  - **POST:** Sets (`{"is_default_llm": true}`) or unsets (`{"is_default_llm": false}`) the connector as the Default AI. The former Default AI takes rank 1 of the AI fallback order when it works. Superusers only.
+- **Usage:** Used by the **Use as the default AI** switch and by the arrows of the AI fallback order on the Connectors page.
+
+`^api/connectors/llm-fallback-order/`
+- **HTTP Method:** POST
+- **Pagination:** No
+- **Description:**
+  - **POST:** `{"order": ["anthropic", "gemini"]}` puts the AIs already ranked in a new order and returns every connector. An AI joins the order once its test succeeds and leaves it when it is paused, changed or fails a test: adding or removing one here is refused (400). Superusers only.
+- **Usage:** Used by the arrows of the AI fallback order on the Connectors page.
 
 </details> <br>
 
@@ -1238,7 +1245,7 @@ A dedicated `/connectors` page (**superusers**; everyone else only sees their ow
 - **Editing a value** from the dashboard (click **Edit** on a connector's card, which opens its **Configuration**) stores an override in the database, which takes effect immediately across the whole app - not just this page's own **Test** button. SMTP, Slack, Citadel, TheHive, MISP, CertStream, SearxNG, and the CyberWatch feeds all read their live configuration through this same override system, so changing a value here changes real app behaviour immediately, with no restart required.
 - **Once a field has been saved here - even cleared to empty - it stops following `.env`/`settings.py`, for good.** Clearing a field is a deliberate "leave this blank" action, not a way to fall back to the environment default. Each field shows a **"From .env"** or **"Manually set"** badge so you always know which state it's in, and a **reset button** appears on manually-set fields to drop the override and resume following `.env`/`settings.py` live.
 - **The base URL of the OpenAI, Anthropic and Gemini connectors** shows the official API URL known by LiteLLM, with a **"LiteLLM default"** badge, when neither the dashboard nor `.env` sets one. Resetting the field brings back the `.env` value, or this default URL.
-- **Sensitive fields** (passwords, tokens, API keys) are encrypted at rest with Fernet and shown masked by default. Click the eye icon to decrypt and reveal the stored value, or the crossed-out eye to hide it again.
+- **Sensitive fields** (passwords, tokens, API keys) are encrypted at rest with Fernet and shown masked by default. Click the eye icon to show the value: a value you have just typed is shown as typed, a stored one is decrypted. The crossed-out eye hides it again.
 - **Test** runs a real connectivity check (an SMTP handshake, an authenticated API call...) using the values currently saved for that connector, and reports success or failure directly on its card.
 - **Two independent statuses** are shown per connector: **Configured** / **Incomplete** / **Disabled** reflects whether the required fields are filled in, while **Healthy** / **Unhealthy** / **Not tested yet** reflects the outcome of the last connectivity test. A connector can be fully configured and still unhealthy if the external service itself is unreachable.
 - **A scheduled job tests every connector automatically every Monday at 06:00.** A Pending Action alert is only queued for connectors marked **Configured** that fail - a connector nobody has set up yet is still tested (to keep its health badge current) but doesn't raise noise. Repeated failures for the same connector don't create duplicate alerts - the existing pending one has to be resolved first. Manually clicking **Test** never creates an alert; only the scheduled run does.
@@ -1254,9 +1261,11 @@ A dedicated `/connectors` page (**superusers**; everyone else only sees their ow
 ### AI Connectors & Default AI
 
 - Each LLM connector (OpenAI, Anthropic, Gemini, Ollama, Generic LLM Provider) has a **Use as the default AI** switch. The selected connector shows a **Default** badge and is used by every AI feature of Watcher.
-- Only one connector can be the Default AI at a time: selecting a new one replaces the previous choice.
-- **A Default AI must be selected** for the summaries to use your provider. Without one, Watcher uses the **local AI** (the `llm` container).
-- If the Default AI fails (service unreachable, invalid key...), the fallback of `FALLBACK_LLM_PROVIDER` is tried, then the **Local AI** connector (the `llm` container, downloaded at the first start).
+- Only one connector can be the Default AI at a time: selecting a new one replaces the previous choice, which takes rank 1 of the AI fallback order when it works.
+- **Select a Default AI** to choose which provider writes the summaries. Without one, the AI at rank 1 of the fallback order is used (an AI joins the order once its test succeeds); with no AI configured and tested, Watcher uses the **local AI** (the `llm` container).
+- If the Default AI fails (service unreachable, invalid key, quota...), the AIs of the **AI fallback order** take over one after the other, then the **Local AI** connector (the `llm` container, downloaded at the first start).
+- The **AI fallback order** panel, at the top of the Artificial Intelligence section, shows that order. An AI joins it at the end once its **Test** succeeds, and leaves it when it is paused, when a test fails, or when its settings change (until a new test succeeds); the weekly automatic check never changes it. Move an AI up or down with the arrows: moving rank 1 up makes it the Default AI, and the former Default AI takes rank 1. The down arrow of the Default AI makes the same swap. Each fallback gets `LLM_FALLBACK_TIMEOUT` seconds (60 by default) before the next one is tried. The panel folds with its arrow; folded, it shows the whole chain on one line.
+- While no AI is ranked, the fallback of `FALLBACK_LLM_PROVIDER` is used instead, as before.
 - The **Overview** of an AI connector shows its **usage** over 7, 30 or 90 days (calls, tokens in and out, and an estimated cost from the LiteLLM price list), and the settings of the AI summaries: the typewriter effect and the waiting time between two regenerations.
 
 
@@ -1312,7 +1321,7 @@ All AI features go through a multi-LLM gateway built on [LiteLLM](https://github
 
 - **Supported providers**: OpenAI, Anthropic, Gemini, Ollama, and any other endpoint supported by LiteLLM (Generic LLM Provider)
 - **Default AI**: Choose the provider used by Watcher from the [Connectors](#ai-connectors--default-ai) page
-- **Automatic fallback**: If no Default AI is selected, the API is unreachable or no API key is configured, Watcher falls back to the local AI (the `llm` container). Without any AI, the breaking news and the weekly report use a template and a word has no summary, until the local AI is ready.
+- **Automatic fallback**: If the Default AI does not answer, the AIs of the fallback order take over, then the local AI (the `llm` container). Without any AI, the breaking news and the weekly report use a template and a word has no summary, until the local AI is ready.
 
 See [LLM Settings](#llm-settings) for the configuration. The model used is displayed under each summary, along with its generation date.
 
