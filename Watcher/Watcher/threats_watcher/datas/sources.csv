@@ -109,6 +109,7 @@ confident;url;country;country_code
 2;https://labs.watchtowr.com/rss/;Singapore;SG
 2;https://portswigger.net/research/rss;United Kingdom;GB
 2;https://research.checkpoint.com/feed/;Israel;IL
+2;https://research.intezer.com/blog/index.xml;United States;US
 2;https://securelist.com/feed/;Russia;RU
 2;https://securitylabs.datadoghq.com/rss/feed.xml;United States;US
 2;https://socket.dev/api/blog/feed.atom;United States;US
