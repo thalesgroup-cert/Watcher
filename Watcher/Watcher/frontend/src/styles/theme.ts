@@ -12,6 +12,7 @@ import { alpha, createTheme, darken, getContrastRatio, lighten, type Theme } fro
 import { DEFAULT_DISPLAY, TEXT_SCALE, type Display } from './display';
 import type { Effects } from './effects';
 import { THEMES, type ThemeName } from './themes';
+import { snowCardSx, snowGlobalStyles } from './snow';
 
 // Visual language borrowed from thalesgroup-cert/suspicious; the palettes are in ./themes.
 
@@ -23,7 +24,7 @@ export const fonts = {
 };
 
 export function createWatcherTheme(name: ThemeName, effects: Effects = 'full', display: Display = DEFAULT_DISPLAY): Theme {
-    const { palette: p, dark, ambient } = THEMES[name];
+    const { palette: p, dark, ambient, snow } = THEMES[name];
     // Text size scales every size of the theme; density only changes the rows of the tables.
     const scale = TEXT_SCALE[display.textSize];
     const px = (n: number) => Math.round(n * scale * 100) / 100;
@@ -31,6 +32,9 @@ export function createWatcherTheme(name: ThemeName, effects: Effects = 'full', d
     const stilled = display.motion === 'reduced';
     // Panels let the backdrop show through (glass) unless the effects are off: then they are solid, which costs nothing.
     const glass = !!ambient && effects !== 'off';
+    // Christmas: a cap of snow on the cards, with flakes that fall over them on Full and stay still on Calm
+    const snowy = !!snow && glass;
+    const snowfall = snowCardSx(effects === 'full' && !stilled);
     const pane = glass ? { backgroundColor: alpha(p.bgPaper, dark ? 0.5 : 0.62), backdropFilter: 'blur(8px)' } : {};
     // What floats above the page (menus, windows, tooltips) stays readable over anything.
     const overlay = ambient ? { backgroundColor: alpha(p.bgPaper, 0.97), backdropFilter: 'none' } : {};
@@ -77,6 +81,7 @@ export function createWatcherTheme(name: ThemeName, effects: Effects = 'full', d
             MuiCssBaseline: {
                 styleOverrides: {
                     body: { fontFeatureSettings: '"cv02", "cv03", "cv04", "cv11"' },
+                    ...(snowy && snowGlobalStyles),
                     'code, kbd, samp, pre': { fontFamily: fonts.mono },
                     ...(stilled && {
                         '*, *::before, *::after': {
@@ -149,7 +154,7 @@ export function createWatcherTheme(name: ThemeName, effects: Effects = 'full', d
             },
             MuiCard: {
                 styleOverrides: {
-                    root: { borderRadius: 16, boxShadow: 'none', border: `1px solid ${line(dark ? 0.12 : 0.08)}`, ...pane },
+                    root: { borderRadius: 16, boxShadow: 'none', border: `1px solid ${line(dark ? 0.12 : 0.08)}`, ...pane, ...(snowy && snowfall) },
                 },
             },
             MuiDialog: { styleOverrides: { paper: { borderRadius: 16, ...overlay } } },

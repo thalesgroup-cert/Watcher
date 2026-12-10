@@ -62,6 +62,7 @@ export function ThemeModeProvider({ children }: { children: ReactNode }) {
     const theme = useMemo(() => createWatcherTheme(themeName, effects, display), [themeName, effects, display]);
     const dark = THEMES[themeName].dark;
     const ambient = !!THEMES[themeName].ambient;
+    const snow = !!THEMES[themeName].snow;
     const signedIn = useAuthStore((s) => s.signedIn);
     const { data: profile } = useProfile();
     const { mutate: saveProfile } = useUpdateProfile();
@@ -198,7 +199,7 @@ export function ThemeModeProvider({ children }: { children: ReactNode }) {
             <DisplayContext.Provider value={display}>
                 <ThemeProvider theme={theme}>
                     <CssBaseline enableColorScheme />
-                    {ambient && effects !== 'off' && <AmbientBackdrop level={effects} />}
+                    {ambient && effects !== 'off' && <AmbientBackdrop level={effects} snow={snow} />}
                     {children}
                 </ThemeProvider>
             </DisplayContext.Provider>
