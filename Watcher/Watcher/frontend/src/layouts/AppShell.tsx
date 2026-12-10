@@ -58,9 +58,11 @@ import { usePendingCount } from '../features/pendingActions/hooks';
 import { SearchDialog } from '../features/search/SearchDialog';
 import { THEMES } from '../styles/themes';
 import { useThemeMode } from '../styles/ThemeModeProvider';
+import { WatcherLogo } from '../styles/WatcherLogo';
 import { ExternalLinkDialog } from '../ui/ExternalLink';
 import { INSPECTOR_GAP, useInspectorWidth } from '../ui/SideDrawer';
 
+const SHORT = '@media (max-height: 800px)';
 export const RAIL_WIDTH = 72;
 export const SIDEBAR_WIDTH = 248;
 const PIN_KEY = 'watcher.sidebar.pinned';
@@ -176,6 +178,7 @@ function RailButton({ label, icon, slim, badge, active, locked, ...rest }: { lab
                     position: 'relative',
                     width: '100%',
                     height: 42,
+                    [SHORT]: { height: 36 },
                     borderRadius: 2,
                     px: 1.5,
                     gap: 1.5,
@@ -307,6 +310,7 @@ function SearchEntry({ slim, onSearch }: { slim: boolean; onSearch: () => void }
                 sx={{
                     width: '100%',
                     height: 42,
+                    [SHORT]: { height: 36 },
                     // The border takes 1 px: the icon stays on the same column as the icons of the menu.
                     px: '11px',
                     gap: 1.5,
@@ -355,7 +359,7 @@ function SidebarContent({ slim, pinned, onPin, onNavigate, onSearch }: { slim: b
         <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', overflowX: 'hidden' }}>
             <Stack direction="row" sx={{ alignItems: 'center', gap: 1.25, px: 2, height: 64, flexShrink: 0 }}>
                 <ButtonBase component={NavLink} to="/" onClick={onNavigate} aria-label="Watcher home" sx={{ borderRadius: '50%', flexShrink: 0 }}>
-                    <img src="/static/img/round-logo-fav.png" width={36} height={36} alt="" />
+                    <WatcherLogo size={36} />
                 </ButtonBase>
                 <Box sx={{ minWidth: 0, flexGrow: 1, opacity: slim ? 0 : 1, transition: 'opacity 150ms' }}>
                     <Typography sx={{ fontWeight: 800, fontSize: 16, letterSpacing: '-0.02em', lineHeight: 1.1 }} noWrap>
@@ -378,17 +382,17 @@ function SidebarContent({ slim, pinned, onPin, onNavigate, onSearch }: { slim: b
                 <SearchEntry slim={slim} onSearch={onSearch} />
             </Box>
 
-            <Box component="nav" aria-label="Main navigation" sx={{ flexGrow: 1, overflowY: 'auto', overflowX: 'hidden', px: 1.25, py: 1.5 }}>
+            <Box component="nav" aria-label="Main navigation" sx={{ flexGrow: 1, overflowY: 'auto', overflowX: 'hidden', px: 1.25, py: 1.5, [SHORT]: { py: 0.75 }, scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}>
                 {SECTIONS.map((section, i) => {
                     const items = section.items.filter((item) => (signedIn || item.public) && (!item.superuser || user?.is_superuser) && (!item.plain || !user?.is_superuser));
                     if (!items.length) return null;
                     return (
-                        <Box key={section.label} sx={{ mt: i ? 1.5 : 0 }}>
+                        <Box key={section.label} sx={{ mt: i ? 1.5 : 0, [SHORT]: { mt: i ? 0.75 : 0 } }}>
                             <Typography
                                 variant="overline"
                                 color="text.secondary"
                                 component="div"
-                                sx={{ px: 1.5, height: 24, lineHeight: '24px', fontSize: 10.5, letterSpacing: '0.08em', opacity: slim ? 0 : 0.8, transition: 'opacity 150ms' }}
+                                sx={{ px: 1.5, height: 24, lineHeight: '24px', fontSize: 10.5, letterSpacing: '0.08em', opacity: slim ? 0 : 0.8, transition: 'opacity 150ms', [SHORT]: { height: 20, lineHeight: '20px' } }}
                             >
                                 {section.label}
                             </Typography>
@@ -413,12 +417,12 @@ function SidebarContent({ slim, pinned, onPin, onNavigate, onSearch }: { slim: b
                 })}
                 {/* A visitor sees the other modules too, locked: each one opens a page that says what it does */}
                 {!signedIn && (
-                    <Box data-testid="locked-nav" sx={{ mt: 1.5 }}>
+                    <Box data-testid="locked-nav" sx={{ mt: 1.5, [SHORT]: { mt: 0.75 } }}>
                         <Typography
                             variant="overline"
                             color="text.secondary"
                             component="div"
-                            sx={{ px: 1.5, height: 24, lineHeight: '24px', fontSize: 10.5, letterSpacing: '0.08em', opacity: slim ? 0 : 0.8, transition: 'opacity 150ms' }}
+                            sx={{ px: 1.5, height: 24, lineHeight: '24px', fontSize: 10.5, letterSpacing: '0.08em', opacity: slim ? 0 : 0.8, transition: 'opacity 150ms', [SHORT]: { height: 20, lineHeight: '20px' } }}
                         >
                             With an account
                         </Typography>
@@ -443,12 +447,12 @@ function SidebarContent({ slim, pinned, onPin, onNavigate, onSearch }: { slim: b
             </Box>
 
             <Divider />
-            <Stack spacing={0.25} sx={{ px: 1.25, py: 1.25 }}>
+            <Stack spacing={0.25} sx={{ px: 1.25, py: 1.25, [SHORT]: { py: 0.5 } }}>
                 {signedIn && <RailButton label="Pending actions" icon={<NotificationsNoneOutlined />} slim={slim} badge={pending} onClick={() => setPendingOpen(true)} />}
                 <HelpMenu slim={slim} onSearch={onSearch} />
             </Stack>
             <Divider />
-            <Box sx={{ px: 1.25, py: 1.25 }}>
+            <Box sx={{ px: 1.25, py: 1.25, [SHORT]: { py: 0.75 } }}>
                 {signedIn && user ? (
                     <Stack direction="row" sx={{ alignItems: 'center', gap: 0.5 }}>
                         <Tooltip title={slim ? `${name} - my profile` : ''} placement="right">
@@ -618,7 +622,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
                                 <IconButton edge="start" aria-label="Open the menu" onClick={() => setMobileOpen(true)}>
                                     <MenuRounded />
                                 </IconButton>
-                                <img src="/static/img/round-logo-fav.png" width={28} height={28} alt="" />
+                                <WatcherLogo size={28} />
                                 <Typography sx={{ fontWeight: 800, fontSize: 15 }} noWrap>
                                     {PAGE_TITLES[location.pathname] ?? 'Watcher'}
                                 </Typography>

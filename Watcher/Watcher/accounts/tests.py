@@ -110,9 +110,9 @@ class UserThemeTest(TestCase):
         self.client = APIClient()
         self.client.force_authenticate(self.user)
 
-    def test_theme_ids_are_the_thirteen_palettes(self):
+    def test_theme_ids_are_the_fourteen_palettes(self):
         self.assertEqual(THEME_IDS, [
-            'light', 'paper', 'sunrise', 'clay_light', 'darkly', 'clay', 'graphite', 'midnight',
+            'light', 'paper', 'sunrise', 'clay_light', 'darkly', 'clay', 'christmas', 'graphite', 'midnight',
             'slate', 'high_contrast', 'cyber', 'the_one', 'metal',
         ])
 
