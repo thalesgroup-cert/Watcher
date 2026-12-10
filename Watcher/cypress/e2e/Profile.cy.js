@@ -177,34 +177,35 @@ describe('Profile Page - E2E Test Suite', () => {
       cy.get('[role="radiogroup"][aria-label="Theme"]', { timeout: 20000 }).should('be.visible');
     });
 
-    it('lists the thirteen themes and marks the active one', () => {
-      cy.get('[role="radiogroup"][aria-label="Theme"] [role="radio"]').should('have.length', 13);
+    it('lists the fourteen themes and marks the active one', () => {
+      cy.get('[role="radiogroup"][aria-label="Theme"] [role="radio"]').should('have.length', 14);
       cy.get('[role="radiogroup"][aria-label="Theme"] [role="radio"][aria-checked="true"]').should('have.length', 1);
     });
 
     it('keeps the light and the dark themes in their own section', () => {
       cy.get('[data-testid="themes-light"]').should('contain', 'Light - 4').find('[role="radio"]').should('have.length', 4);
-      cy.get('[data-testid="themes-dark"]').should('contain', 'Dark - 9').find('[role="radio"]').should('have.length', 9);
+      cy.get('[data-testid="themes-dark"]').should('contain', 'Dark - 10').find('[role="radio"]').should('have.length', 10);
       cy.get('[data-testid="themes-light"] [data-testid="theme-paper"]').should('exist');
       cy.get('[data-testid="themes-dark"] [data-testid="theme-midnight"]').should('exist');
     });
 
     it('filters the themes by mode and by kind', () => {
-      cy.get('[data-testid="theme-filter-all"]').should('contain', '13');
+      cy.get('[data-testid="theme-filter-all"]').should('contain', '14');
       cy.get('[data-testid="theme-filter-light"]').click();
       cy.get('[role="radiogroup"][aria-label="Theme"] [role="radio"]').should('have.length', 4);
       cy.get('[data-testid="themes-dark"]').should('not.exist');
       cy.get('[data-testid="theme-filter-glass"]').click();
-      cy.get('[role="radiogroup"][aria-label="Theme"] [role="radio"]').should('have.length', 2);
+      cy.get('[role="radiogroup"][aria-label="Theme"] [role="radio"]').should('have.length', 3);
       cy.get('[data-testid="theme-clay"]').should('exist');
       cy.get('[data-testid="theme-clay_light"]').should('exist');
+      cy.get('[data-testid="theme-christmas"]').should('exist');
       cy.get('[data-testid="theme-filter-accessible"]').click();
       cy.get('[role="radiogroup"][aria-label="Theme"] [role="radio"]').should('have.length', 1);
       cy.get('[data-testid="theme-high_contrast"]').should('exist');
       cy.get('[data-testid="theme-filter-ambience"]').click();
       cy.get('[role="radiogroup"][aria-label="Theme"] [role="radio"]').should('have.length', 3);
       cy.get('[data-testid="theme-filter-all"]').click();
-      cy.get('[role="radiogroup"][aria-label="Theme"] [role="radio"]').should('have.length', 13);
+      cy.get('[role="radiogroup"][aria-label="Theme"] [role="radio"]').should('have.length', 14);
     });
 
     it('names what sets a theme apart', () => {
