@@ -13,11 +13,20 @@ echo "[1/5] Checking required binaries..."
 # Check for docker binary
 if ! command -v docker >/dev/null 2>&1; then
     echo "ERROR: Missing required binary: docker"
+    exit 1
 fi
 
 # Check that docker supports the compose subcommand
 if ! docker compose version >/dev/null 2>&1; then
     echo "ERROR: Docker Compose is not available (docker compose subcommand required)"
+    exit 1
+fi
+
+# Check that this user can reach the Docker daemon (daemon started, user in the docker group)
+if ! docker info >/dev/null 2>&1; then
+    echo "ERROR: Cannot reach the Docker daemon. Start it (sudo systemctl enable --now docker)"
+    echo "       and add your user to the docker group (sudo usermod -aG docker \$USER, then log in again)"
+    exit 1
 fi
 
 echo "→ OK"
