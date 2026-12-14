@@ -1398,12 +1398,13 @@ Entity extraction is performed by the LLM as part of each summary. When no LLM i
 
 ### Themes
 
-Watcher offers **13 themes**, kept on your account and applied on every page. Open **User Profile > Appearance**:
+Watcher offers **14 themes**, kept on your account and applied on every page. Open **User Profile > Appearance**:
 
 - **Light**: Light, Paper, Sunrise, Clay Light.
-- **Dark**: Darkly (the default), Clay, Graphite, Midnight, Slate, High contrast, Cyber, The One, Metal.
+- **Dark**: Darkly (the default), Clay, Christmas, Graphite, Midnight, Slate, High contrast, Cyber, The One, Metal.
 
-The picker can be filtered by mode (light or dark) or by kind: standard, glass effects, high contrast, ambience. A badge says what sets a theme apart. Clay and Clay Light are glass panels over a backdrop; **Background effects** sets how much of it is shown (Full, Calm or Off).
+The picker can be filtered by mode (light or dark) or by kind: standard, glass effects, high contrast, ambience. A badge says what sets a theme apart.Clay, Clay Light and Christmas are glass panels over a backdrop; Christmas adds snow that falls over the page and on the cards, with a cap of snow on each card.; 
+**Background effects** sets how much of it is shown (Full, Calm or Off).
 
 ### Display
 

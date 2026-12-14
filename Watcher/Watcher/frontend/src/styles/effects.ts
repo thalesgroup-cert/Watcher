@@ -1,9 +1,9 @@
-/** How much the Clay backdrop moves: `full` glows, spotlight and ripples; `calm` still glows; `off` plain background. Kept in the browser and on the account. */
+/** How much the backdrop of Clay and Christmas moves: `full` glows, spotlight and ripples; `calm` still glows; `off` plain background. Kept in the browser and on the account. */
 export type Effects = 'full' | 'calm' | 'off';
 
 export const EFFECTS: Record<Effects, { label: string; description: string }> = {
-    full: { label: 'Full', description: 'Drifting glows, a spotlight that follows the pointer and a ripple at each click' },
-    calm: { label: 'Calm', description: 'Still glows, no motion and nothing that follows the pointer' },
+    full: { label: 'Full', description: 'Drifting glows (and falling snow in the Christmas theme), a spotlight that follows the pointer and a ripple at each click' },
+    calm: { label: 'Calm', description: 'Still glows and still snow, no motion and nothing that follows the pointer' },
     off: { label: 'Off', description: 'Plain background and solid panels, the lightest on an old computer' },
 };
 
