@@ -5,7 +5,9 @@ Developed by [Thales Group CERT](https://github.com/thalesgroup-cert).
 # Install Watcher
 
 ## Prerequisites
-- [Docker](https://docs.docker.com/install/) with Docker Compose v2 (`docker compose`)
+- [Docker](https://docs.docker.com/install/) with Docker Compose v2 (`docker compose`): version 2.22 or later and Docker Buildx for `make dev`
+- Your user in the `docker` group (`sudo usermod -aG docker $USER`, then log in again): run the `make` targets without `sudo`
+- About 8 GB of RAM: the stack runs a local AI model, a MySQL database and a headless browser
 - `make` (optional: every `make` target below is a thin wrapper around a script of `deployment/scripts/` or a `docker compose` command, see [deployment/Makefile](https://github.com/thalesgroup-cert/Watcher/blob/master/deployment/Makefile))
 - `git`
 
@@ -22,10 +24,11 @@ Watcher is deployed with **Docker Compose**, from the `deployment/` directory of
     cp .env.example .env
 
     cd deployment
-    make init     # creates deployment/.env, checks the directories and generates the TLS certificates
-    make up       # creates the network, pulls the images and starts the stack
+    make init     # creates deployment/.env, checks Docker and the directories, generates the TLS certificates
+    make pull     # downloads the images, and updates an older "latest" image already on the host
+    make up       # creates the network and starts the stack
 
-Before the first `make up`, change `DB_PASSWORD` and `DB_ROOT_PASSWORD` in `deployment/.env`: they are only applied when the database is created.
+Before the first `make up` (or `make migrate`), change `DB_PASSWORD` and `DB_ROOT_PASSWORD` in `deployment/.env`: they are only applied when the database is created. Changed afterwards, the database refuses them: see [The database is unhealthy after a password change](#the-database-is-unhealthy-after-a-password-change).
 
 **On first run**, initialize the database and create the first administrator:
 
@@ -68,7 +71,7 @@ Populate your database with hundred of banned words and RSS sources related to C
     # from the deployment/ directory
     make populate-db
 
-No `make`? From the `deployment/` directory, `make migrate` is `docker compose run --rm watcher python manage.py migrate`; `make superuser` and `make populate-db` are `docker compose exec watcher python manage.py createsuperuser` (or `populate_db`), with the stack started. See [deployment/Makefile](https://github.com/thalesgroup-cert/Watcher/blob/master/deployment/Makefile) for the others.
+No `make`? From the `deployment/` directory, `make migrate` is `docker compose run --rm watcher python manage.py migrate` (`docker compose exec watcher python manage.py migrate` when the stack is started, `make dev` included); `make superuser` and `make populate-db` are `docker compose exec watcher python manage.py createsuperuser` (or `populate_db`), with the stack started. See [deployment/Makefile](https://github.com/thalesgroup-cert/Watcher/blob/master/deployment/Makefile) for the others.
 
 ### Good to know
 The first time you run Watcher, you will not have any new threats on the homepage, this is normal.
@@ -375,6 +378,10 @@ You may want to **reset** your database entirely, in case of troubleshooting or 
     make up
 
 The database is created again with the credentials of `deployment/.env`. Don't forget to [migrate](#migrate), [create an admin user](#create-admin-user) and [populate the database](#populate-your-database).
+
+### The database is unhealthy after a password change
+
+`make up` stops with `dependency failed to start: container db_watcher is unhealthy`, and the health check of the database (`docker inspect db_watcher`) shows `Access denied for user 'watcher'`: `DB_USER`, `DB_PASSWORD` or `DB_ROOT_PASSWORD` changed in `deployment/.env` after the database was created, and MySQL keeps the credentials of its first start. Put the former values back in `deployment/.env`, or start from an empty database as described in [Remove the database](#remove-the-database) (**this deletes all your data**).
 
 ### Useful commands
 
@@ -1420,7 +1427,7 @@ The picker can be filtered by mode (light or dark) or by kind: standard, glass e
 
 ### Display
 
-**User Profile > Appearance > Display** sets, whatever the theme: the **row density** (comfortable or compact), the **text size** (see [Interface & AI Preferences](#interface--ai-preferences)), **reduce animations** and **chart colours** that are safe for colour blindness. A button puts the theme, the effects and the display back to the defaults.
+**User Profile > Appearance > Display** sets, whatever the theme: the **row density** (comfortable or compact), the **text size** (see [Interface Preferences](#interface-preferences)), **reduce animations** and **chart colours** that are safe for colour blindness. A button puts the theme, the effects and the display back to the defaults.
 
 ### Filters, Sorting and Selection
 
