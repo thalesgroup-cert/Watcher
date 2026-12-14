@@ -18,13 +18,17 @@ else
     PUBLISH=()
 fi
 
-docker run --rm -t "${PUBLISH[@]}" \
+# From a terminal: -it, so that Ctrl+C reaches the container; --init passes the signal on to zensical
+TTY_FLAGS=()
+[ -t 0 ] && TTY_FLAGS=(-it)
+
+docker run --rm --init "${TTY_FLAGS[@]}" "${PUBLISH[@]}" \
     --user "$(id -u):$(id -g)" \
     -e HOME=/tmp \
     -e HTTP_PROXY="${HTTP_PROXY:-}" -e HTTPS_PROXY="${HTTPS_PROXY:-}" -e NO_PROXY="${NO_PROXY:-}" \
     -v "${WATCHER_SRC}:/src" -w /src/docs \
     python:3.12-slim \
-    sh -c "pip install --quiet --user --no-warn-script-location -r ../requirements-docs.txt \
-           && python build_pages.py && /tmp/.local/bin/${ZENSICAL}"
+    sh -c "pip install --quiet --user --no-warn-script-location --disable-pip-version-check -r ../requirements-docs.txt \
+           && python build_pages.py && exec /tmp/.local/bin/${ZENSICAL}"
 
 [ "${1:-build}" = "serve" ] || echo "✅ Documentation built in Watcher/docs/site/ (open Watcher/docs/site/index.html)"
