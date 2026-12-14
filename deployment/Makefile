@@ -55,6 +55,7 @@ deploy:
 	@./scripts/deploy.sh
 
 migrate:
+	$(NETCHECK_CMD)
 	@echo "Running migrations..."
 	@./scripts/migrate.sh
 
