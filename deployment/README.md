@@ -53,7 +53,17 @@ Run the checklist:
 make init
 ```
 
-This checks binaries, prepares `.env`, validates directories, updates TLS config, and creates certificates if missing.
+This checks Docker (the binary, the `docker compose` subcommand and the access to the daemon) and stops if one is missing, prepares `.env`, validates directories, updates TLS config, and creates certificates if missing.
+
+First installation, after `make init`:
+
+```bash
+make pull        # also updates an older "latest" image already on the host
+make up
+make migrate
+make superuser
+make populate-db
+```
 
 ## Main commands
 
