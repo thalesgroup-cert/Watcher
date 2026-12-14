@@ -6,7 +6,7 @@ set -Eeuo pipefail
 cd "$(dirname "$0")/.."
 source .env
 
-if ! docker compose ps --status running --services | grep -qx "${WEB_CONTAINER}"; then
+if [ "$(docker inspect -f '{{.State.Running}}' "$WEB_CONTAINER" 2>/dev/null)" != "true" ]; then
     echo "[test] Error: the '${WEB_CONTAINER}' container is not running. Start the stack first: make up (or make dev)"
     exit 1
 fi
