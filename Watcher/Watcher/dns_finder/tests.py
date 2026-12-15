@@ -1,3 +1,4 @@
+from datetime import timedelta
 import base64
 import hashlib
 import json
@@ -7,8 +8,8 @@ import socket
 import sys
 import threading
 import time
-from unittest.mock import patch, MagicMock
-from django.test import SimpleTestCase, TestCase, TransactionTestCase
+from unittest.mock import patch, MagicMock, call
+from django.test import SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.contrib.auth.models import User
 from django.utils import timezone
 from rest_framework.test import APITestCase
@@ -273,6 +274,19 @@ class CoreTest(TestCase):
 
         mock_notifications.assert_called_once()
         self.assertEqual(mock_notifications.call_args[0][0], 'dns_finder_dangling')
+
+    def test_dangling_notification_needs_a_suspected_or_confirmed_status(self):
+        """Only suspected and confirmed alerts are notified."""
+        from common.core import send_app_specific_notifications
+        dns_monitored = DnsMonitored.objects.create(domain_name="dangling-status-test.com")
+        dns_twisted = DnsTwisted.objects.create(domain_name="old.dangling-status-test.com", dns_monitored=dns_monitored)
+
+        for status_value in (Alert.STATUS_PENDING, Alert.STATUS_RESOLVED, Alert.STATUS_FALSE_POSITIVE):
+            with self.subTest(status=status_value):
+                alert = Alert.objects.create(dns_twisted=dns_twisted, source=Alert.SOURCE_SUBDOMAIN_TAKEOVER, status=status_value)
+                with self.assertLogs('watcher.common', level='WARNING') as logs:
+                    send_app_specific_notifications('dns_finder_dangling', {'alert': alert}, [])
+                self.assertIn('is not suspected or confirmed', logs.output[0])
 
     @patch('dns_finder.core.subprocess.check_output')
     def test_check_dnstwist(self, mock_subprocess):
@@ -563,7 +577,7 @@ class DanglingDnsDetectionTest(TestCase):
         self.assertIsNone(match_fingerprint("random.internal-host.corp"))
         self.assertIsNone(match_fingerprint(None))
 
-    @patch('dns_finder.core.dns.resolver.resolve')
+    @patch('dns_finder.core._dns_resolve')
     def test_resolve_cname_chain_follows_cname(self, mock_resolve):
         from dns_finder.core import resolve_cname_chain
 
@@ -579,7 +593,7 @@ class DanglingDnsDetectionTest(TestCase):
         self.assertEqual(target, "mybucket.s3.amazonaws.com")
 
     @patch('dns_finder.core.requests.get')
-    @patch('dns_finder.core.dns.resolver.resolve')
+    @patch('dns_finder.core._dns_resolve')
     def test_check_dangling_status_confirmed_via_http(self, mock_resolve, mock_get):
         from dns_finder.core import check_dangling_status
 
@@ -621,7 +635,7 @@ class DanglingDnsDetectionTest(TestCase):
         self.assertTrue(kwargs['stream'])
         mock_response.raw.read.assert_called_once_with(65536, decode_content=True)
 
-    @patch('dns_finder.core.dns.resolver.resolve')
+    @patch('dns_finder.core._dns_resolve')
     def test_check_dangling_status_no_fingerprint_match_is_ok(self, mock_resolve):
         from dns_finder.core import check_dangling_status
 
@@ -635,6 +649,426 @@ class DanglingDnsDetectionTest(TestCase):
         self.assertEqual(new_status, 'ok')
         dns_twisted.refresh_from_db()
         self.assertIsNone(dns_twisted.provider)
+
+
+class _FakeCname:
+    def __init__(self, target):
+        self.target = target
+
+
+def _fake_response(status_code=200, body=b'', headers=None):
+    """Fake requests.get answer, read through response.raw like the probe does."""
+    response = MagicMock()
+    response.status_code = status_code
+    response.raw.read.return_value = body
+    response.headers = headers or {}
+    return response
+
+
+class DanglingDnsInconclusiveTest(TestCase):
+    """A probe that cannot tell changes no status and notifies nobody."""
+
+    def setUp(self):
+        self.dns_monitored = DnsMonitored.objects.create(domain_name="inconclusive-test.com")
+        self.s3 = [[_FakeCname("mybucket.s3.amazonaws.com.")], dns.resolver.NoAnswer(), MagicMock()]
+        self.azure = [[_FakeCname("myapp.azurewebsites.net.")], dns.resolver.NoAnswer()]
+
+    def _probe(self, resolve_effects, response=None, get_effect=None):
+        """Run the probe on a new subdomain with the given DNS and HTTP answers."""
+        from dns_finder.core import check_dangling_status
+        twisted = DnsTwisted.objects.create(
+            domain_name=f"s{DnsTwisted.objects.count()}.inconclusive-test.com", dns_monitored=self.dns_monitored
+        )
+        with patch('dns_finder.core._dns_resolve', side_effect=resolve_effects), \
+                patch('dns_finder.core.requests.get', return_value=response, side_effect=get_effect) as mock_get:
+            return check_dangling_status(twisted), mock_get
+
+    def test_every_failure_to_tell_is_inconclusive(self):
+        import urllib3
+        import requests
+        timeout = dns.resolver.LifetimeTimeout(timeout=5, errors=[])
+        cases = {
+            'proxy error': (self.s3, None, requests.exceptions.ProxyError()),
+            'HTTP 407': (self.s3, _fake_response(407, b'proxy page'), None),
+            'HTTP 502': (self.s3, _fake_response(502, b'bad gateway'), None),
+            'HTTP 503': (self.s3, _fake_response(503, b'unavailable'), None),
+            'SERVFAIL on the first hop': ([dns.resolver.NoNameservers()], None, None),
+            'REFUSED or SERVFAIL on the terminal name': (self.azure + [dns.resolver.NoNameservers()], None, None),
+            'YXDOMAIN on the terminal name': (self.azure + [dns.resolver.YXDOMAIN()], None, None),
+            'DNS timeout on the first hop': ([timeout], None, None),
+            'DNS timeout on the terminal name': (self.azure + [timeout], None, None),
+        }
+        for label, (effects, response, get_effect) in cases.items():
+            with self.subTest(label):
+                verdict, _ = self._probe(effects, response, get_effect)
+                self.assertEqual(verdict, 'inconclusive')
+
+        for label, error in {
+            'ProtocolError': urllib3.exceptions.ProtocolError(),
+            'ReadTimeoutError': urllib3.exceptions.ReadTimeoutError(None, 'url', 'read timed out'),
+            'DecodeError': urllib3.exceptions.DecodeError(),
+        }.items():
+            with self.subTest(label):
+                response = _fake_response()
+                response.raw.read.side_effect = error
+                verdict, _ = self._probe(list(self.s3), response)
+                self.assertEqual(verdict, 'inconclusive')
+
+    def test_a_probe_that_cannot_tell_keeps_what_was_known(self):
+        from dns_finder.core import check_dangling_status
+        twisted = DnsTwisted.objects.create(
+            domain_name="known.inconclusive-test.com", dns_monitored=self.dns_monitored,
+            cname_target='old.s3.amazonaws.com', provider='Amazon S3',
+        )
+        with patch('dns_finder.core._dns_resolve', side_effect=dns.resolver.NoNameservers()):
+            self.assertEqual(check_dangling_status(twisted), 'inconclusive')
+        twisted.refresh_from_db()
+        self.assertEqual((twisted.cname_target, twisted.provider), ('old.s3.amazonaws.com', 'Amazon S3'))
+        self.assertIsNotNone(twisted.last_checked_at)
+
+    @patch('dns_finder.core.job_log.job_count')
+    @patch('dns_finder.core.check_dangling_status', return_value='inconclusive')
+    @patch('dns_finder.core.send_dns_finder_notifications')
+    def test_inconclusive_changes_no_status_and_is_counted(self, mock_notify, mock_check, mock_count):
+        from dns_finder.core import evaluate_dangling_subdomain
+        for status_value in (Alert.STATUS_PENDING, Alert.STATUS_SUSPECTED, Alert.STATUS_CONFIRMED):
+            with self.subTest(status=status_value):
+                twisted = DnsTwisted.objects.create(
+                    domain_name=f"{status_value}.inconclusive-test.com", dns_monitored=self.dns_monitored
+                )
+                alert = Alert.objects.create(dns_twisted=twisted, source=Alert.SOURCE_SUBDOMAIN_TAKEOVER, status=status_value)
+                evaluate_dangling_subdomain(twisted, source='periodic_recheck')
+                alert.refresh_from_db()
+                self.assertEqual(alert.status, status_value)
+        self.assertFalse(mock_notify.called)
+        self.assertEqual(mock_count.call_args_list, [call('inconclusive')] * 3)
+
+    def test_nxdomain_on_a_provider_that_allows_it_confirms(self):
+        verdict, mock_get = self._probe(self.azure + [dns.resolver.NXDOMAIN()])
+        self.assertEqual(verdict, 'dangling_confirmed')
+        mock_get.assert_not_called()
+
+    def test_nxdomain_on_a_provider_not_marked_is_only_suspected(self):
+        verdict, mock_get = self._probe([self.s3[0], self.s3[1], dns.resolver.NXDOMAIN()])
+        self.assertEqual(verdict, 'dangling_suspected')
+        mock_get.assert_not_called()
+
+    def test_a_connection_that_fails_is_inconclusive_after_both_schemes(self):
+        import requests
+        errors = {
+            'refused': requests.exceptions.ConnectionError(),
+            'timeout': requests.exceptions.ConnectTimeout(),
+            'read timeout': requests.exceptions.ReadTimeout(),
+            'TLS': requests.exceptions.SSLError(),
+        }
+        for label, error in errors.items():
+            with self.subTest(label):
+                verdict, mock_get = self._probe(list(self.s3), None, error)
+                self.assertEqual(verdict, 'inconclusive')
+                self.assertEqual(mock_get.call_count, 2)
+
+    def test_the_response_is_closed(self):
+        response = _fake_response(404, b'<Code>NoSuchBucket</Code>')
+        self._probe(list(self.s3), response)
+        response.close.assert_called_once()
+
+    def test_the_signature_wins_over_a_failing_status(self):
+        verdict, _ = self._probe(list(self.s3), _fake_response(503, b'<Code>NoSuchBucket</Code>'))
+        self.assertEqual(verdict, 'dangling_confirmed')
+
+    def test_a_clean_page_is_ok(self):
+        verdict, _ = self._probe(list(self.s3), _fake_response(200, b'<html>hello</html>'))
+        self.assertEqual(verdict, 'ok')
+
+    def test_proxy_headers_without_a_proxy_are_the_providers_own(self):
+        """GitHub Pages sends Via and X-Cache itself, so they mean nothing without a proxy."""
+        with override_settings(DANGLING_PROBE_PROXY='direct'):
+            verdict, _ = self._probe(list(self.s3), _fake_response(200, b'hello', {'Via': '1.1 varnish'}))
+        self.assertEqual(verdict, 'ok')
+
+    def test_proxy_headers_through_a_proxy_are_inconclusive(self):
+        with override_settings(DANGLING_PROBE_PROXY='http://proxy.example:3128'):
+            verdict, _ = self._probe(list(self.s3), _fake_response(200, b'blocked', {'X-Cache': 'MISS'}))
+            self.assertEqual(verdict, 'inconclusive')
+            verdict, _ = self._probe(list(self.s3), _fake_response(404, b'<Code>NoSuchBucket</Code>', {'Via': '1.1 proxy'}))
+            self.assertEqual(verdict, 'dangling_confirmed')
+
+    def test_proxy_setting_env_uses_the_container_proxy_variables(self):
+        import os
+        # The container sets the lower-case names, and they win over the upper-case ones
+        env = {'https_proxy': 'http://envproxy.example:3128', 'HTTPS_PROXY': 'http://envproxy.example:3128',
+               'no_proxy': '', 'NO_PROXY': ''}
+        with patch.dict(os.environ, env, clear=False):
+            verdict, mock_get = self._probe(list(self.s3), _fake_response(200, b'hello', {'Via': '1.1 proxy'}))
+        self.assertEqual(verdict, 'inconclusive')
+        self.assertIsNone(mock_get.call_args.kwargs['proxies'])
+
+    def test_proxy_setting_direct_and_url_reach_the_request(self):
+        with override_settings(DANGLING_PROBE_PROXY='direct'):
+            _, mock_get = self._probe(list(self.s3), _fake_response())
+        self.assertEqual(mock_get.call_args.kwargs['proxies'], {'http': None, 'https': None})
+        with override_settings(DANGLING_PROBE_PROXY='http://proxy.example:3128'):
+            _, mock_get = self._probe(list(self.s3), _fake_response())
+        self.assertEqual(
+            mock_get.call_args.kwargs['proxies'], {'http': 'http://proxy.example:3128', 'https': 'http://proxy.example:3128'}
+        )
+
+    def test_the_system_resolver_is_the_default_with_explicit_delays(self):
+        from dns_finder.core import _build_resolver, _DNS_LIFETIME, _DNS_TIMEOUT
+        with override_settings(DANGLING_DNS_RESOLVERS=[]):
+            resolver = _build_resolver()
+        self.assertEqual((resolver.timeout, resolver.lifetime), (_DNS_TIMEOUT, _DNS_LIFETIME))
+
+    def test_configured_resolvers_replace_the_system_ones(self):
+        from dns_finder.core import _build_resolver
+        with override_settings(DANGLING_DNS_RESOLVERS=['9.9.9.9', '1.1.1.1']):
+            resolver = _build_resolver()
+        self.assertEqual([str(ns) for ns in resolver.nameservers], ['9.9.9.9', '1.1.1.1'])
+
+    def test_an_invalid_resolver_falls_back_to_the_system_one(self):
+        from dns_finder.core import _build_resolver
+        with override_settings(DANGLING_DNS_RESOLVERS=['not an address']), \
+                self.assertLogs('watcher.dns_finder', level='ERROR'):
+            resolver = _build_resolver()
+        self.assertTrue(resolver.nameservers)
+
+    def test_a_dns_timeout_is_retried_over_tcp(self):
+        from dns_finder.core import _dns_resolve
+        resolver = MagicMock()
+        resolver.resolve.side_effect = [dns.resolver.LifetimeTimeout(timeout=5, errors=[]), 'answer']
+        with patch('dns_finder.core._build_resolver', return_value=resolver):
+            self.assertEqual(_dns_resolve('a.example.test', 'CNAME'), 'answer')
+        self.assertEqual(resolver.resolve.call_args_list, [
+            call('a.example.test', 'CNAME'), call('a.example.test', 'CNAME', tcp=True),
+        ])
+
+
+class DanglingDnsRulesTest(TestCase):
+    """Verdict rules, hop matching and fingerprints."""
+
+    def setUp(self):
+        self.dns_monitored = DnsMonitored.objects.create(domain_name="rules-test.com")
+
+    def _cname(self, *targets):
+        return [[_FakeCname(t + ".")] for t in targets]
+
+    def _probe(self, dns_effects, responses=None, get_effect=None):
+        """Run the probe with the given DNS answers, in order, and HTTP answers."""
+        from dns_finder.core import check_dangling_status
+        twisted = DnsTwisted.objects.create(
+            domain_name=f"r{DnsTwisted.objects.count()}.rules-test.com", dns_monitored=self.dns_monitored
+        )
+        kwargs = {'side_effect': responses} if isinstance(responses, list) else {'return_value': responses}
+        if get_effect is not None:
+            kwargs = {'side_effect': get_effect}
+        with patch('dns_finder.core._dns_resolve', side_effect=dns_effects), \
+                patch('dns_finder.core.requests.get', **kwargs) as mock_get:
+            verdict = check_dangling_status(twisted)
+        twisted.refresh_from_db()
+        return verdict, mock_get, twisted
+
+    def test_the_signature_is_looked_for_on_http_when_https_has_none(self):
+        https = _fake_response(200, b'<html>live</html>')
+        http = _fake_response(404, b'<Code>NoSuchBucket</Code>')
+        dns_effects = self._cname("b.s3.amazonaws.com") + [dns.resolver.NoAnswer(), MagicMock()]
+        verdict, mock_get, twisted = self._probe(dns_effects, [https, http])
+        self.assertEqual(verdict, 'dangling_confirmed')
+        self.assertEqual([c.args[0][:5] for c in mock_get.call_args_list], ['https', 'http:'])
+        self.assertEqual(twisted.http_status_code, 404)
+
+    def test_the_signature_is_looked_for_on_http_when_https_fails(self):
+        import requests
+        http = _fake_response(404, b'<Code>NoSuchBucket</Code>')
+        dns_effects = self._cname("b.s3.amazonaws.com") + [dns.resolver.NoAnswer(), MagicMock()]
+        verdict, _, _ = self._probe(dns_effects, [requests.exceptions.SSLError(), http])
+        self.assertEqual(verdict, 'dangling_confirmed')
+
+    def test_http_answering_after_a_failed_https_decides(self):
+        import requests
+        dns_effects = self._cname("b.s3.amazonaws.com") + [dns.resolver.NoAnswer(), MagicMock()]
+        verdict, _, _ = self._probe(dns_effects, [requests.exceptions.SSLError(), _fake_response(200, b'live')])
+        self.assertEqual(verdict, 'ok')
+
+    def test_a_404_without_the_signature_is_suspected(self):
+        dns_effects = self._cname("b.s3.amazonaws.com") + [dns.resolver.NoAnswer(), MagicMock()]
+        verdict, _, twisted = self._probe(dns_effects, _fake_response(404, b'<html>Not Found</html>'))
+        self.assertEqual(verdict, 'dangling_suspected')
+        self.assertEqual(twisted.http_status_code, 404)
+
+    def test_a_redirect_or_a_page_without_the_signature_is_ok(self):
+        dns_effects = self._cname("b.s3.amazonaws.com") + [dns.resolver.NoAnswer(), MagicMock()]
+        for status_code in (200, 301, 403):
+            with self.subTest(status_code):
+                verdict, _, _ = self._probe(list(dns_effects), _fake_response(status_code, b'hello'))
+                self.assertEqual(verdict, 'ok')
+
+    def test_the_wording_of_the_verdicts_states_these_rules(self):
+        from common.core import DANGLING_STATUS_DETAILS, dangling_status_detail
+        confirmed, suspected = DANGLING_STATUS_DETAILS['Confirmed'], DANGLING_STATUS_DETAILS['Suspected']
+        for text in ("provider error page", "does not exist", "can be claimed"):
+            self.assertIn(text, confirmed)
+        for text in ("weak sign", "missing target", "404 page"):
+            self.assertIn(text, suspected)
+        self.assertNotIn("inconclusive", suspected)
+        self.assertEqual(dangling_status_detail('Confirmed', None), confirmed)
+
+    def test_the_exploitability_of_the_provider_is_in_the_wording(self):
+        from common.core import dangling_status_detail
+        expected = {
+            'Amazon S3': "Exploitability: vulnerable.",
+            'Heroku': "Exploitability: edge case, a takeover needs special conditions.",
+            'Fastly': "Exploitability: not vulnerable, informational only.",
+        }
+        for provider, text in expected.items():
+            with self.subTest(provider):
+                self.assertTrue(dangling_status_detail('Suspected', provider).endswith(text))
+        self.assertNotIn("Exploitability", dangling_status_detail('Suspected', 'Unknown provider'))
+
+    def test_a_pattern_is_a_suffix_on_a_dot_boundary(self):
+        from dns_finder.core import match_fingerprint
+        for target in ("a.github.io", "github.io", "A.GitHub.io."):
+            with self.subTest(target):
+                self.assertEqual(match_fingerprint(target)['provider'], "GitHub Pages")
+        for target in ("a.github.io.evil.test", "notgithub.io", "github.io.evil.test", "evil-s3.amazonaws.com"):
+            with self.subTest(target):
+                self.assertIsNone(match_fingerprint(target))
+
+    def test_every_s3_endpoint_form_is_matched(self):
+        from dns_finder.core import match_fingerprint
+        for target in ("b.s3.amazonaws.com", "b.s3.eu-west-1.amazonaws.com", "b.s3-eu-west-1.amazonaws.com",
+                       "b.s3-website-eu-west-1.amazonaws.com", "b.s3-website.eu-central-1.amazonaws.com",
+                       "b.s3.dualstack.us-east-1.amazonaws.com"):
+            with self.subTest(target):
+                self.assertEqual(match_fingerprint(target)['provider'], "Amazon S3")
+
+    def test_every_azure_suffix_of_the_reference_is_matched(self):
+        from dns_finder.core import match_fingerprint
+        suffixes = ("azurewebsites.net", "cloudapp.net", "cloudapp.azure.com", "blob.core.windows.net", "azure-api.net",
+                    "azurehdinsight.net", "azureedge.net", "azurecontainer.io", "database.windows.net",
+                    "azuredatalakestore.net", "search.windows.net", "azurecr.io", "redis.cache.windows.net",
+                    "servicebus.windows.net", "visualstudio.com")
+        for suffix in suffixes:
+            with self.subTest(suffix):
+                fingerprint = match_fingerprint(f"app.{suffix}")
+                self.assertEqual(fingerprint['provider'], "Microsoft Azure")
+                self.assertTrue(fingerprint['nxdomain_is_vulnerable'])
+
+    def test_a_provider_in_the_middle_of_the_chain_is_checked(self):
+        """A provider in the middle of the chain used to be missed."""
+        dns_effects = self._cname("b.s3.amazonaws.com", "redirect.rules-test.net") + [dns.resolver.NoAnswer(), MagicMock()]
+        verdict, _, twisted = self._probe(dns_effects, _fake_response(404, b'<Code>NoSuchBucket</Code>'))
+        self.assertEqual(verdict, 'dangling_confirmed')
+        self.assertEqual(twisted.provider, "Amazon S3")
+        self.assertEqual(twisted.cname_target, "redirect.rules-test.net")
+
+    def test_the_strongest_verdict_of_the_chain_wins(self):
+        dns_effects = self._cname("a.fastly.net", "b.s3.amazonaws.com") + [dns.resolver.NoAnswer(), MagicMock(), MagicMock()]
+        verdict, mock_get, twisted = self._probe(dns_effects, _fake_response(404, b'<Code>NoSuchBucket</Code>'))
+        self.assertEqual(verdict, 'dangling_confirmed')
+        self.assertEqual(twisted.provider, "Amazon S3")
+        # Both hops share the HTTP answers
+        self.assertEqual([c.args[0][:5] for c in mock_get.call_args_list], ['https', 'http:'])
+
+    def test_a_chain_longer_than_five_hops_is_logged(self):
+        from dns_finder.core import resolve_cname_hops
+        names = [f"h{i}.rules-test.net" for i in range(1, 7)]
+        with patch('dns_finder.core._dns_resolve', side_effect=self._cname(*names)), \
+                self.assertLogs('watcher.dns_finder', level='WARNING') as logs:
+            hops = resolve_cname_hops("start.rules-test.com")
+        self.assertEqual(hops, names[:5])
+        self.assertIn("longer than 5 hops", logs.output[0])
+
+    def test_a_chain_of_exactly_five_hops_is_not_logged(self):
+        from dns_finder.core import resolve_cname_hops
+        names = [f"h{i}.rules-test.net" for i in range(1, 6)]
+        with patch('dns_finder.core._dns_resolve', side_effect=self._cname(*names) + [dns.resolver.NoAnswer()]), \
+                self.assertNoLogs('watcher.dns_finder', level='WARNING'):
+            self.assertEqual(resolve_cname_hops("start.rules-test.com"), names)
+
+    def test_every_fingerprint_is_complete(self):
+        from dns_finder.core import load_dangling_fingerprints
+        fingerprints = load_dangling_fingerprints()
+        self.assertEqual(len({f['provider'] for f in fingerprints}), len(fingerprints))
+        for f in fingerprints:
+            with self.subTest(f['provider']):
+                self.assertTrue(f['cname_patterns'])
+                self.assertIn(f['exploitability'], ('vulnerable', 'edge_case', 'not_vulnerable'))
+                self.assertIsInstance(f['nxdomain_is_vulnerable'], bool)
+                self.assertEqual(bool(f.get('informational')), f['exploitability'] == 'not_vulnerable')
+
+    def test_the_reference_providers_are_in_the_list(self):
+        from dns_finder.core import load_dangling_fingerprints
+        by_name = {f['provider']: f for f in load_dangling_fingerprints()}
+        self.assertEqual({n for n, f in by_name.items() if f['nxdomain_is_vulnerable']},
+                         {"Microsoft Azure", "AWS Elastic Beanstalk", "Discourse"})
+        self.assertEqual({n for n, f in by_name.items() if f.get('informational')}, {"Fastly", "Zendesk", "UserVoice"})
+        self.assertEqual(by_name["GitHub Pages"]['exploitability'], 'edge_case')
+        self.assertEqual(by_name["Amazon S3"]['exploitability'], 'vulnerable')
+        self.assertIn("404 error unknown site!", by_name["Pantheon"]['http_body_signatures'])
+
+    def test_the_ghost_and_netlify_signatures_do_not_match_a_live_site(self):
+        from dns_finder.core import _has_signature, provider_fingerprint
+        ghost = provider_fingerprint("Ghost")['http_body_signatures']
+        self.assertTrue(_has_signature("<h1>Site unavailable.</h1>", ghost))
+        self.assertTrue(_has_signature("Failed to resolve DNS path for this host", ghost))
+        self.assertFalse(_has_signature("The thing you were looking for is no longer here", ghost))  # Text of a live blog
+        netlify = provider_fingerprint("Netlify")['http_body_signatures']
+        self.assertTrue(_has_signature("Not Found - Request ID: 01HZX3K9Q7M2N8P4R6T8V0W1YA", netlify))
+        self.assertFalse(_has_signature("Page Not Found. Looks like you've followed a broken link.", netlify))
+        self.assertFalse(_has_signature("Not Found - Request ID", netlify))
+
+    def test_an_informational_provider_is_never_confirmed(self):
+        from dns_finder.core import match_fingerprint
+        for target in ("a.fastly.net", "a.zendesk.com", "a.uservoice.com"):
+            with self.subTest(target):
+                body = match_fingerprint(target)['http_body_signatures'][0].encode()
+                verdict, _, _ = self._probe(self._cname(target) + [dns.resolver.NoAnswer(), MagicMock()], _fake_response(404, body))
+                self.assertEqual(verdict, 'dangling_suspected')
+                verdict, _, _ = self._probe(self._cname(target) + [dns.resolver.NoAnswer(), dns.resolver.NXDOMAIN()])
+                self.assertEqual(verdict, 'dangling_suspected')
+
+    def test_nxdomain_confirms_on_azure_elastic_beanstalk_and_discourse(self):
+        for target in ("app.azurewebsites.net", "app.eu-west-1.elasticbeanstalk.com", "forum.trydiscourse.com",
+                       "x.blob.core.windows.net"):
+            with self.subTest(target):
+                verdict, mock_get, _ = self._probe(self._cname(target) + [dns.resolver.NoAnswer(), dns.resolver.NXDOMAIN()])
+                self.assertEqual(verdict, 'dangling_confirmed')
+                mock_get.assert_not_called()
+
+    def test_each_vulnerable_provider_of_the_reference_is_confirmed_on_its_page_only(self):
+        """Each provider has a CNAME target and the page of an unclaimed account."""
+        cases = {
+            "Agile CRM": ("shop.agilecrm.com", "Sorry, this page is no longer available."),
+            "Airee.ru": ("x.airee.ru", "Ошибка 402. Сервис Айри.рф не оплачен"),
+            "Anima": ("x.animaapp.io", "The page you were looking for does not exist."),
+            "Gemfury": ("x.furyns.com", "404: This page could not be found."),
+            "HatenaBlog": ("x.hatenablog.com", "404 Blog is not found"),
+            "Help Juice": ("x.helpjuice.com", "We could not find what you're looking for."),
+            "JetBrains YouTrack": ("x.youtrack.cloud", "x is not a registered InCloud YouTrack"),
+            "Ngrok": ("x.ngrok.io", "Tunnel abc123.ngrok.io not found"),
+            "Readme.io": ("x.readme.io", "The creators of this project are still working on making everything perfect!"),
+            "Strikingly": ("x.s.strikinglydns.com", "PAGE NOT FOUND."),
+            "SurveySparrow": ("x.surveysparrow.com", "Account not found."),
+            "Uberflip": ("x.read.uberflip.com", "The URL you've accessed does not provide a hub."),
+            "Uptimerobot": ("x.stats.uptimerobot.com", "page not found"),
+            "WordPress.com": ("x.wordpress.com", "Do you want to register x.wordpress.com?"),
+        }
+        from dns_finder.core import match_fingerprint
+        for provider, (target, page) in cases.items():
+            with self.subTest(provider):
+                self.assertEqual(match_fingerprint(target)['provider'], provider)
+                dns_effects = self._cname(target) + [dns.resolver.NoAnswer(), MagicMock()]
+                verdict, _, twisted = self._probe(list(dns_effects), _fake_response(404, page.encode()))
+                self.assertEqual((verdict, twisted.provider), ('dangling_confirmed', provider))
+                verdict, _, _ = self._probe(list(dns_effects), _fake_response(200, b'a live page of the provider'))
+                self.assertEqual(verdict, 'ok')
+
+    def test_a_provider_without_signature_relies_on_nxdomain_or_a_404(self):
+        dns_effects = self._cname("forum.trydiscourse.com") + [dns.resolver.NoAnswer(), MagicMock()]
+        verdict, _, _ = self._probe(list(dns_effects), _fake_response(404, b'whatever'))
+        self.assertEqual(verdict, 'dangling_suspected')
+        verdict, _, _ = self._probe(list(dns_effects), _fake_response(200, b'whatever'))
+        self.assertEqual(verdict, 'ok')
 
 
 class DanglingDnsRealtimeTest(TestCase):
@@ -687,10 +1121,8 @@ class DanglingDnsRealtimeTest(TestCase):
 
     @patch('dns_finder.core.check_dangling_status')
     @patch('dns_finder.core.send_dns_finder_notifications')
-    def test_evaluate_updates_confirmed_to_resolved_without_notifying(self, mock_notify, mock_check):
-        """A confirmed takeover that gets fixed (probe now comes back clean)
-        must have its Status move to Resolved - otherwise the unified feed
-        keeps showing it as Confirmed forever, since nothing else revisits it."""
+    def test_evaluate_keeps_confirmed_on_a_clean_probe(self, mock_notify, mock_check):
+        """A clean probe never downgrades a confirmed alert."""
         from dns_finder.core import evaluate_dangling_subdomain
 
         dns_twisted = DnsTwisted.objects.create(
@@ -705,16 +1137,14 @@ class DanglingDnsRealtimeTest(TestCase):
         evaluate_dangling_subdomain(dns_twisted, source='periodic_recheck')
 
         alert.refresh_from_db()
-        self.assertEqual(alert.status, Alert.STATUS_RESOLVED)
-        self.assertEqual(alert.trigger, 'periodic_recheck')
+        self.assertEqual(alert.status, Alert.STATUS_CONFIRMED)
+        self.assertEqual(alert.trigger, 'certstream')
         self.assertFalse(mock_notify.called)
 
     @patch('dns_finder.core.check_dangling_status')
     @patch('dns_finder.core.send_dns_finder_notifications')
-    def test_evaluate_downgrades_confirmed_to_suspected_without_notifying(self, mock_notify, mock_check):
-        """A transient probe error on an already-confirmed domain moves the
-        visible Status to Suspected (the current best understanding), but
-        does not re-notify - only escalating back into 'confirmed' does."""
+    def test_evaluate_keeps_confirmed_on_a_weaker_verdict(self, mock_notify, mock_check):
+        """A transient error does not undo a confirmation."""
         from dns_finder.core import evaluate_dangling_subdomain
 
         dns_twisted = DnsTwisted.objects.create(
@@ -728,7 +1158,7 @@ class DanglingDnsRealtimeTest(TestCase):
         evaluate_dangling_subdomain(dns_twisted, source='periodic_recheck')
 
         alert.refresh_from_db()
-        self.assertEqual(alert.status, Alert.STATUS_SUSPECTED)
+        self.assertEqual(alert.status, Alert.STATUS_CONFIRMED)
         self.assertFalse(mock_notify.called)
 
     @patch('dns_finder.core.check_dangling_status')
@@ -796,10 +1226,8 @@ class DanglingDnsRealtimeTest(TestCase):
 
     @patch('dns_finder.core.check_dangling_status')
     @patch('dns_finder.core.send_dns_finder_notifications')
-    def test_evaluate_pending_to_ok_becomes_resolved_without_notifying(self, mock_notify, mock_check):
-        """A freshly-catalogued (pending) domain whose first check finds
-        nothing wrong becomes Resolved directly, never having been Confirmed -
-        so no notification fires."""
+    def test_evaluate_pending_with_a_clean_probe_stays_pending(self, mock_notify, mock_check):
+        """A pending alert with a clean probe stays pending and silent."""
         from dns_finder.core import evaluate_dangling_subdomain
 
         dns_twisted = DnsTwisted.objects.create(
@@ -813,8 +1241,47 @@ class DanglingDnsRealtimeTest(TestCase):
         evaluate_dangling_subdomain(dns_twisted, source='periodic_recheck')
 
         alert.refresh_from_db()
-        self.assertEqual(alert.status, Alert.STATUS_RESOLVED)
+        self.assertEqual(alert.status, Alert.STATUS_PENDING)
         self.assertFalse(mock_notify.called)
+
+    @patch('dns_finder.core.check_dangling_status')
+    @patch('dns_finder.core.send_dns_finder_notifications')
+    def test_evaluate_suspected_with_a_clean_probe_stays_suspected(self, mock_notify, mock_check):
+        from dns_finder.core import evaluate_dangling_subdomain
+
+        dns_twisted = DnsTwisted.objects.create(domain_name="quiet.realtime-test.com", dns_monitored=self.dns_monitored)
+        alert = Alert.objects.create(
+            dns_twisted=dns_twisted, source=Alert.SOURCE_SUBDOMAIN_TAKEOVER, status=Alert.STATUS_SUSPECTED
+        )
+        mock_check.return_value = 'ok'
+
+        evaluate_dangling_subdomain(dns_twisted, source='periodic_recheck')
+
+        alert.refresh_from_db()
+        self.assertEqual(alert.status, Alert.STATUS_SUSPECTED)
+        self.assertFalse(mock_notify.called)
+
+    @patch('dns_finder.core.check_dangling_status')
+    @patch('dns_finder.core.send_dns_finder_notifications')
+    def test_evaluate_never_overwrites_an_analyst_decision(self, mock_notify, mock_check):
+        """The probe never changes resolved or false positive."""
+        from dns_finder.core import evaluate_dangling_subdomain
+
+        for closed in (Alert.STATUS_RESOLVED, Alert.STATUS_FALSE_POSITIVE):
+            for verdict in ('ok', 'dangling_suspected', 'dangling_confirmed'):
+                with self.subTest(status=closed, verdict=verdict):
+                    dns_twisted = DnsTwisted.objects.create(
+                        domain_name=f"{closed}-{verdict}.realtime-test.com", dns_monitored=self.dns_monitored,
+                    )
+                    alert = Alert.objects.create(dns_twisted=dns_twisted, source=Alert.SOURCE_SUBDOMAIN_TAKEOVER, status=closed)
+                    mock_check.return_value = verdict
+
+                    evaluate_dangling_subdomain(dns_twisted, source='periodic_recheck')
+
+                    alert.refresh_from_db()
+                    self.assertEqual(alert.status, closed)
+        self.assertFalse(mock_notify.called)
+
 
     @patch('dns_finder.core.evaluate_dangling_subdomain')
     def test_track_dangling_subdomain_creates_pending_alert_for_genuine_subdomain(self, mock_evaluate):
@@ -905,6 +1372,190 @@ class DanglingDnsRealtimeTest(TestCase):
         self.assertTrue(Alert.objects.filter(dns_twisted__domain_name="realtime-test-evil.com").exists())
 
 
+class ReopenAlertsMigrationTest(TestCase):
+    """Migration 0018 reopens the alerts the old check had resolved."""
+
+    def test_resolved_takeover_alerts_become_pending(self):
+        import importlib
+        from django.apps import apps
+        reopen = importlib.import_module('dns_finder.migrations.0018_reopen_alerts_closed_by_the_dangling_bug').reopen
+        monitored = DnsMonitored.objects.create(domain_name="reopen-test.com")
+
+        def make(name, source, status, comments=None):
+            twisted = DnsTwisted.objects.create(domain_name=name, dns_monitored=monitored)
+            return Alert.objects.create(dns_twisted=twisted, source=source, status=status, comments=comments)
+
+        takeover_resolved = make("a.reopen-test.com", Alert.SOURCE_SUBDOMAIN_TAKEOVER, Alert.STATUS_RESOLVED)
+        takeover_blank_comment = make("a2.reopen-test.com", Alert.SOURCE_SUBDOMAIN_TAKEOVER, Alert.STATUS_RESOLVED, '')
+        takeover_commented = make(
+            "a3.reopen-test.com", Alert.SOURCE_SUBDOMAIN_TAKEOVER, Alert.STATUS_RESOLVED, 'Record removed by the owner.'
+        )
+        takeover_false_positive = make("b.reopen-test.com", Alert.SOURCE_SUBDOMAIN_TAKEOVER, Alert.STATUS_FALSE_POSITIVE)
+        twist_resolved = make("c.reopen-test.com", Alert.SOURCE_DNSTWIST, Alert.STATUS_RESOLVED)
+
+        reopen(apps, None)
+
+        for alert, expected in ((takeover_resolved, Alert.STATUS_PENDING), (takeover_blank_comment, Alert.STATUS_PENDING),
+                                (takeover_commented, Alert.STATUS_RESOLVED),
+                                (takeover_false_positive, Alert.STATUS_FALSE_POSITIVE), (twist_resolved, Alert.STATUS_RESOLVED)):
+            alert.refresh_from_db()
+            self.assertEqual(alert.status, expected, alert.dns_twisted.domain_name)
+
+
+class ManualStatusChangeTest(APITestCase):
+    """A manual status change notifies nobody and is noted on the TheHive ticket."""
+
+    THEHIVE = {'url': 'https://thehive.example', 'key': 'secret'}
+
+    def setUp(self):
+        user = User.objects.create_superuser("analyst", password="analystpass123")
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {AuthToken.objects.create(user)[1]}')
+        dns_monitored = DnsMonitored.objects.create(domain_name="manual-status.test")
+        self.twisted = DnsTwisted.objects.create(domain_name="old.manual-status.test", dns_monitored=dns_monitored)
+        self.alert = Alert.objects.create(
+            dns_twisted=self.twisted, source=Alert.SOURCE_SUBDOMAIN_TAKEOVER, status=Alert.STATUS_RESOLVED
+        )
+
+    def _patch_thehive(self, observable=('case', {'_id': '~42'}), by_ticket=(None, None)):
+        """Configure TheHive and the item that the observable or ticket search returns."""
+        stack = [
+            patch('dns_finder.core.get_thehive_config', return_value=self.THEHIVE),
+            patch('dns_finder.core.is_paused', return_value=False),
+            patch('common.utils.update_thehive.search_thehive_for_ticket_id', return_value=by_ticket),
+            patch('common.utils.update_thehive.search_thehive_for_observable', return_value=observable),
+            patch('common.utils.update_thehive.add_comment_to_item', return_value=True),
+            patch('dns_finder.core.send_dns_finder_notifications'),
+            patch('dns_finder.core.send_app_specific_notifications'),
+            patch('common.utils.update_thehive.create_new_alert'),
+            patch('common.utils.update_thehive.handle_alert_or_case'),
+        ]
+        mocks = [p.start() for p in stack]
+        self.addCleanup(lambda: [p.stop() for p in stack])
+        keys = ['config', 'paused', 'by_ticket', 'by_observable', 'comment', 'notify', 'notify_app',
+                'new_alert', 'handle']
+        return dict(zip(keys, mocks))
+
+    def _assert_nobody_notified(self, m):
+        for key in ('notify', 'notify_app', 'new_alert', 'handle'):
+            self.assertFalse(m[key].called, key)
+
+    def test_a_manual_change_notifies_nobody_and_comments_the_ticket(self):
+        m = self._patch_thehive()
+        response = self.client.patch(f'/api/dns_finder/alert/{self.alert.pk}/', {'status': Alert.STATUS_CONFIRMED})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.alert.refresh_from_db()
+        self.assertEqual(self.alert.status, Alert.STATUS_CONFIRMED)
+        self._assert_nobody_notified(m)
+        m['comment'].assert_called_once_with(
+            'case', '~42', 'Status changed manually: resolved => confirmed by analyst',
+            'https://thehive.example', 'secret',
+        )
+        self.assertEqual(m['by_observable'].call_args.args[0], 'old.manual-status.test')
+        self.assertFalse(m['by_ticket'].called)
+
+    def test_a_takeover_alert_never_uses_the_site_or_ticket_of_the_parent_domain(self):
+        from site_monitoring.models import Site
+        Site.objects.create(domain_name='manual-status.test', ticket_id='PARENT-1')
+        Site.objects.create(domain_name='old.manual-status.test', ticket_id='SAME-1')
+        m = self._patch_thehive(by_ticket=('case', {'_id': '~7'}))
+        self.client.patch(f'/api/dns_finder/alert/{self.alert.pk}/', {'status': Alert.STATUS_PENDING})
+        self.assertFalse(m['by_ticket'].called)
+        self.assertEqual(m['comment'].call_args.args[:2], ('case', '~42'))
+
+    def _dnstwist_alert(self, name):
+        twisted = DnsTwisted.objects.create(domain_name=name, dns_monitored=self.twisted.dns_monitored, fuzzer='addition')
+        return Alert.objects.create(dns_twisted=twisted, source=Alert.SOURCE_DNSTWIST, status=Alert.STATUS_PENDING)
+
+    def test_a_dnstwist_alert_uses_the_site_of_the_same_domain_first(self):
+        from site_monitoring.models import Site
+        Site.objects.create(domain_name='evil-lookalike.test', ticket_id='SITE-1')
+        alert = self._dnstwist_alert('evil-lookalike.test')
+        m = self._patch_thehive(by_ticket=('case', {'_id': '~7'}))
+        self.client.patch(f'/api/dns_finder/alert/{alert.pk}/', {'status': Alert.STATUS_CONFIRMED})
+        self.assertEqual(m['by_ticket'].call_args.args[0], 'SITE-1')
+        self.assertEqual(m['comment'].call_args.args[:2], ('case', '~7'))
+        self.assertFalse(m['by_observable'].called)
+
+    def test_a_dnstwist_alert_never_uses_the_parent_domain(self):
+        from site_monitoring.models import Site
+        Site.objects.create(domain_name='manual-status.test', ticket_id='PARENT-1')
+        alert = self._dnstwist_alert('www.manual-status.test')
+        m = self._patch_thehive()
+        self.client.patch(f'/api/dns_finder/alert/{alert.pk}/', {'status': Alert.STATUS_CONFIRMED})
+        self.assertFalse(m['by_ticket'].called)
+        self.assertEqual(m['by_observable'].call_args.args[0], 'www.manual-status.test')
+
+    def test_a_dnstwist_alert_falls_back_to_the_exact_observable(self):
+        from site_monitoring.models import Site
+        Site.objects.create(domain_name='evil-lookalike.test', ticket_id='SITE-1')
+        alert = self._dnstwist_alert('evil-lookalike.test')
+        m = self._patch_thehive(by_ticket=(None, None))
+        self.client.patch(f'/api/dns_finder/alert/{alert.pk}/', {'status': Alert.STATUS_CONFIRMED})
+        self.assertEqual(m['by_observable'].call_args.args[0], 'evil-lookalike.test')
+        m['comment'].assert_called_once()
+
+    def test_without_a_ticket_there_is_no_comment_and_no_error(self):
+        m = self._patch_thehive(observable=(None, None))
+        with self.assertLogs('watcher.dns_finder', level='DEBUG') as logs:
+            response = self.client.patch(f'/api/dns_finder/alert/{self.alert.pk}/', {'status': Alert.STATUS_CONFIRMED})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(m['comment'].called)
+        self.assertTrue(any('No TheHive case or alert' in line and line.startswith('DEBUG') for line in logs.output))
+        self._assert_nobody_notified(m)
+
+    def test_a_change_other_than_the_status_is_not_commented(self):
+        m = self._patch_thehive()
+        response = self.client.patch(f'/api/dns_finder/alert/{self.alert.pk}/', {'comments': 'Checked with the owner.'})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(m['comment'].called)
+
+    def test_a_failing_thehive_does_not_fail_the_change(self):
+        m = self._patch_thehive()
+        m['comment'].side_effect = RuntimeError('TheHive is down')
+        with self.assertLogs('watcher.dns_finder', level='ERROR'):
+            response = self.client.patch(f'/api/dns_finder/alert/{self.alert.pk}/', {'status': Alert.STATUS_CONFIRMED})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.alert.refresh_from_db()
+        self.assertEqual(self.alert.status, Alert.STATUS_CONFIRMED)
+
+    def test_a_bulk_change_is_commented_and_notifies_nobody(self):
+        m = self._patch_thehive()
+        response = self.client.post(
+            '/api/dns_finder/alert/bulk_update/',
+            {'ids': [self.alert.pk], 'changes': {'status': Alert.STATUS_SUSPECTED}}, format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.alert.refresh_from_db()
+        self.assertEqual(self.alert.status, Alert.STATUS_SUSPECTED)
+        m['comment'].assert_called_once()
+        self.assertIn('resolved => suspected by analyst', m['comment'].call_args.args[2])
+        self._assert_nobody_notified(m)
+
+    @patch('dns_finder.core.close_old_connections')
+    @patch('dns_finder.core.time.sleep')
+    @patch('dns_finder.core.evaluate_dangling_subdomain')
+    def test_a_reopened_alert_is_checked_again_and_a_closed_one_is_not(self, mock_evaluate, mock_sleep, mock_conn):
+        from dns_finder.core import recheck_dangling_subdomains
+        self._patch_thehive(observable=(None, None))
+        self.client.patch(f'/api/dns_finder/alert/{self.alert.pk}/', {'status': Alert.STATUS_CONFIRMED})
+        recheck_dangling_subdomains()
+        self.assertEqual([c.args[0].pk for c in mock_evaluate.call_args_list], [self.twisted.pk])
+
+        mock_evaluate.reset_mock()
+        self.client.patch(f'/api/dns_finder/alert/{self.alert.pk}/', {'status': Alert.STATUS_FALSE_POSITIVE})
+        recheck_dangling_subdomains()
+        self.assertFalse(mock_evaluate.called)
+
+    def test_the_next_automatic_move_notifies_as_usual(self):
+        from dns_finder.core import evaluate_dangling_subdomain
+        m = self._patch_thehive(observable=(None, None))
+        self.client.patch(f'/api/dns_finder/alert/{self.alert.pk}/', {'status': Alert.STATUS_PENDING})
+        with patch('dns_finder.core.check_dangling_status', return_value='dangling_confirmed'):
+            evaluate_dangling_subdomain(self.twisted, source='periodic_recheck')
+        self.assertEqual(m['notify'].call_count, 1)
+
+
+
 class DanglingDnsRecheckTest(TransactionTestCase):
     """Test the periodic dangling DNS recheck job.
 
@@ -953,6 +1604,125 @@ class DanglingDnsRecheckTest(TransactionTestCase):
 
         for call in mock_evaluate.call_args_list:
             self.assertEqual(call.args[1], 'periodic_recheck')
+
+
+class DanglingDnsRecheckLoadTest(TransactionTestCase):
+    """Re-check order, skipped alerts and time budget."""
+
+    def setUp(self):
+        from types import SimpleNamespace
+        self.dns_monitored = DnsMonitored.objects.create(domain_name="load-test.com")
+        self._conn_patcher = patch('dns_finder.core.close_old_connections')
+        self._conn_patcher.start()
+        self.addCleanup(self._conn_patcher.stop)
+        # A clock the test moves, so there is no real pause
+        self.clock = {'now': 0.0}
+        self.sleep = MagicMock()
+        fake_time = SimpleNamespace(monotonic=lambda: self.clock['now'], sleep=self.sleep)
+        patcher = patch('dns_finder.core.time', fake_time)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.checked = []
+
+    def _alert(self, name, status, last_checked_hours_ago=None, cname='old.provider.example'):
+        twisted = DnsTwisted.objects.create(
+            domain_name=f"{name}.load-test.com", dns_monitored=self.dns_monitored, cname_target=cname,
+            last_checked_at=None if last_checked_hours_ago is None else timezone.now() - timedelta(hours=last_checked_hours_ago),
+        )
+        Alert.objects.create(dns_twisted=twisted, source=Alert.SOURCE_SUBDOMAIN_TAKEOVER, status=status)
+        return twisted
+
+    def _evaluate(self, seconds=0, http=False):
+        """Stand-in for evaluate_dangling_subdomain."""
+        def evaluate(twisted, source):
+            self.checked.append(twisted.domain_name.split('.')[0])
+            self.clock['now'] += seconds
+            twisted.http_probed = http
+            DnsTwisted.objects.filter(pk=twisted.pk).update(last_checked_at=timezone.now())
+            return 'ok'
+        return evaluate
+
+    def _run(self, evaluate):
+        from dns_finder.core import recheck_dangling_subdomains
+        with patch('dns_finder.core.evaluate_dangling_subdomain', side_effect=evaluate):
+            recheck_dangling_subdomains()
+
+    def test_suspected_and_confirmed_come_first_then_the_longest_unchecked_pending(self):
+        self._alert('pending-old', Alert.STATUS_PENDING, last_checked_hours_ago=30)
+        self._alert('pending-never', Alert.STATUS_PENDING)
+        self._alert('pending-recent', Alert.STATUS_PENDING, last_checked_hours_ago=2)
+        self._alert('suspected-recent', Alert.STATUS_SUSPECTED, last_checked_hours_ago=1)
+        self._alert('confirmed-never', Alert.STATUS_CONFIRMED)
+
+        self._run(self._evaluate())
+
+        self.assertEqual(self.checked, [
+            'confirmed-never', 'suspected-recent',
+            'pending-never', 'pending-old', 'pending-recent',
+        ])
+
+    @override_settings(DANGLING_PENDING_RECHECK_HOURS=24)
+    def test_a_recent_pending_without_cname_is_skipped(self):
+        self._alert('no-cname-recent', Alert.STATUS_PENDING, last_checked_hours_ago=1, cname=None)
+        self._alert('empty-cname-recent', Alert.STATUS_PENDING, last_checked_hours_ago=23, cname='')
+        self._alert('no-cname-old', Alert.STATUS_PENDING, last_checked_hours_ago=25, cname=None)
+        self._alert('no-cname-never', Alert.STATUS_PENDING, cname=None)
+        self._alert('cname-recent', Alert.STATUS_PENDING, last_checked_hours_ago=1)
+        self._alert('suspected-no-cname-recent', Alert.STATUS_SUSPECTED, last_checked_hours_ago=1, cname=None)
+
+        with patch('dns_finder.core.job_log.job_count') as mock_count:
+            self._run(self._evaluate())
+
+        self.assertEqual(set(self.checked), {'no-cname-old', 'no-cname-never', 'cname-recent', 'suspected-no-cname-recent'})
+        mock_count.assert_any_call('skipped_recent', 2)
+
+    @override_settings(DANGLING_PENDING_RECHECK_HOURS=1)
+    def test_the_skip_window_is_a_setting(self):
+        self._alert('no-cname', Alert.STATUS_PENDING, last_checked_hours_ago=2, cname=None)
+        self._run(self._evaluate())
+        self.assertEqual(self.checked, ['no-cname'])
+
+    @override_settings(DANGLING_RECHECK_MAX_MINUTES=1)
+    def test_the_run_stops_on_its_budget_and_the_next_one_goes_on(self):
+        for index in range(5):
+            self._alert(f'p{index}', Alert.STATUS_PENDING)
+        with patch('dns_finder.core.job_log.job_count') as mock_count:
+            self._run(self._evaluate(seconds=30))  # 30 s per check, so the minute ends after two
+        first_run = list(self.checked)
+        self.assertEqual(len(first_run), 2)
+        mock_count.assert_any_call('left_for_next_run', 3)
+
+        self.clock['now'] = 0.0
+        self.checked.clear()
+        self._run(self._evaluate(seconds=30))
+        self.assertEqual(len(self.checked), 2)
+        self.assertFalse(set(first_run) & set(self.checked))
+
+    @override_settings(DANGLING_RECHECK_MAX_MINUTES=300)
+    def test_a_run_inside_its_budget_checks_everything(self):
+        for index in range(3):
+            self._alert(f'p{index}', Alert.STATUS_PENDING)
+        with patch('dns_finder.core.job_log.job_count') as mock_count:
+            self._run(self._evaluate(seconds=10))
+        self.assertEqual(len(self.checked), 3)
+        mock_count.assert_any_call('left_for_next_run', 0)
+
+    def test_the_pause_is_only_for_an_http_probe(self):
+        self._alert('dns-only', Alert.STATUS_SUSPECTED)
+        self._run(self._evaluate(http=False))
+        self.assertFalse(self.sleep.called)
+        self._alert('probed', Alert.STATUS_CONFIRMED)
+        self.checked.clear()
+        self._run(self._evaluate(http=True))
+        self.assertEqual(self.sleep.call_count, 2)
+
+    def test_the_end_of_the_run_is_logged(self):
+        self._alert('p0', Alert.STATUS_PENDING)
+        with self.assertLogs('watcher.dns_finder', level='INFO') as logs:
+            self._run(self._evaluate(seconds=5))
+        line = next(l for l in logs.output if 'completed in' in l)
+        self.assertIn('1 checked', line)
+        self.assertIn('0 left', line)
 
 
 class DnsTwistedTimelineTest(TransactionTestCase):

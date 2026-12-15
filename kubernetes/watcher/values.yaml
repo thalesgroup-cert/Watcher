@@ -223,6 +223,13 @@ weeklyNews:
   summaryHour: "09:30"
   breakingNewsThreshold: 15
 
+## Dangling DNS
+danglingDns:
+  probeProxy: env           # env, direct or a proxy URL
+  resolvers: ""             # comma separated, empty for the system resolver
+  pendingRecheckHours: 24   # hours before a pending name without CNAME is checked again
+  recheckMaxMinutes: 300    # a run stops after this many minutes
+
 ## Ingress
 ingress:
   enabled: true

@@ -9,11 +9,13 @@ from datetime import timedelta
 import dns.resolver
 import dns.exception
 import requests
+import urllib3
+from django.conf import settings
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
-from django.db.models import F, Q
+from django.db.models import Case, F, IntegerField, Q, When
 from django.db import close_old_connections, InterfaceError, OperationalError
-from connectors.core import get_certstream_config, is_paused
+from connectors.core import get_certstream_config, get_thehive_config, is_paused
 from apscheduler.schedulers.background import BackgroundScheduler
 import tzlocal
 from .models import Alert, DnsMonitored, DnsTwisted, Subscriber, KeywordMonitored
@@ -163,7 +165,9 @@ _HOSTNAME_REGEX = re.compile(
 
 def load_dangling_fingerprints():
     """
-    Load (and cache) the dangling-DNS provider fingerprint list.
+    Load the provider fingerprints once.
+
+    A pattern uses '*' for one label, and a signature starting with 're:' is a regex.
 
     :rtype: list[dict]
     """
@@ -174,143 +178,381 @@ def load_dangling_fingerprints():
     return _fingerprints_cache
 
 
+_pattern_cache = {}
+
+
+def _pattern_regex(pattern):
+    """Compile a CNAME pattern so that only a whole label suffix matches."""
+    compiled = _pattern_cache.get(pattern)
+    if compiled is None:
+        body = r'[a-z0-9-]+'.join(re.escape(part) for part in pattern.lower().split('*'))
+        compiled = _pattern_cache[pattern] = re.compile(r'(?:^|\.)' + body + r'$')
+    return compiled
+
+
 def match_fingerprint(cname_target):
     """
-    Find the fingerprint entry whose cname_pattern is contained in cname_target.
+    Find the provider whose pattern ends the CNAME target, so a lookalike name cannot match.
 
-    :param cname_target: Terminal CNAME hostname (Str) or None.
+    :param cname_target: A CNAME hostname (Str) or None.
     :rtype: dict or None
     """
     if not cname_target:
         return None
+    target = cname_target.lower().rstrip('.')
     for fingerprint in load_dangling_fingerprints():
-        if fingerprint['cname_pattern'] in cname_target:
+        if any(_pattern_regex(pattern).search(target) for pattern in fingerprint['cname_patterns']):
             return fingerprint
     return None
 
 
-def resolve_cname_chain(subdomain, max_hops=5):
+def provider_fingerprint(provider):
     """
-    Follow the CNAME chain for a subdomain up to max_hops, returning the
-    terminal target hostname, or None if there is no CNAME record.
+    Find a fingerprint by provider name, to read its exploitability.
+
+    :param provider: Provider name (Str) or None.
+    :rtype: dict or None
+    """
+    return next((f for f in load_dangling_fingerprints() if f['provider'] == provider), None)
+
+
+# Short delays, so one slow resolver cannot hold the whole re-check
+_DNS_TIMEOUT = 3.0
+_DNS_LIFETIME = 8.0
+_MAX_CNAME_HOPS = 5
+
+
+class Inconclusive(Exception):
+    """A probe that could not tell. It must not change any status."""
+
+
+def _build_resolver():
+    """
+    DNS resolver for the probes. A public one avoids the internal DNS view.
+
+    :rtype: dns.resolver.Resolver
+    """
+    configured = list(getattr(settings, 'DANGLING_DNS_RESOLVERS', None) or [])
+    resolver = None
+    if configured:
+        try:
+            resolver = dns.resolver.Resolver(configure=False)
+            resolver.nameservers = configured
+        except (ValueError, dns.exception.DNSException) as e:
+            logger.error(f"DANGLING_DNS_RESOLVERS ignored ({e}): the system resolver is used")
+            resolver = None
+    if resolver is None:
+        resolver = dns.resolver.Resolver()
+    resolver.timeout = _DNS_TIMEOUT
+    resolver.lifetime = _DNS_LIFETIME
+    return resolver
+
+
+def _dns_resolve(name, rdtype):
+    """
+    Resolve a record, and retry over TCP when UDP times out.
+
+    :param name: Name to look up (Str).
+    :param rdtype: Record type, 'CNAME' or 'A' (Str).
+    :raises: dns.resolver exceptions, NXDOMAIN and NoAnswer included.
+    """
+    resolver = _build_resolver()
+    try:
+        return resolver.resolve(name, rdtype)
+    except dns.exception.Timeout:
+        return resolver.resolve(name, rdtype, tcp=True)
+
+
+def resolve_cname_hops(subdomain, max_hops=_MAX_CNAME_HOPS):
+    """
+    Follow the CNAME chain and return every target, so each hop can be matched.
 
     :param subdomain: Subdomain to resolve (Str).
-    :param max_hops: Maximum CNAME hops to follow (Int).
-    :rtype: str or None
+    :param max_hops: Hops to follow, a longer chain is logged (Int).
+    :raises Inconclusive: on a DNS failure, which is not the same as no CNAME.
+    :rtype: list[str]
     """
+    hops = []
     current = subdomain
-    target = None
     for _ in range(max_hops):
         try:
-            answer = dns.resolver.resolve(current, 'CNAME')
-            target = str(answer[0].target).rstrip('.')
-            current = target
-        except (dns.resolver.NoAnswer, dns.resolver.NXDOMAIN,
-                dns.resolver.NoNameservers, dns.exception.Timeout):
-            break
-    return target
+            answer = _dns_resolve(current, 'CNAME')
+        except (dns.resolver.NoAnswer, dns.resolver.NXDOMAIN):
+            return hops
+        except dns.exception.DNSException as e:
+            raise Inconclusive(f"DNS lookup of {current} failed: {type(e).__name__}") from e
+        current = str(answer[0].target).rstrip('.')
+        hops.append(current)
+    try:
+        _dns_resolve(current, 'CNAME')
+    except dns.exception.DNSException:
+        pass  # The chain is complete.
+    else:
+        logger.warning(f"The CNAME chain of {subdomain} is longer than {max_hops} hops: only the first {max_hops} are checked")
+    return hops
+
+
+def resolve_cname_chain(subdomain, max_hops=_MAX_CNAME_HOPS):
+    """
+    Return the last CNAME target, or None when there is no CNAME.
+
+    :param subdomain: Subdomain to resolve (Str).
+    :param max_hops: Hops to follow (Int).
+    :raises Inconclusive: on a DNS failure.
+    :rtype: str or None
+    """
+    hops = resolve_cname_hops(subdomain, max_hops)
+    return hops[-1] if hops else None
+
+
+# A proxy or a failing server says nothing about the subdomain
+_INCONCLUSIVE_HTTP_STATUS = (407, 502, 503)
+_PROXY_HEADERS = ('Via', 'X-Cache')
+# Weakest to strongest, so the strongest hop wins
+_VERDICT_RANK = ('ok', 'inconclusive', 'dangling_suspected', 'dangling_confirmed')
+
+
+def _probe_proxies(url):
+    """
+    Pick the proxies of the HTTP probe from DANGLING_PROBE_PROXY.
+
+    :param url: URL about to be probed (Str).
+    :return: The proxies for requests, and the proxy URL in use or None.
+    """
+    mode = (getattr(settings, 'DANGLING_PROBE_PROXY', 'env') or 'env').strip()
+    if mode == 'direct':
+        return {'http': None, 'https': None}, None
+    if mode != 'env':
+        return {'http': mode, 'https': mode}, mode
+    return None, requests.utils.select_proxy(url, requests.utils.get_environ_proxies(url))
+
+
+def _has_signature(body, signatures):
+    """Check the page for a signature, as plain text or as a 're:' regex."""
+    return any(re.search(s[3:], body) if s.startswith('re:') else s in body for s in signatures)
+
+
+class _HttpProbe:
+    """One HTTP probe per subdomain, shared by every hop. It tries https, then http."""
+
+    def __init__(self, subdomain):
+        self.subdomain = subdomain
+        self.requested = False
+        self._answers = {}
+
+    def _fetch(self, scheme):
+        """Request one scheme. A failed connection returns {'error': ...} instead of raising."""
+        url = f"{scheme}://{self.subdomain}"
+        proxies, proxy_in_use = _probe_proxies(url)
+        self.requested = True
+        response = None
+        try:
+            # The host may be hostile, so bound the time, the redirects and the body size.
+            response = requests.get(url, timeout=(3, 5), verify=False, allow_redirects=False, stream=True, proxies=proxies)
+            body = response.raw.read(_HTTP_BODY_READ_LIMIT, decode_content=True)
+            return {
+                'status': response.status_code,
+                'body': body.decode('utf-8', errors='ignore'),
+                # Providers send Via and X-Cache too, so they only count behind our proxy
+                'via_proxy': bool(proxy_in_use) and any(h in response.headers for h in _PROXY_HEADERS),
+            }
+        except requests.exceptions.ProxyError as e:
+            raise Inconclusive(f"proxy error for {url}") from e
+        except requests.exceptions.RequestException as e:
+            return {'error': type(e).__name__}
+        except urllib3.exceptions.HTTPError as e:
+            # Reading response.raw bypasses the error wrappers of requests
+            raise Inconclusive(f"reading the answer of {url} failed: {type(e).__name__}") from e
+        finally:
+            if response is not None:
+                response.close()
+
+    def _answer(self, scheme):
+        if scheme not in self._answers:
+            self._answers[scheme] = self._fetch(scheme)
+        return self._answers[scheme]
+
+    def look(self, signatures):
+        """
+        Look for the provider signature on https, then on http.
+
+        :param signatures: The provider's "not claimed" signatures (list).
+        :raises Inconclusive: when nothing answers, or only a proxy or a failing server does.
+        :return: 'signature', 'weak' or 'clean', then the HTTP status.
+        """
+        answers = [self._answer('https')]
+        if 'error' in answers[0] or not _has_signature(answers[0]['body'], signatures):
+            answers.append(self._answer('http'))
+        usable = [a for a in answers if 'error' not in a]
+        for answer in usable:
+            if _has_signature(answer['body'], signatures):
+                return 'signature', answer['status']
+        if not usable:
+            raise Inconclusive(f"{self.subdomain} does not answer ({answers[0]['error']})")
+        answer = usable[0]
+        # Without the signature, these answers prove nothing
+        if answer['status'] in _INCONCLUSIVE_HTTP_STATUS:
+            raise Inconclusive(f"HTTP {answer['status']} from {self.subdomain}")
+        if answer['via_proxy']:
+            raise Inconclusive(f"answer of the proxy for {self.subdomain}")
+        return ('weak' if answer['status'] == 404 else 'clean'), answer['status']
+
+
+def _judge_hop(hop, fingerprint, probe):
+    """
+    Judge one provider hop. Only a signature, or NXDOMAIN where flagged, confirms.
+
+    A weak sign gives suspected, and an informational provider never goes above it.
+
+    :raises Inconclusive: on a DNS failure other than NXDOMAIN, or when the probe cannot tell.
+    :return: The verdict, and the HTTP status code or None.
+    """
+    top = 'dangling_suspected' if fingerprint.get('informational') else 'dangling_confirmed'
+    try:
+        _dns_resolve(hop, 'A')
+    except dns.resolver.NXDOMAIN:
+        return (top if fingerprint.get('nxdomain_is_vulnerable') else 'dangling_suspected'), None
+    except dns.resolver.NoAnswer:
+        pass  # The name exists, so the HTTP probe decides
+    except dns.exception.DNSException as e:
+        raise Inconclusive(f"DNS lookup of {hop} failed: {type(e).__name__}") from e
+    kind, status = probe.look(fingerprint.get('http_body_signatures', []))
+    return {'signature': top, 'weak': 'dangling_suspected', 'clean': 'ok'}[kind], status
+
+
+def _judge_chain(dns_twisted, candidates):
+    """
+    Return the strongest verdict of the chain, from one shared HTTP probe.
+
+    :param candidates: The (hop, fingerprint) pairs, in chain order.
+    :return: The verdict, its provider, and the HTTP status code or None.
+    """
+    probe = _HttpProbe(dns_twisted.domain_name)
+    best = None
+    for hop, fingerprint in candidates:
+        try:
+            verdict, status = _judge_hop(hop, fingerprint, probe)
+        except Inconclusive as e:
+            logger.info(f"Dangling DNS probe inconclusive for {dns_twisted.domain_name} ({hop}): {e}")
+            verdict, status = 'inconclusive', None
+        if best is None or _VERDICT_RANK.index(verdict) > _VERDICT_RANK.index(best[0]):
+            best = (verdict, fingerprint['provider'], status)
+    dns_twisted.http_probed = probe.requested
+    return best
 
 
 def check_dangling_status(dns_twisted):
     """
-    Resolve a DnsTwisted row's CNAME chain, match it against known
-    takeover-able provider fingerprints, and confirm via DNS/HTTP.
-    Updates the DnsTwisted row's technical probe fields in place.
+    Probe the CNAME chain of a subdomain and store what was found on its row.
 
     :param dns_twisted: DnsTwisted Object.
-    :return: The raw probe verdict: 'ok', 'dangling_suspected', or 'dangling_confirmed' (Str).
+    :return: 'ok', 'dangling_suspected', 'dangling_confirmed' or 'inconclusive' (Str).
     """
-    cname_target = resolve_cname_chain(dns_twisted.domain_name)
-    fingerprint = match_fingerprint(cname_target)
+    dns_twisted.http_probed = False
+    try:
+        hops = resolve_cname_hops(dns_twisted.domain_name)
+    except Inconclusive as e:
+        logger.info(f"Dangling DNS probe inconclusive for {dns_twisted.domain_name}: {e}")
+        DnsTwisted.objects.filter(pk=dns_twisted.pk).update(last_checked_at=timezone.now())
+        return 'inconclusive'
+    cname_target = hops[-1] if hops else None
+    candidates = [(hop, fingerprint) for hop in hops if (fingerprint := match_fingerprint(hop))]
 
-    new_status = 'ok'
-    http_status_code = None
-    provider = None
+    verdict, provider, http_status_code = 'ok', None, None
+    if candidates:
+        verdict, provider, http_status_code = _judge_chain(dns_twisted, candidates)
 
-    if fingerprint:
-        provider = fingerprint['provider']
-        terminal_resolves = True
-        try:
-            dns.resolver.resolve(cname_target, 'A')
-        except (dns.resolver.NXDOMAIN, dns.resolver.NoNameservers):
-            terminal_resolves = False
-        except (dns.resolver.NoAnswer, dns.exception.Timeout):
-            pass  # inconclusive at the DNS level, fall through to the HTTP probe
+    update = {'last_checked_at': timezone.now()}
+    if verdict != 'inconclusive' or candidates:
+        update.update(cname_target=cname_target, provider=provider, http_status_code=http_status_code)
+    DnsTwisted.objects.filter(pk=dns_twisted.pk).update(**update)
 
-        if not terminal_resolves and fingerprint.get('nxdomain_is_vulnerable'):
-            new_status = 'dangling_confirmed'
-        else:
-            try:
-                # The probed host may belong to an attacker: bound the time, refuse redirects, cap the body read.
-                response = requests.get(
-                    f"https://{dns_twisted.domain_name}",
-                    timeout=(3, 5),
-                    verify=False,
-                    allow_redirects=False,
-                    stream=True,
-                )
-                http_status_code = response.status_code
-                body = response.raw.read(_HTTP_BODY_READ_LIMIT, decode_content=True)
-                body_text = body.decode('utf-8', errors='ignore')
-                if fingerprint['http_body_signature'] in body_text:
-                    new_status = 'dangling_confirmed'
-                else:
-                    new_status = 'ok'
-            except requests.exceptions.RequestException:
-                new_status = 'dangling_suspected'
-
-    DnsTwisted.objects.filter(pk=dns_twisted.pk).update(
-        last_checked_at=timezone.now(),
-        cname_target=cname_target,
-        provider=provider,
-        http_status_code=http_status_code,
-    )
-
-    return new_status
+    return verdict
 
 
+# A probe only moves an alert forward. Resolved and false positive belong to the analyst.
 DETECTION_TO_ALERT_STATUS = {
-    'ok': 'resolved',
     'dangling_suspected': 'suspected',
     'dangling_confirmed': 'confirmed',
 }
+_DANGLING_PROGRESS = ('pending', 'suspected', 'confirmed')
 
 
 def evaluate_dangling_subdomain(dns_twisted, source):
     """
-    Run check_dangling_status and create or update the subdomain_takeover Alert of the domain.
+    Probe a subdomain and move its subdomain_takeover Alert forward, never back.
 
-    Notifies on the first verdict ('pending' to 'suspected') and when the status becomes 'confirmed', not again
-    for a flapping subdomain.
+    An alert closed by an analyst is left alone. It notifies on each move to suspected or confirmed.
 
     :param dns_twisted: DnsTwisted Object.
     :param source: 'certstream' or 'periodic_recheck' (Str).
+    :return: The raw verdict of the probe (Str); the job counts each kind.
     """
     raw_status = check_dangling_status(dns_twisted)
-    new_status = DETECTION_TO_ALERT_STATUS[raw_status]
+    job_log.job_count(raw_status)
+    new_status = DETECTION_TO_ALERT_STATUS.get(raw_status)
 
     alert, created = Alert.objects.get_or_create(
         dns_twisted=dns_twisted, source=Alert.SOURCE_SUBDOMAIN_TAKEOVER,
         defaults={'status': Alert.STATUS_PENDING, 'trigger': source},
     )
-    previous_status = Alert.STATUS_PENDING if created else alert.status
+    previous_status = alert.status
+    if new_status is None or previous_status not in _DANGLING_PROGRESS:
+        return raw_status
+    if _DANGLING_PROGRESS.index(new_status) <= _DANGLING_PROGRESS.index(previous_status):
+        return raw_status
 
-    if new_status != previous_status:
-        Alert.objects.filter(pk=alert.pk).update(status=new_status, trigger=source)
-        alert.status = new_status
+    Alert.objects.filter(pk=alert.pk).update(status=new_status, trigger=source)
+    alert.status = new_status
+    send_dns_finder_notifications(alert)
+    return raw_status
 
-    newly_confirmed = new_status == Alert.STATUS_CONFIRMED and previous_status != Alert.STATUS_CONFIRMED
-    newly_suspected = new_status == Alert.STATUS_SUSPECTED and previous_status == Alert.STATUS_PENDING
-    if newly_confirmed or newly_suspected:
-        send_dns_finder_notifications(alert)
+
+def comment_manual_status_change(alert, old_status, new_status, username):
+    """
+    Note an analyst's status change on the TheHive ticket, when there is one. Nobody is notified.
+
+    A takeover alert has no site, so it is found by its exact subdomain. The other sources try the
+    site of the same domain first. The parent domain is never used.
+
+    :param alert: Alert Object.
+    :param old_status: Status before the change (Str).
+    :param new_status: Status after the change (Str).
+    :param username: The analyst (Str).
+    :return: True when the comment was added.
+    """
+    from common.utils.update_thehive import (
+        add_comment_to_item, search_thehive_for_observable, search_thehive_for_ticket_id,
+    )
+    from site_monitoring.models import Site
+
+    cfg = get_thehive_config()
+    if not cfg.get('url') or not cfg.get('key') or is_paused('thehive'):
+        return False
+    domain = alert.dns_twisted.domain_name
+    item_type, item = None, None
+    site = None if alert.source == Alert.SOURCE_SUBDOMAIN_TAKEOVER else Site.objects.filter(domain_name=domain).first()
+    if site and site.ticket_id:
+        for candidate in ('case', 'alert'):
+            item_type, item = search_thehive_for_ticket_id(site.ticket_id, cfg['url'], cfg['key'], item_type=candidate)
+            if isinstance(item, list):
+                item = item[0] if item else None
+            if item:
+                break
+    if not item:
+        item_type, item = search_thehive_for_observable(domain, cfg['url'], cfg['key'])
+    if not item:
+        logger.debug(f"No TheHive case or alert for {domain}: no comment for the status change.")
+        return False
+    comment = f"Status changed manually: {old_status} => {new_status} by {username}"
+    return bool(add_comment_to_item(item_type, item.get('_id') or item.get('id'), comment, cfg['url'], cfg['key']))
 
 
 def track_dangling_subdomain(domain):
     """
-    Catalog a subdomain of a monitored root domain for dangling-DNS tracking (a DnsTwisted row and its Alert).
+    Catalog a subdomain of a monitored domain for the re-check, without probing it.
 
-    Nothing is probed here: the CertStream callback has no queue, so blocking it would drop certificates. The
-    recheck job verifies the 'pending' rows. The suffix check is strict (not a substring) because this writes rows.
+    The CertStream callback has no queue, so a probe here would drop certificates.
 
     :param domain: Domain from a CertStream event (Str).
     """
@@ -334,27 +576,52 @@ def track_dangling_subdomain(domain):
 @job_log.logged_job("Dangling DNS re-check", logger)
 def recheck_dangling_subdomains():
     """
-    Re-check every subdomain_takeover Alert that hasn't been triaged as
-    resolved/false_positive, to catch takeovers that appear long after the
-    subdomain was first discovered.
+    Re-check the open takeover alerts, to catch a takeover that appears after the first scan.
+
+    Suspected and confirmed come first, then pending by oldest check. The run stops on its time budget
+    and the next one goes on. A recent pending alert without CNAME is skipped.
     """
     close_old_connections()
     logger.info("CRON TASK: Dangling DNS re-check")
+    started = time.monotonic()
+    budget = settings.DANGLING_RECHECK_MAX_MINUTES * 60
+    skip_before = timezone.now() - timedelta(hours=settings.DANGLING_PENDING_RECHECK_HOURS)
 
-    alerts = Alert.objects.filter(source=Alert.SOURCE_SUBDOMAIN_TAKEOVER).exclude(
+    open_alerts = Alert.objects.filter(source=Alert.SOURCE_SUBDOMAIN_TAKEOVER).exclude(
         status__in=[Alert.STATUS_RESOLVED, Alert.STATUS_FALSE_POSITIVE]
-    ).select_related('dns_twisted')
+    )
+    recent_without_cname = Q(status=Alert.STATUS_PENDING, dns_twisted__last_checked_at__gte=skip_before) & (
+        Q(dns_twisted__cname_target__isnull=True) | Q(dns_twisted__cname_target='')
+    )
+    skipped = open_alerts.filter(recent_without_cname).count()
+    alerts = list(
+        open_alerts.exclude(recent_without_cname).select_related('dns_twisted')
+        .annotate(pending_last=Case(When(status=Alert.STATUS_PENDING, then=1), default=0, output_field=IntegerField()))
+        .order_by('pending_last', F('dns_twisted__last_checked_at').asc(nulls_first=True), 'pk')
+    )
+    job_log.job_count('skipped_recent', skipped)
 
+    done = 0
     for alert in alerts:
+        if time.monotonic() - started >= budget:
+            break
         try:
             evaluate_dangling_subdomain(alert.dns_twisted, 'periodic_recheck')
             job_log.job_count('rechecked')
-            time.sleep(1)  # Rate limiting
+            if getattr(alert.dns_twisted, 'http_probed', False) is True:
+                time.sleep(1)  # Only HTTP requests need a pause
         except Exception as e:
             job_log.job_count('errors')
             logger.error(f"Error rechecking dangling subdomain {alert.dns_twisted.domain_name}: {str(e)}")
+        done += 1
 
-    logger.info("Dangling DNS re-check completed")
+    remaining = len(alerts) - done
+    job_log.job_count('left_for_next_run', remaining)
+    logger.info(
+        f"Dangling DNS re-check completed in {time.monotonic() - started:.0f}s: {done} checked, {remaining} left for the next run"
+        + (f" (the {settings.DANGLING_RECHECK_MAX_MINUTES} minutes budget is reached)" if remaining else "")
+        + f", {skipped} pending without CNAME skipped (checked in the last {settings.DANGLING_PENDING_RECHECK_HOURS} h)"
+    )
 
 
 SUSPICIOUS_BATCH = 50  # domains asked per run: Suspicious allows a few thousand requests an hour

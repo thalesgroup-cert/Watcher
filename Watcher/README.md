@@ -1084,7 +1084,14 @@ In fact, if you are using an outdated MISP instance, the client API version will
 - Give the **domains** and the **keywords** of your organisation (**Monitored domains** and **Keywords** tabs).
 - Watcher tries the look-alikes of each domain (dnstwist permutations, every two hours) and listens to the **Certificate Transparency** stream for new certificates that contain one of your keywords.
 - Each look-alike that exists is a **threat**: open it to see why it was found, its DNS records and its history, set its status, and send it to MISP or TheHive.
-- A **dangling DNS** check and a **subdomain takeover** check report the names of your domains that point to a service nobody owns anymore.
+- A **dangling DNS** check and a **subdomain takeover** check report the names of your domains that point to a service nobody owns anymore. Every name of the CNAME chain is matched against known providers. An alert is **confirmed** when the provider's 'not claimed' page is found, or when the target is gone where it can be claimed, and **suspected** on a weak sign. A probe that cannot tell changes nothing. The alert shows how exploitable the provider is. The re-check runs every 6 hours and can be tuned in `.env`:
+
+```bash
+DANGLING_PROBE_PROXY=env              # env, direct or a proxy URL
+DANGLING_DNS_RESOLVERS=               # comma separated, empty for the system resolver
+DANGLING_PENDING_RECHECK_HOURS=24     # hours before a pending name without CNAME is checked again
+DANGLING_RECHECK_MAX_MINUTES=300      # a run stops after this many minutes
+```
 
 ## Data Leak
 

@@ -98,7 +98,7 @@ def dns_finder_dangling():
         'alert': _dns_alert(), 'subdomain': 'old.example.com', 'subdomain_sanitized': 'old[.]example[.]com',
         'parent_domain': 'example.com', 'parent_domain_sanitized': 'example[.]com',
         'cname_target': 'bucket.s3.amazonaws.com', 'cname_target_sanitized': 'bucket[.]s3[.]amazonaws[.]com', 'provider': 'Amazon S3', 'takeover_status': 'Confirmed',
-        'takeover_status_detail': 'Confirmed - takeover verified (NXDOMAIN or provider signature found)',
+        'takeover_status_detail': "Confirmed - provider error page found, or the target does not exist and can be claimed. Exploitability: vulnerable.",
         'details_url': URL + '#/dns_finder/', 'app_name': 'dns_finder_dangling',
     }
 

@@ -199,6 +199,18 @@ class AlertViewSet(BulkActionMixin, viewsets.ModelViewSet):
             'dns_twisted__keyword_monitored'
         ).order_by('-created_at')
 
+    def perform_update(self, serializer):
+        """A manual status change notifies nobody. It only comments the TheHive ticket, if any."""
+        old_status = serializer.instance.status
+        super().perform_update(serializer)
+        alert = serializer.instance
+        if alert.status != old_status:
+            from .core import comment_manual_status_change
+            try:
+                comment_manual_status_change(alert, old_status, alert.status, self.request.user.get_username())
+            except Exception:
+                logger.exception(f"TheHive comment for the manual status change of {alert.dns_twisted.domain_name} failed")
+
 
 class ExportPermission(permissions.DjangoModelPermissions):
     """

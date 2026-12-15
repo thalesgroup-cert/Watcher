@@ -141,9 +141,31 @@ def generate_ref():
 
 # Dangling DNS verdict wording shared by every channel
 DANGLING_STATUS_DETAILS = {
-    'Confirmed': "Confirmed - takeover verified (NXDOMAIN or provider signature found)",
-    'Suspected': "Suspected - vulnerable provider matched, HTTP verification inconclusive",
+    'Confirmed': "Confirmed - provider error page found, or the target does not exist and can be claimed.",
+    'Suspected': "Suspected - known provider, weak sign only: missing target or 404 page.",
 }
+
+_DANGLING_EXPLOITABILITY = {
+    'vulnerable': "vulnerable",
+    'edge_case': "edge case, a takeover needs special conditions",
+    'not_vulnerable': "not vulnerable, informational only",
+}
+
+
+def dangling_status_detail(takeover_status, provider=None):
+    """
+    Return the verdict wording, with the exploitability of the provider when known.
+
+    :param takeover_status: 'Confirmed' or 'Suspected' (Str).
+    :param provider: Provider name (Str) or None.
+    :rtype: str
+    """
+    from dns_finder.core import provider_fingerprint
+    detail = DANGLING_STATUS_DETAILS[takeover_status]
+    fingerprint = provider_fingerprint(provider)
+    if fingerprint and fingerprint.get('exploitability') in _DANGLING_EXPLOITABILITY:
+        detail += f" Exploitability: {_DANGLING_EXPLOITABILITY[fingerprint['exploitability']]}."
+    return detail
 
 def _join_records(value):
     """DNS records are stored as a list; a message or an observable shows them on one line."""
@@ -1183,7 +1205,10 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                 return
 
             dns_twisted = alert.dns_twisted
-            takeover_status = 'Suspected' if alert.status == 'suspected' else 'Confirmed'
+            takeover_status = {'suspected': 'Suspected', 'confirmed': 'Confirmed'}.get(alert.status)
+            if takeover_status is None:
+                logger.warning(f"No dangling DNS notification for {dns_twisted.domain_name}: status '{alert.status}' is not suspected or confirmed.")
+                return
             common_data = {
                 'alert': alert,
                 'subdomain': dns_twisted.domain_name,
@@ -1194,7 +1219,7 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                 'cname_target_sanitized': _defang(dns_twisted.cname_target),
                 'provider': dns_twisted.provider or 'Unknown',
                 'takeover_status': takeover_status,
-                'takeover_status_detail': DANGLING_STATUS_DETAILS[takeover_status],
+                'takeover_status_detail': dangling_status_detail(takeover_status, dns_twisted.provider),
                 'details_url': settings.WATCHER_URL + ntype.url_suffix,
                 'app_name': 'dns_finder_dangling'
             }

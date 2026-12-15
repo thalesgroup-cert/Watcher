@@ -215,7 +215,9 @@ class NotificationSystemTest(TestCase):
             provider='Amazon S3',
             cname_target='mybucket.s3.amazonaws.com',
         )
-        alert = Alert.objects.create(dns_twisted=dangling, source=Alert.SOURCE_SUBDOMAIN_TAKEOVER, trigger='certstream')
+        alert = Alert.objects.create(
+            dns_twisted=dangling, source=Alert.SOURCE_SUBDOMAIN_TAKEOVER, trigger='certstream', status=Alert.STATUS_CONFIRMED,
+        )
 
         subscribers = Subscriber.objects.filter(id=subscriber.id)
         context_data = {'alert': alert}
