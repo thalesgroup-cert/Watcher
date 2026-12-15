@@ -195,25 +195,22 @@ Django provides a ready-to-use user interface for administrative activities: use
 ```bash
 # 1. Clone the repo
 git clone https://github.com/thalesgroup-cert/watcher.git
-cd watcher
+cd watcher/deployment
 
-# 2. Application settings (Django): set DJANGO_SECRET_KEY and ALLOWED_HOSTS in .env
-cp .env.example .env
-
-# 3. Initialize environment, configs & directory structure
-cd deployment
+# 2. Initialize: the two .env files, their secrets and the TLS certificates
+#    (for a remote access, then set ALLOWED_HOSTS in ../.env and DOMAIN_CORP in .env)
 make init
 
-# 4. Download the images and start the stack
+# 3. Download the images and start the stack
 make pull
 make up
 
-# 5. On first run: run database migrations + create superuser
+# 4. On first run: run database migrations + create superuser
 make migrate
 make superuser
 make populate-db
 
-# 6. Open the web UI
+# 5. Open the web UI
 #    http://localhost:9020  (or your configured domain/port)
 ```
 

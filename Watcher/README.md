@@ -9,7 +9,7 @@ Developed by [Thales Group CERT](https://github.com/thalesgroup-cert).
 - Your user in the `docker` group (`sudo usermod -aG docker $USER`, then log in again): run the `make` targets without `sudo`
 - About 8 GB of RAM: the stack runs a local AI model, a MySQL database and a headless browser
 - `make` (optional: every `make` target below is a thin wrapper around a script of `deployment/scripts/` or a `docker compose` command, see [deployment/Makefile](https://github.com/thalesgroup-cert/Watcher/blob/master/deployment/Makefile))
-- `git`
+- `git`, and `openssl`: `make init` generates the secrets and the TLS certificates with it
 
 ## Launch watcher
 
@@ -17,30 +17,95 @@ Watcher is deployed with **Docker Compose**, from the `deployment/` directory of
 
 ### Install
 
+1. **Get the code**
+
+    ```bash
     git clone https://github.com/thalesgroup-cert/Watcher.git
-    cd Watcher
+    cd Watcher/deployment
+    ```
 
-    # Application settings (Django): edit it afterwards, see "Static configuration" below
-    cp .env.example .env
+2. **Initialize**
 
-    cd deployment
-    make init     # creates deployment/.env, checks Docker and the directories, generates the TLS certificates
+    ```bash
+    make init
+    ```
+
+    It checks Docker, creates the two configuration files from their templates (`deployment/.env` and the root `.env`, see [The two configuration files](#the-two-configuration-files)), generates the secrets and the database passwords, and the TLS certificates. Run it again at will: it never overwrites a value you set.
+
+3. **Configure**: check [Configure](#configure) below. For a use on this machine (http://localhost:9020), `make init` has set everything needed.
+
+4. **Start**
+
+    ```bash
     make pull     # downloads the images, and updates an older "latest" image already on the host
     make up       # creates the network and starts the stack
+    ```
 
-Before the first `make up` (or `make migrate`), change `DB_PASSWORD` and `DB_ROOT_PASSWORD` in `deployment/.env`: they are only applied when the database is created. Changed afterwards, the database refuses them: see [The database is unhealthy after a password change](#the-database-is-unhealthy-after-a-password-change).
+5. **On first run**, create the tables of the database, the first administrator, and the sample data:
 
-**On first run**, initialize the database and create the first administrator:
-
+    ```bash
     make migrate
     make superuser
     make populate-db
+    ```
 
 Then **access Watcher on** http://localhost:9020 (`WATCHER_PORT` in `deployment/.env`). This port is only bound to the host's loopback interface: to access Watcher from other machines, go through Traefik (see [Access Watcher remotely](#access-watcher-remotely-within-your-server-instance)).
 
 The local AI container downloads its model (about 500 MB) at its first start: follow it with `docker compose logs -f llm` (from the `deployment/` directory), it is ready at the line `listening on`.
 
 Stop the stack with `make down`.
+
+No `make`? Each step has its Docker Compose command: see [Without make](#without-make).
+
+### Configure
+
+What Watcher needs, and who sets it:
+
+| Variable | File | When | Set by `make init` |
+|---|---|---|---|
+| `DJANGO_SECRET_KEY` | `.env` | Always | Yes, when empty |
+| `CONNECTORS_ENCRYPTION_KEY` | `.env` | Always: keep a copy of it | Yes, when empty and before the database exists |
+| `DB_PASSWORD`, `DB_ROOT_PASSWORD` | `deployment/.env` | Always, before the first start | Yes, when still at their example value and before the database exists |
+| `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` | `.env` | Remote access only: see [Access Watcher remotely](#access-watcher-remotely-within-your-server-instance) | No |
+| `DOMAIN_CORP` | `deployment/.env` | Remote access only: same section | No |
+| `TZ` | `deployment/.env` | Optional (`Europe/Paris`) | No |
+
+- **The two keys:** left empty, they fall back on keys built into the code, the same for every Watcher. Watcher then starts with no error, but its sessions and the saved credentials of the connectors are protected by a key that anyone can read on GitHub.
+- **`CONNECTORS_ENCRYPTION_KEY`** encrypts the credentials of the connectors saved in the database: keep a copy of it, and never change it once credentials are saved (they would have to be entered again). See [Encryption Key of the Connectors](#encryption-key-of-the-connectors).
+- **The database passwords** are only applied when the database is created, at its first start. Changed afterwards, the database refuses them: see [The database is unhealthy after a password change](#the-database-is-unhealthy-after-a-password-change).
+
+Without `make`, create the two files (see [Without make](#without-make)), then generate each value and paste it after the `=` of its variable, in the file of the table (`DJANGO_SECRET_KEY=...`):
+
+```bash
+openssl rand -base64 33                  # DJANGO_SECRET_KEY
+openssl rand -base64 32 | tr '+/' '-_'   # CONNECTORS_ENCRYPTION_KEY (a Fernet key)
+openssl rand -hex 16                     # DB_PASSWORD, then once more for DB_ROOT_PASSWORD
+```
+
+### Without make
+
+Every `make` target is a script of `deployment/scripts/` or a `docker compose` command (see [deployment/Makefile](https://github.com/thalesgroup-cert/Watcher/blob/master/deployment/Makefile)). From the `deployment/` directory:
+
+<details markdown="1">
+<summary>The Docker Compose commands of each <code>make</code> target</summary>
+
+| `make` | Without `make` |
+|---|---|
+| `make init` | `cp .env.example .env` and `cp ../.env.example ../.env`, fill the secrets (see [Configure](#configure)), then generate the TLS certificates: `./scripts/openssl-certificates-generator.sh default --force && mv certificates/default/{certfile,keyfile,rootcafile}.pem certificates/` |
+| `make pull` | `docker compose --env-file .env pull` |
+| `make up` | Once, create the network (values of `deployment/.env`): `docker network create --subnet=172.20.0.0/16 --gateway=172.20.0.1 --ip-range=172.20.0.0/24 watcher_net`, then `docker compose --env-file .env up -d` |
+| `make down` | `docker compose --env-file .env down --remove-orphans` |
+| `make migrate` | `docker compose run --rm watcher python manage.py migrate` (stack stopped), `docker compose exec watcher python manage.py migrate` (stack started) |
+| `make superuser` | `docker compose exec watcher python manage.py createsuperuser` |
+| `make populate-db` | `docker compose exec watcher python manage.py populate_db` |
+| `make backup` | `docker exec db_watcher mysqldump --no-tablespaces --single-transaction -uwatcher -p<DB_PASSWORD> db_watcher > backup.sql` |
+| `make dev` | `DEV_UID=$(id -u) DEV_GID=$(id -g) docker compose --env-file .env -f docker-compose.yml -f compose.dev.yaml up --build --watch` |
+| `make test` | `docker compose exec watcher python manage.py test --noinput` (the MySQL user must be allowed to create the `test_db_watcher` database: `./scripts/test.sh` does it) |
+| `make docs` | `./scripts/docs.sh` (a `python:3.12-slim` container) |
+
+With a domain name for remote access, also write `DOMAIN_CORP` into the `Host(...)` rule of `traefik/dynamic/tls.yaml` (`./scripts/replace-tls.sh`, run by `make up`).
+
+</details>
 
 ### The two configuration files
 
@@ -71,7 +136,7 @@ Populate your database with hundred of banned words and RSS sources related to C
     # from the deployment/ directory
     make populate-db
 
-No `make`? From the `deployment/` directory, `make migrate` is `docker compose run --rm watcher python manage.py migrate` (`docker compose exec watcher python manage.py migrate` when the stack is started, `make dev` included); `make superuser` and `make populate-db` are `docker compose exec watcher python manage.py createsuperuser` (or `populate_db`), with the stack started. See [deployment/Makefile](https://github.com/thalesgroup-cert/Watcher/blob/master/deployment/Makefile) for the others.
+No `make`? See [Without make](#without-make).
 
 ### Good to know
 The first time you run Watcher, you will not have any new threats on the homepage, this is normal.
@@ -91,20 +156,19 @@ In production please put DJANGO_DEBUG environment variable to **False** in the `
 
     DJANGO_DEBUG=False
     
-Also, the **Django secret key** must be a **large random value** and it must be kept secret.
-There is one by default but consider to change it in the `.env` file:
+Also, the **Django secret key** must be a **large random value** and it must be kept secret. `make init` generates it; without `make`, set it in the `.env` file (see [Configure](#configure)):
 
-    DJANGO_SECRET_KEY=[large random value]
+    DJANGO_SECRET_KEY=[output of: openssl rand -base64 33]
     
 Time Zone settings, in the `deployment/.env` file:
 
     # Time Zone
     TZ=Europe/Paris
 
-Change the database credentials too, in `deployment/.env`, **before the first start** (they are only applied when the database is created):
+The database credentials, in `deployment/.env`, are generated by `make init` **before the first start** (they are only applied when the database is created). Without `make`, set them yourself before that:
 
-    DB_PASSWORD=[strong password]
-    DB_ROOT_PASSWORD=[another strong password]
+    DB_PASSWORD=[output of: openssl rand -hex 16]
+    DB_ROOT_PASSWORD=[another output of: openssl rand -hex 16]
 
 If you have modified some of these parameters, don't forget to restart all containers:
 
@@ -126,7 +190,7 @@ The Watcher port (`WATCHER_PORT`, 9020 by default) only listens on the host's lo
 
 `ALLOWED_HOSTS` accepts several IP addresses / FQDNs separated by commas. A **"Bad Request" (400) error** when accessing Watcher means the requested host is missing from it.
 
-> **Note:** `make init` writes `DOMAIN_CORP` into `traefik/dynamic/tls.yaml` only once (it replaces the `` Host(`watcher`) `` placeholder). To change the domain later, edit the `Host(...)` rule of that file by hand.
+> **Note:** `make init`, `make up`, `make dev` and `make deploy` write `DOMAIN_CORP` into the `Host(...)` rule of `traefik/dynamic/tls.yaml` (the line marked `To Be Changed`): a new domain is applied at the next start, and the example value `your.corporate.domain` is skipped. To write the rule by hand, remove the `To Be Changed` marker from that line.
 
 Now, you can restart your instance and the parameters will be taken into account:
 
@@ -351,13 +415,13 @@ Three logs are kept apart:
 
 ### Encryption Key of the Connectors
 
-The credentials of the connectors saved in the interface are encrypted in the database with the key `CONNECTORS_ENCRYPTION_KEY` (a Fernet key). **When it is empty, a key built into the code is used, which every installation shares: set your own** before saving credentials:
+The credentials of the connectors saved in the interface are encrypted in the database with the key `CONNECTORS_ENCRYPTION_KEY` (a Fernet key). **When it is empty, a key built into the code is used, which every installation shares: set your own** before saving credentials. `make init` generates it before the database exists; without `make`, generate it with (from any machine with `openssl`):
 
 ```bash
-python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+openssl rand -base64 32 | tr '+/' '-_'
 ```
 
-Changing the key later makes the credentials already saved unreadable: they have to be entered again.
+Keep a copy of it. Changing the key later makes the credentials already saved unreadable: they have to be entered again. On an installation whose key is still empty, `make init` does not generate it: set one before saving credentials, or enter them again after.
 
 ### Corporate Proxy / Custom CA Certificates
 
@@ -1549,38 +1613,28 @@ If the release includes breaking changes, additional steps may be required. Here
 Always refer to the specific instructions provided with the update.
 
 # Developers
-If you want to modify the project and Pull Request (PR) your work, you will need to setup your development environment.
+To contribute, follow these steps in order: get the code, set up your environment, make and check your changes, then open a Pull Request. The rules of the project (commit messages, branch names, what a Pull Request must hold) are in [CONTRIBUTING.md](https://github.com/thalesgroup-cert/Watcher/blob/master/CONTRIBUTING.md).
 
-## Open a Pull Request (PR) to contribute to this project
-- Fork the official Watcher repository
-- Install <a href="https://git-scm.com/install/linux" target="_blank" rel="noopener noreferrer">Git</a>
-- Open a terminal: 
+## Before you start
+For a new feature, open an [issue](https://github.com/thalesgroup-cert/Watcher/issues) first to discuss it. For a bug, check that it is not already reported.
 
-  ```bash
+## Get the code
+- Install [Git](https://git-scm.com/downloads) if your machine does not have it (`git --version` to check).
+- **Fork** the official repository: **Fork** button of [thalesgroup-cert/Watcher](https://github.com/thalesgroup-cert/Watcher), on GitHub.
+- **Clone your fork**, and declare the official repository as `upstream` to keep your fork up to date:
+
+    ```bash
     git clone <your_forked_repository.git>
-  ```
-- Switch to the dev branch:
-  
-  ```bash
-    git checkout -b feature/<name_of_the_new_feature>
-  ```
-- Make your changes on the working files and then:
-  
-  ```bash
-    git add *
-  ``` 
-- Add a commit message and description: 
+    cd Watcher
+    git remote add upstream https://github.com/thalesgroup-cert/Watcher.git
+    ```
 
-  ```bash
-    git commit -m "Title" -m "Description"
-  ```
-- Publish the changes:
+- **Create your branch from `test`**, the branch the Pull Requests go to (`feature/`, `fix/`, `docs/` or `refactor/`, see [CONTRIBUTING.md](https://github.com/thalesgroup-cert/Watcher/blob/master/CONTRIBUTING.md#branch-naming)):
 
-  ```bash
-    git push origin feature/<name_of_the_new_feature>
-  ```
-- Back to GitHub on your forked repository, click Under Contribute > Open Pull Request and then Confirm the operation
-- Done! Your work will be reviewed by the team! 
+    ```bash
+    git fetch upstream
+    git checkout -b feature/<name_of_the_new_feature> upstream/test
+    ```
 
 ## Setup Watcher environment
 Two ways to work on Watcher, pick one:
@@ -1591,21 +1645,20 @@ Two ways to work on Watcher, pick one:
 ### With Docker (make dev)
 Everything runs in Docker, like the production: you only need [Docker](https://docs.docker.com/install/) with Docker Compose v2, `git` and `make` (optional). Python, Node.js and MySQL are not installed on your machine.
 
-- **Get the code and configure it** (see [Install](#install) and [The two configuration files](#the-two-configuration-files)):
+- **Initialize**, from the clone of your fork (see [Get the code](#get-the-code); `make init` creates the two `.env` files and their secrets, see [Configure](#configure)):
 
-  ```bash
-  git clone <your_forked_repository.git>
-  cd Watcher
-  cp .env.example .env
-  cd deployment
-  make init
-  ```
+    ```bash
+    cd deployment
+    make init
+    ```
+
 - **Start Watcher in development mode:**
 
-  ```bash
-  make dev
-  ```
-  The `watcher` image is built from your local sources (the first build takes a few minutes), then the whole stack starts in the foreground, with the logs:
+    ```bash
+    make dev
+    ```
+
+    The `watcher` image is built from your local sources (the first build takes a few minutes), then the whole stack starts in the foreground, with the logs:
 
     - **Python code**: each change under `Watcher/Watcher/` is copied into the `watcher` container and Gunicorn restarts (a few seconds). A change of `requirements.txt` or of the `Dockerfile` rebuilds the image.
     - **Frontend**: the `frontend` container (Node.js 22) installs the npm dependencies, then runs `npm run dev`: Vite rebuilds the bundle at each change of `Watcher/Watcher/frontend/src`, and Watcher serves it at once. Reload the page of your browser.
@@ -1613,149 +1666,113 @@ Everything runs in Docker, like the production: you only need [Docker](https://d
 
 - **On first run**, in another terminal, from `deployment/`: [migrate](#migrate), [create an admin user](#create-admin-user) and [populate the database](#populate-your-database):
 
-  ```bash
-  make migrate
-  make superuser
-  make populate-db
-  ```
+    ```bash
+    make migrate
+    make superuser
+    make populate-db
+    ```
+
 - **Open** http://localhost:9020.
 - **Stop** with `Ctrl+C`, then `make down`.
 
 Run a Django command in the running container, from `deployment/`:
 
-    docker compose exec watcher python manage.py makemigrations
-    docker compose exec watcher python manage.py shell
+      docker compose exec watcher python manage.py shell
+
+A command that **writes a file** (`makemigrations`) writes it inside the container: `make dev` copies your sources into it, never back. See [Change a model](#change-a-model-adding-a-field-deleting-a-model) to get the migration file into your sources.
 
 ### Without Docker (manual installation)
-Use a Linux server, we recommend the use of a Virtual Machine (Ubuntu 20.04 and Ubuntu 21.10 LTS in our case).
+Use a Linux server, we recommend the use of a Virtual Machine (Ubuntu 20.04 and Ubuntu 21.10 LTS in our case), with the clone of your fork (see [Get the code](#get-the-code)).
 
 Then, follow the steps below:
 
-- **Update and upgrade your machine:** 
-  
-  ```bash
-  sudo apt update && sudo apt upgrade -y
-  ```
+- **Update and upgrade your machine:**
+
+    ```bash
+    sudo apt update && sudo apt upgrade -y
+    ```
+
 - **Install Python and Node.js:**
 
-  ```bash
-  sudo apt install python3 python3-pip -y 
-  sudo apt install nodejs -y
-  ```
-  Watcher is built with **Node.js 22** (the version of the Docker image): install it from NodeSource or nvm if your distribution ships an older one.
-- **Create and activate a Python virtual environment:**
-
-  ```bash
-  python3 -m venv .venv |source .venv/bin/activate
-  ```
-- **Pull Watcher code:**
-
-  ```bash
-  git clone <your_forked_repository.git>
-  ```
-- **Move to the following directory:**
-  
-  ```bash
-  cd Watcher/Watcher
-  ```
-- **Install** `python-ldap` **dependencies:**
-
-  ```bash
-  sudo apt install -y libsasl2-dev python-dev-is-python3 libldap2-dev libssl-dev
-  ```
-- **Install** `mysqlclient` **dependency:**
-
-  ```bash
-  sudo apt install default-libmysqlclient-dev
-  ```
-- **Install Rust (for tokenizers, etc)**
-
-  ```bash
-  curl https://sh.rustup.rs -sSf | sh -s -- -y |source $HOME/.cargo/env 
-  ```
-- **Install Python dependencies:**
-
-  ```bash
-  pip3 install -r requirements.txt
-  ```
-- **Install Torch and Torchvision dependencies:**
-
-  ```bash
-  pip install --extra-index-url https://download.pytorch.org/whl/cpu torch==2.13.0 torchvision==0.28.0 torchaudio==2.11.0
-  ```
-- **Install Node.js dependencies:**
-    ```bash   
-    sudo apt install npm -y
-    npm install
+    ```bash
+    sudo apt install python3 python3-pip python3-venv nodejs npm -y
     ```
+
+    Watcher is built with **Node.js 22** (the version of the Docker image): install it from NodeSource or nvm if your distribution ships an older one.
+
+- **Install the system dependencies** of `python-ldap`, of `mysqlclient` and of the tokenizers (Rust):
+
+    ```bash
+    sudo apt install -y libsasl2-dev python-dev-is-python3 libldap2-dev libssl-dev default-libmysqlclient-dev
+    curl https://sh.rustup.rs -sSf | sh -s -- -y && source $HOME/.cargo/env
+    ```
+
+- **Move to the `Watcher/` folder** of the clone of your fork (the folder of `requirements.txt` and `package.json`), then **create and activate a Python virtual environment:**
+
+    ```bash
+    cd Watcher
+    python3 -m venv .venv && source .venv/bin/activate
+    ```
+
+- **Install the Python dependencies,** then Torch (CPU version):
+
+    ```bash
+    pip install -r requirements.txt
+    pip install --extra-index-url https://download.pytorch.org/whl/cpu torch==2.13.0 torchvision==0.28.0 torchaudio==2.11.0
+    ```
+
+- **Install the Node.js dependencies and build the frontend** once (Django serves the bundle; see [Modify the frontend](#modify-the-frontend) to rebuild it at each change):
+
+    ```bash
+    npm install
+    npm run build
+    ```
+
 - **Install MySQL:**
 
-  ```bash
-  sudo apt install mysql-server -y
-  sudo mysql_secure_installation
-  ```
-  - Enter root password.
-  - You may now enter `Y` and `ENTER`. Accept all fields. This will remove some anonymous users and the test database,  
-    disable remote root logins, and load these new rules so that MySQL immediately respects any changes made.
+    ```bash
+    sudo apt install mysql-server -y
+    sudo mysql_secure_installation
+    ```
 
-**Create & Configure Watcher database:**
-  ```sql
-    sudo mysql 
+    Enter the root password, then answer `Y` to every question: it removes the anonymous users and the test database, disables the remote root logins, and reloads the rules.
+
+- **Create the Watcher database and its user:** open the MySQL console with `sudo mysql`, then run:
+
+    ```sql
     CREATE USER 'watcher'@'localhost' IDENTIFIED BY 'Ee5kZm4fWWAmE9hs!';
     GRANT ALL PRIVILEGES ON *.* TO 'watcher'@'localhost' WITH GRANT OPTION;
     CREATE DATABASE db_watcher;
-    use db_watcher;
     exit
-  ```
+    ```
 
-  ```bash
-  systemctl status mysql.service
-  ```
+    Check that MySQL runs: `systemctl status mysql.service`.
 
-```bash
-  cd Watcher/Watcher
-  ```
+- **Give Watcher its settings** in the terminal that runs it. Without Docker, the `.env` files are not read: `settings.py` reads the environment variables. Generate the two secret keys once (see [Configure](#configure)) and keep them: the saved credentials of the connectors need the same `CONNECTORS_ENCRYPTION_KEY` at each start.
 
-In `settings.py` change `HOST` variable to `localhost`:
+    ```bash
+    openssl rand -base64 33                  # value of DJANGO_SECRET_KEY
+    openssl rand -base64 32 | tr '+/' '-_'   # value of CONNECTORS_ENCRYPTION_KEY
+    export DB_HOST=localhost DB_PASSWORD='Ee5kZm4fWWAmE9hs!'
+    export DJANGO_SECRET_KEY='<the first value>' CONNECTORS_ENCRYPTION_KEY='<the second value>'
+    ```
 
-  ```python
-    DATABASES = {
-      'default': {
-        'ENGINE': 'django.db.backends.mysql',
-        'CONN_MAX_AGE': 3600,
-        'NAME': 'db_watcher',
-        'USER': 'watcher',
-        'PASSWORD': 'Ee5kZm4fWWAmE9hs!',
-        'HOST': 'localhost',
-        'PORT': '3306',
-        'OPTIONS': {
-          'init_command': "SET sql_mode='STRICT_TRANS_TABLES'",
-        },
-      }
-    }
-  ```
+    The other settings of the root `.env` (SMTP, Slack, MISP...) are exported the same way, when you need them.
 
-- <span style="color:red">**[IMPORTANT]** When **commit** put `HOST` variable back to `db_watcher`</span>
+- **[Migrate](#migrate) the database,** from the Django project (`Watcher/Watcher/`):
 
-  Instead of editing `settings.py`, you can also export the settings before running Watcher (`settings.py` reads the environment variables; the `.env` files are only read by Docker Compose):
+    ```bash
+    cd Watcher
+    python3 manage.py migrate
+    ```
 
-  ```bash
-  export DB_HOST=localhost DB_PASSWORD='Ee5kZm4fWWAmE9hs!'
-  ```
-
- ```bash
-    cd ..
-  ```
-- **[Migrate](#migrate) the database:** 
-  
-  ```bash
-  python3 manage.py migrate
-  ```
 - **Run Watcher:**
 
-  ```bash
-  python3 manage.py runserver
-  ```
+    ```bash
+    python3 manage.py runserver
+    ```
+
+    It answers on http://localhost:8000.
 
 ## Deploy a simple SMTP server to test the email notifications
 If you are working on a test environment and willing to have email alerts, here is a simple way to configure the SMTP settings to make it work.
@@ -1914,7 +1931,13 @@ There are several commands which you will use to interact with migrations and Dj
 ### Change a model (adding a field, deleting a model...)
 When you are **making a change to a model**, for instance, adding a new field to: **/Watcher/Watcher/data_leak/models.py**
 Then, you need to create a new migration based on the changes you have made:
-- Go to **/Watcher/Watcher/** and run this command: `python3 manage.py makemigrations`
+- **Without Docker**: go to **/Watcher/Watcher/** and run this command: `python3 manage.py makemigrations`
+- **With Docker** (`make dev` running), from `deployment/`: run it in the container, then copy the new file into your sources (the container keeps it otherwise), here for `data_leak`:
+
+        docker compose exec watcher python manage.py makemigrations
+        docker compose cp watcher:/app/Watcher/data_leak/migrations/. ../Watcher/Watcher/data_leak/migrations/
+
+    Then `git status` shows the new migration file, to commit with your change of the model.
 
 <span style="color:red"> **[IMPORTANT]** Run the `makemigrations` command **only once**</span>, when you have made **all the changes**. 
 Otherwise, it will create **several unnecessary migration files**.
@@ -1942,3 +1965,29 @@ Without Docker, from `/Watcher/`:
     zensical serve
 
 It opens on http://localhost:8000. The site is built and published to GitHub Pages by the `github-pages` workflow at each push on `master` that touches the documentation, the README or the code: there is nothing to commit but the sources.
+
+## Commit, push and open a Pull Request
+- **Check your work** first: [the tests](#unit-testing) and, for the frontend, the build and the lint (see [Modify the frontend](#modify-the-frontend)).
+- **Commit** the files you changed, with a [Conventional Commits](https://www.conventionalcommits.org/) message (`feat:`, `fix:`, `docs:`...):
+
+    ```bash
+    git status
+    git add <the files you changed>
+    git commit -m "fix: short title" -m "Description"
+    ```
+
+- **Bring your branch up to date** with `test` before you push, if it moved meanwhile:
+
+    ```bash
+    git fetch upstream
+    git rebase upstream/test
+    ```
+
+- **Push** your branch to your fork:
+
+    ```bash
+    git push origin feature/<name_of_the_new_feature>
+    ```
+
+- **Open the Pull Request** on GitHub, from your fork: **Contribute > Open pull request**, with **`test`** of `thalesgroup-cert/Watcher` as the base branch. Fill the template, and link the issue (`Fixes #123`).
+- The CI runs the tests (back end and Cypress) on your Pull Request, then the team reviews it. Once approved, it is merged into `test`, then later into `master`.
