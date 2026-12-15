@@ -1432,6 +1432,7 @@ def _page_context(page, version, summary, channel):
         'added_lines': summary['added'], 'removed_lines': summary['removed'],
         'more_added': summary['more_added'], 'more_removed': summary['more_removed'],
         'details_url': getattr(settings, 'WATCHER_URL', '') + get_type(PAGE_NOTIFICATION).url_suffix,
+        'object_url': f"{settings.WATCHER_URL.rstrip('/')}/#/website_monitoring?tab=pages&webpage={page.pk}",
     }
 
 

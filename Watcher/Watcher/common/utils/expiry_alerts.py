@@ -47,12 +47,16 @@ def _details_url(type_id):
     return settings.WATCHER_URL.rstrip('/') + '/' + get_type(type_id).url_suffix
 
 
+def _object_url(path):
+    return settings.WATCHER_URL.rstrip('/') + '/#/' + path
+
+
 def expiring_context(domain, today):
     days = (domain.expiry - today).days
     return {
         'domain_name_sanitized': domain.domain_name.replace('.', '[.]'), 'expiry': domain.expiry.isoformat(),
         'days_left': str(days), 'days_text': _days_text(days), 'checked': _checked_text(domain),
-        'details_url': _details_url(EXPIRING),
+        'details_url': _details_url(EXPIRING), 'object_url': _object_url(f'legitimate_domains?domain={domain.pk}'),
     }
 
 
@@ -60,7 +64,7 @@ def regression_context(domain, old_expiry, today):
     return {
         'domain_name_sanitized': domain.domain_name.replace('.', '[.]'), 'old_expiry': old_expiry.isoformat(),
         'new_expiry': domain.expiry.isoformat(), 'status_text': 'Expired' if domain.expiry < today else 'Still valid',
-        'details_url': _details_url(REGRESSION),
+        'details_url': _details_url(REGRESSION), 'object_url': _object_url(f'legitimate_domains?domain={domain.pk}'),
     }
 
 
@@ -247,6 +251,7 @@ def site_expiring_context(site, today):
         'expiry': site.domain_expiry.isoformat(), 'days_left': str(days), 'days_text': _days_text(days),
         'registrar': site.registrar, 'actions': _site_actions(site), 'ticket': site.ticket_id,
         'checked': _checked_text(site, prefix='domain_expiry'), 'details_url': _details_url(SITE_EXPIRING),
+        'object_url': _object_url(f'website_monitoring?site={site.pk}'),
     }
 
 
@@ -290,6 +295,7 @@ def site_available_context(site):
         'registrar': site.registrar, 'expiry': site.domain_expiry.isoformat() if site.domain_expiry else None,
         'actions': _site_actions(site), 'ticket': site.ticket_id,
         'checked': _checked_text(site, prefix='domain_expiry'), 'details_url': _details_url(SITE_AVAILABLE),
+        'object_url': _object_url(f'website_monitoring?site={site.pk}'),
     }
 
 
@@ -346,6 +352,7 @@ def expired_context(domain, level, today, statuses=(), registrar=''):
         'expiry': domain.expiry.isoformat(), 'days_since': str(_days_since_expiry(domain, today)),
         'rdap_status': status_text, 'registrar': registrar or '', 'source': domain.expiry_source or 'manual',
         'checked': _checked_text(domain), 'created_by': AUTOMATIC_CREATOR, 'details_url': _details_url(EXPIRED),
+        'object_url': _object_url(f'legitimate_domains?domain={domain.pk}'),
     }
 
 

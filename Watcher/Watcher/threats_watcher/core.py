@@ -633,7 +633,7 @@ def focus_on_top(words_occurrence):
                         word_db.posturls.add(post_url)
 
                     email_words.append(
-                        "<a href=" + settings.WATCHER_URL + ">" + word + "</a> :<b> " + str(occurrences) + "</b>")
+                        "<a href=" + settings.WATCHER_URL.rstrip('/') + "/#/threats_watcher?word=" + str(word_db.id) + ">" + word + "</a> :<b> " + str(occurrences) + "</b>")
                     
                     # Add newly created word to summary queue if it has enough posts
                     if word_db.posturls.count() >= 3:
@@ -743,7 +743,8 @@ def send_threats_watcher_notifications(content):
             'notification_type': notification_type,
             'keyword': content.get('keyword', ''),
             'occurrences': content.get('occurrences', 0),
-            'summary_text': content.get('summary_text', '')
+            'summary_text': content.get('summary_text', ''),
+            'word_id': content.get('word_id'),
         }
     elif isinstance(content, str):
         context_data = {
@@ -862,6 +863,7 @@ def _rule_context(hit, channel):
         'article_url': escape(hit.url),
         'matched_words': escape(', '.join(hit.matched)),
         'details_url': getattr(settings, 'WATCHER_URL', '') + get_type(RULE_NOTIFICATION).url_suffix,
+        'object_url': f"{settings.WATCHER_URL.rstrip('/')}/#/threats_watcher?tab=keywords&keyword={hit.keyword.pk}",
     }
 
 

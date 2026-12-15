@@ -415,7 +415,7 @@ To add a subscriber, follow these steps:
 
 Make sure to configure the necessary settings for each channel in your `.env` file.
 
-The weekly report and breaking news have dedicated layouts for each channel: colored attachments in Slack, formatted HTML in Citadel, and a clean HTML version for emails. Summaries regenerated manually from the interface never send notifications.
+The weekly report and breaking news have dedicated layouts for each channel: colored attachments in Slack, formatted HTML in Citadel, and a clean HTML version for emails. Summaries regenerated manually from the interface never send notifications. On Slack and Citadel every message stays short: its title is the link to the object in Watcher (a trendy word by its id, an alert, a site, a page), with no date line and no "Open in Watcher" link under it; a defanged domain is never a link, and a CVE of a summary is a link only when Watcher knows it. The e-mail keeps its date and its button.
 
 ### Configure your Email notifications
 

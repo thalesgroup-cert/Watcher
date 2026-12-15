@@ -202,6 +202,25 @@ def watcher_object_url(app_name, context_data):
     """
     base = settings.WATCHER_URL.rstrip('/') + '/#/'
     try:
+        if app_name == 'threats_watcher':
+            kind = context_data.get('notification_type')
+            return f"{base}threats_watcher" + {'weeklysummary': '?read=weekly', 'breakingnews': '?read=breaking'}.get(kind, '')
+        if app_name == 'data_leak_group':
+            from data_leak.models import Keyword
+            keyword = Keyword.objects.filter(name=context_data.get('keyword')).first()
+            return f"{base}data_leak?keyword={keyword.pk}" if keyword else None
+        if app_name == 'dns_finder_group':
+            asset = context_data.get('dns_monitored')
+            return f"{base}dns_finder?tab=threats&asset=d:{asset.pk}" if asset else None
+        if app_name == 'article_rule_hit':
+            hit = context_data.get('hit')
+            return f"{base}threats_watcher?tab=keywords&keyword={hit.keyword.pk}" if hit else None
+        if app_name == 'page_change':
+            page = context_data.get('page')
+            return f"{base}website_monitoring?tab=pages&webpage={page.pk}" if page else None
+        if app_name == 'legitimate_domains':
+            domain = context_data.get('domain')
+            return f"{base}legitimate_domains?domain={domain.pk}" if domain else None
         if app_name == 'data_leak':
             alert = context_data.get('alert')
             return f"{base}data_leak?alert={alert.pk}" if alert else None
@@ -227,6 +246,29 @@ def watcher_object_url(app_name, context_data):
     except Exception as exc:
         logger.warning(f"Could not build the link to the {app_name} object: {exc}")
     return None
+
+
+def watcher_word_url(word_id):
+    """Link to a trendy word in Watcher (the id, not the text: a word can come back on other days). None without an id."""
+    return f"{settings.WATCHER_URL.rstrip('/')}/#/threats_watcher?word={int(word_id)}" if word_id else None
+
+
+# What threats_watcher.core writes for each word of a notification: a link to the word, then how often it was seen
+_WORD_ITEM = re.compile(r"<a href=[\"']?([^\s\"'>]+)[\"']?>(.*?)</a>\s*:\s*<b>\s*(\d+)\s*</b>", re.DOTALL)
+
+
+def trendy_words(email_words):
+    """The words of a notification as {name, occurrences, url}; the link only when it leads to Watcher."""
+    base = settings.WATCHER_URL.rstrip('/')
+    words = []
+    for raw in email_words:
+        found = _WORD_ITEM.search(raw)
+        if not found:
+            words.append({'name': remove_html_tags(unescape(raw)), 'occurrences': '', 'url': None})
+            continue
+        url = found.group(1) if found.group(1).startswith(base) else None
+        words.append({'name': remove_html_tags(unescape(found.group(2))), 'occurrences': found.group(3), 'url': url})
+    return words
 
 
 def _defang(value):
@@ -454,8 +496,73 @@ def collect_observables(app_name, context_data):
     return observables
 
 
-def html_to_slack_attachments(html_text):
-    """Parses the summary's HTML to construct the Slack JSON blocks with their respective colors."""
+_CVE_ID = re.compile(r'CVE-\d{4}-\d{4,}', re.IGNORECASE)
+MAX_LINKED_CVES = 5  # Citadel adds a URL preview for a link: a few links, not a wall of them
+MAX_CLUSTER_LINES = 8
+
+
+def _short(text, limit=320):
+    """The start of a text, cut at the end of a sentence when there is one."""
+    text = ' '.join(text.split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    end = max(cut.rfind('. '), cut.rfind('! '), cut.rfind('? '))
+    return cut[:end + 1] if end > limit // 2 else cut.rsplit(' ', 1)[0] + '…'
+
+
+def link_known_cves(text, channel):
+    """Make the CVE ids of a message links to their page in Watcher: only those Watcher has, and only a few."""
+    ids = list(dict.fromkeys(c.upper() for c in _CVE_ID.findall(text)))
+    if not ids:
+        return text
+    from cyber_watch.models import CVEAlert
+    from connectors.notifications.catalogue import link
+    base = settings.WATCHER_URL.rstrip('/') + '/#/cyber_watch?tab=cves&cve='
+    known = {c.cve_id.upper(): c.pk for c in CVEAlert.objects.filter(cve_id__in=ids)}
+    linked = set()
+
+    def one(match):
+        cve = match.group().upper()
+        if cve not in known or (cve not in linked and len(linked) >= MAX_LINKED_CVES):
+            return match.group()
+        linked.add(cve)
+        return link(channel, base + str(known[cve]), match.group())
+    return _CVE_ID.sub(one, text)
+
+
+def _clusters(html_text):
+    """The clusters of a weekly report: (colour, title, severity, CVE ids)."""
+    found = []
+    for cluster in re.finditer(r"<details[^>]*border-left:\s*3px\s*solid\s*(#[0-9a-fA-F]{6})[^>]*>(.*?)</details>",
+                               html_text, re.DOTALL | re.IGNORECASE):
+        body = cluster.group(2)
+        title = re.search(r'<strong[^>]*>(.*?)</strong>', body, re.DOTALL | re.IGNORECASE)
+        badge = re.search(r'<span[^>]*badge[^>]*>(.*?)</span>', body, re.DOTALL | re.IGNORECASE)
+        if title:
+            strip = lambda value: re.sub(r'<.*?>', '', value).strip()
+            cves = list(dict.fromkeys(c.upper() for c in _CVE_ID.findall(strip(body))))[:3]
+            found.append((cluster.group(1), strip(title.group(1)), strip(badge.group(1)) if badge else '', cves))
+    return found
+
+
+def _compact_breaking(text, channel):
+    """A breaking news in short: the start of the analysis, the impact and the CVEs."""
+    if channel == 'slack':
+        paragraphs = [p for p in text.split('\n\n') if p.strip()]
+        extras = [line.strip() for line in text.split('\n') if re.match(r'\*(Impact Level|CVEs)', line.strip())]
+        return link_known_cves('\n'.join([_short(paragraphs[0] if paragraphs else text, 300)] + extras), channel)
+    segments = re.split(r'(?:<br>\s*)+', text)
+    extras = [seg for seg in segments if re.match(r'<strong>(Impact Level|CVEs):', seg.strip())]
+    first = re.sub(r'<.*?>', '', segments[0]) if segments else ''
+    return link_known_cves('<br>'.join([_short(first, 300)] + extras), channel)
+
+
+def html_to_slack_attachments(html_text, compact=False):
+    """
+    Parses the summary's HTML to construct the Slack JSON blocks with their respective colors. `compact`: the start of
+    the executive summary, then one line per cluster (title, severity, CVEs), the rest being in Watcher.
+    """
     attachments = []
 
     html_text = html_text.replace('\n', ' ')
@@ -492,6 +599,18 @@ def html_to_slack_attachments(html_text):
             ]
         })
 
+    if compact and len(attachments) > 1:
+        lines = []
+        for _, title, severity, cves in _clusters(html_text)[:MAX_CLUSTER_LINES]:
+            lines.append(f"▌ *{title}*" + ''.join(f" · {part}" for part in (severity, ', '.join(cves)) if part))
+        more = len(_clusters(html_text)) - MAX_CLUSTER_LINES
+        if more > 0:
+            lines.append(f"_+{more} more in Watcher_")
+        first = attachments[0]
+        first['blocks'][1]['text']['text'] = link_known_cves(_short(first['blocks'][1]['text']['text']), 'slack')
+        attachments = [first, {"color": attachments[1]['color'], "blocks": [
+            {"type": "section", "text": {"type": "mrkdwn", "text": link_known_cves('\n'.join(lines), 'slack')}}]}]
+
     if not attachments:
         clean_text = html_text
         
@@ -506,6 +625,8 @@ def html_to_slack_attachments(html_text):
         clean_text = re.sub(r'<.*?>', '', clean_text).strip()
         
         clean_text = re.sub(r'\n\s*\n\s*\n+', '\n\n', clean_text)
+        if compact:
+            clean_text = _compact_breaking(clean_text, 'slack')
         
         attachments.append({
             "color": "#ef4444",
@@ -516,7 +637,7 @@ def html_to_slack_attachments(html_text):
 
     return attachments
 
-def html_to_citadel_html(html_text):
+def html_to_citadel_html(html_text, compact=False):
     """
     Converts the web summary HTML (details/summary, Bootstrap classes, Material icons)
     into the HTML subset supported by Matrix/Citadel (strong, em, font data-mx-color, a, br).
@@ -571,6 +692,17 @@ def html_to_citadel_html(html_text):
             parts.append(f'<strong>CVEs:</strong> {cves}<br>')
         parts.append('<br>')
 
+    if parts and compact:
+        short = ''.join(parts[:1])
+        exec_part = f'{short.split("<br>")[0]}<br>{_short(strip_tags(short.split("<br>", 1)[1]))}<br><br>' if exec_match else ''
+        lines = []
+        for color, title, severity, cves in _clusters(html_text)[:MAX_CLUSTER_LINES]:
+            extra = ' · '.join(part for part in (severity, ', '.join(cves)) if part)
+            lines.append(f'<font data-mx-color="{color}"><strong>▌ {title}</strong></font>' + (f' <em>({extra})</em>' if extra else '') + '<br>')
+        more = len(_clusters(html_text)) - MAX_CLUSTER_LINES
+        if more > 0:
+            lines.append(f'<em>+{more} more in Watcher</em><br>')
+        return link_known_cves(exec_part + ''.join(lines), 'citadel')
     if parts:
         return ''.join(parts)
 
@@ -598,6 +730,8 @@ def html_to_citadel_html(html_text):
     clean = re.sub(r'</(p|div)>', '<br>', clean, flags=re.IGNORECASE)
     clean = re.sub(r'<(?!/?(strong|font|br)\b)[^>]*>', '', clean, flags=re.IGNORECASE)
     clean = re.sub(r'(<br\s*/?>\s*){3,}', '<br><br>', clean, flags=re.IGNORECASE)
+    if compact:
+        return _compact_breaking(clean.strip(), 'citadel')
     return clean.strip()
 
 
@@ -1036,6 +1170,7 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                 common_data = {
                     'keyword': keyword,
                     'occurrences': occurrences,
+                    'word_url': watcher_word_url(context_data.get('word_id')),
                     'summary_text': summary_text,
                     'details_url': settings.WATCHER_URL + ntype.url_suffix,
                     'app_name': 'threats_watcher'
@@ -1049,6 +1184,7 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                 email_body = get_threats_watcher_template(settings.WORDS_OCCURRENCE, email_words)
                 common_data = {
                     'words_list': words_list,
+                    'words': trendy_words(email_words),
                     'details_url': settings.WATCHER_URL + ntype.url_suffix,
                     'app_name': 'threats_watcher'
                 }
@@ -1061,6 +1197,7 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                 return
             common_data = {
                 'ticket_id': f" - #{site.ticket_id}" if site.ticket_id else '',
+                'ticket': site.ticket_id or '',
                 'alert_type': alert_data.get('type', None),
                 'domain_name': site.domain_name,
                 'domain_name_sanitized': site.domain_name.replace('.', '[.]'),
@@ -1314,9 +1451,9 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
     # HTML it understands, the e-mail a version without the parts that need the web page (the collapse button...).
     slack_data, citadel_data, slack_attachments = common_data, common_data, None
     if template_key in HTML_SUMMARY_TYPES and common_data.get('summary_text'):
-        slack_attachments = html_to_slack_attachments(common_data['summary_text'])
+        slack_attachments = html_to_slack_attachments(common_data['summary_text'], compact=True)
         slack_data = {**common_data, 'summary_text': ''}
-        citadel_data = {**common_data, 'summary_text': html_to_citadel_html(common_data['summary_text'])}
+        citadel_data = {**common_data, 'summary_text': html_to_citadel_html(common_data['summary_text'], compact=True)}
         if isinstance(email_body, str):
             email_body = clean_html_for_email(email_body)
 
@@ -1408,6 +1545,7 @@ def send_app_specific_notifications_group(app_name, context_data, subscribers):
                 'alerts_number': alerts_number,
                 'keyword': keyword,
                 'details_url': settings.WATCHER_URL + ntype.url_suffix,
+                'object_url': watcher_object_url(app_name, context_data) or settings.WATCHER_URL + ntype.url_suffix,
                 'app_name': 'data_leak_group'
             }
 
@@ -1422,6 +1560,7 @@ def send_app_specific_notifications_group(app_name, context_data, subscribers):
                 'alerts_number': alerts_number,
                 'dns_domain_name_sanitized_group': dns_monitored.domain_name.replace('.', '[.]'),
                 'details_url': settings.WATCHER_URL + ntype.url_suffix,
+                'object_url': watcher_object_url(app_name, context_data) or settings.WATCHER_URL + ntype.url_suffix,
                 'app_name': 'dns_finder_group',
             }
 

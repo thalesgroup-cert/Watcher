@@ -1034,6 +1034,7 @@ def generate_breaking_news(trendy_word, notify=True):
                 'notification_type': 'breakingnews',
                 'keyword': trendy_word.name,
                 'occurrences': getattr(trendy_word, 'occurrences', None),
+                'word_id': trendy_word.id,
                 'summary_text': summary_text,
                 'alert_score': llm_result.get("alert_score"),
                 'justification': llm_result.get("justification"),
@@ -1217,6 +1218,7 @@ def generate_breaking_news(trendy_word, notify=True):
             'notification_type': 'breakingnews',
             'keyword': trendy_word.name,
             'occurrences': getattr(trendy_word, 'occurrences', None),
+            'word_id': trendy_word.id,
             'summary_text': summary_text,
         }
         if cves_final:

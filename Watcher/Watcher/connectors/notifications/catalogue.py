@@ -1,4 +1,5 @@
 """What every notification says on every channel, and which parts of it a superuser can choose."""
+import html
 import re
 from dataclasses import dataclass, field
 from typing import Callable
@@ -36,6 +37,8 @@ class Layout:
     head: str
     tail: str = ''
     title: str = ''
+    # Slack/Citadel: the title line, written once; `{headline_link}` in the head is this text linking to the object
+    headline: str = ''
 
 
 @dataclass(frozen=True)
@@ -97,11 +100,58 @@ def stamp():
     return timezone.now().strftime('%d %b %H:%M')
 
 
+_ENTITY = re.compile(r'&(?!(?:amp|lt|gt|quot|#\d+|#x[0-9a-fA-F]+);)')
+
+
+def _safe(channel, text):
+    """A label for a link: markup escaped, and what a sender already escaped left as it is."""
+    text = ' '.join(text.split())
+    text = _ENTITY.sub('&amp;', text).replace('<', '&lt;').replace('>', '&gt;')
+    return text.replace("'", '&#x27;').replace('"', '&quot;') if channel == 'citadel' else text
+
+
+def link(channel, url, text):
+    """`text` (already safe) as a link on Slack or Citadel; the bare text when there is no web address."""
+    if not isinstance(url, str) or not url.startswith(('http://', 'https://')):
+        return text
+    if channel == 'slack':
+        return '<' + re.sub(r'[\s<>|]', lambda m: '%%%02X' % ord(m.group()), url) + '|' + text + '>'
+    return "<a href='" + html.escape(url, quote=True) + "'>" + text + '</a>'
+
+
+def _words_block(channel, words):
+    """One line per trendy word, each linking to its page in Watcher, with how often it was seen."""
+    lines = []
+    for word in words:
+        label = link(channel, word.get('url'), _safe(channel, str(word['name'])))
+        count = str(word.get('occurrences') or '')
+        if count:
+            label += ' : ' + (count if channel == 'slack' else '<strong>' + count + '</strong>')
+        lines.append(('• ' if channel == 'slack' else '') + label)
+    return '\n'.join(lines)
+
+
+def _channel_values(layout, channel, ctx):
+    """What only Slack and Citadel need: the linked title, the list of words, the word of a breaking news."""
+    if channel not in ('slack', 'citadel'):
+        return {}
+    safe = {k: _safe(channel, v) if isinstance(v, str) else v for k, v in ctx.items()}
+    out = {}
+    if layout.headline:
+        out['headline_link'] = link(channel, ctx.get('object_url'), layout.headline.format(**safe))
+    if ctx.get('words'):
+        out['words_list'] = _words_block(channel, ctx['words'])
+    if ctx.get('keyword'):
+        out['word_part'] = ' · ' + link(channel, ctx.get('word_url'), _safe(channel, str(ctx['keyword'])))
+    return out
+
+
 def render_text(ntype, channel, ctx, selected=None):
     """Message of a type on a text channel. `selected` are the field ids to show (None: every field)."""
     layout = ntype.layouts[channel]
     # Without a link to the object itself, a message links to the page of its module
-    ctx = {'object_url': ctx.get('details_url'), 'sent_at': stamp(), **ctx}
+    ctx = {'object_url': ctx.get('details_url'), 'sent_at': stamp(), 'word_part': '', **ctx}
+    ctx.update(_channel_values(layout, channel, ctx))
     ids = ntype.default_fields(channel) if selected is None else selected
     lines = ''.join(f.line(channel) for f in ntype.fields_for(channel)
                     if f.id in ids and not (f.optional and _is_blank(f.line(channel), ctx)))

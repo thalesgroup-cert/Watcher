@@ -33,16 +33,19 @@ def _dns_alert(status='confirmed'):
 
 
 def threats_watcher():
-    return {'words_list': 'ransomware\nphishing kit', 'details_url': URL + '#/', 'app_name': 'threats_watcher'}
+    words = [{'name': 'ransomware', 'occurrences': 6, 'url': URL + '#/threats_watcher?word=11'},
+             {'name': 'phishing kit', 'occurrences': 3, 'url': URL + '#/threats_watcher?word=12'}]
+    return {'words_list': 'ransomware\nphishing kit', 'words': words, 'details_url': URL + '#/', 'app_name': 'threats_watcher'}
 
 
 def threats_watcher_weeklysummary():
-    return {'summary_text': SUMMARY, 'details_url': URL + '#/', 'app_name': 'threats_watcher'}
+    return {'summary_text': SUMMARY, 'details_url': URL + '#/threats_watcher?read=weekly', 'app_name': 'threats_watcher'}
 
 
 def threats_watcher_breakingnews():
     return {
         'keyword': 'ransomware', 'occurrences': 12, 'summary_text': SUMMARY,
+        'word_url': URL + '#/threats_watcher?word=11',
         'details_url': URL + '#/threats_watcher?read=breaking', 'app_name': 'threats_watcher',
     }
 
@@ -55,7 +58,7 @@ def data_leak():
 
 
 def data_leak_group():
-    return {'alerts_number': 5, 'keyword': 'example.com', 'details_url': URL + '#data_leak', 'app_name': 'data_leak_group'}
+    return {'alerts_number': 5, 'keyword': 'example.com', 'details_url': URL + '#/data_leak', 'app_name': 'data_leak_group'}
 
 
 def website_monitoring():

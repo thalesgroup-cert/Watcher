@@ -27,6 +27,7 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 import json
 import os
+import re
 import importlib
 import common.core as common_core
 
@@ -653,8 +654,9 @@ class NotificationAPITest(APITestCase):
         self.assertEqual(list(leak['channels']), ['slack', 'citadel', 'thehive', 'email'])
         slack = leak['channels']['slack']
         self.assertFalse(slack['enabled'])
-        self.assertEqual(slack['fields'], ['keyword_name', 'url'])
+        self.assertEqual(slack['fields'], ['alert', 'keyword_name', 'url'])
         self.assertEqual(slack['available'], [
+            {'id': 'alert', 'label': 'Alert', 'required': False},
             {'id': 'keyword_name', 'label': 'Keyword', 'required': False},
             {'id': 'url', 'label': 'Source', 'required': True},
         ])
@@ -745,9 +747,11 @@ class NotificationAPITest(APITestCase):
         from connectors.notifications import get_type
         content = citadel_content('threats_watcher', get_type('threats_watcher').sample())
         self.assertNotIn('<ul>', content['formatted_body'])
-        self.assertIn('<p><strong>ransomware<br>phishing kit</strong></p>', content['formatted_body'])
-        # The link is on its own line in the text version
-        self.assertIn('phishing kit\n\nSee the trendy words in Watcher', content['body'])
+        # One line per word, each linking to its page by id, and nothing else to open
+        body = content['formatted_body']
+        self.assertIn("<a href='https://watcher.example.com/#/threats_watcher?word=11'>ransomware</a> : <strong>6</strong><br>", body)
+        self.assertEqual(body.count('<a '), 3)
+        self.assertNotIn('Open', body)
 
     def test_preview_of_a_text_channel_uses_the_fields_sent(self):
         self._auth(self.super_token)
@@ -845,6 +849,73 @@ class GoldenMessagesTest(SimpleTestCase):
         layout = ntype.thehive_per_alert
         self.assertEqual(layout.title.format(**ctx), GOLDEN['dns_finder/per_alert_title'])
         self.assertEqual(render_per_alert("dns_finder", ctx)[1], GOLDEN["dns_finder/per_alert"])
+
+
+@patch('connectors.notifications.catalogue.stamp', new=lambda: '27 Nov 16:42')
+class RoomLinksTest(SimpleTestCase):
+    """Slack and Citadel: the title is the only link, no date line, no intro that says nothing."""
+
+    HREF = re.compile(r"href='([^']*)'|<([^|<>]+)\|")
+
+    def _rooms(self):
+        for ntype in all_types():
+            for channel in ('slack', 'citadel'):
+                if channel in ntype.layouts:
+                    yield ntype, channel, render_text(ntype, channel, ntype.sample())
+
+    def test_every_link_leads_to_watcher(self):
+        for ntype, channel, text in self._rooms():
+            for found in self.HREF.findall(text):
+                with self.subTest(type=ntype.id, channel=channel):
+                    self.assertTrue((found[0] or found[1]).startswith('https://watcher.example.com/'))
+
+    def test_one_link_at_most_and_no_open_in_watcher_line(self):
+        for ntype, channel, text in self._rooms():
+            with self.subTest(type=ntype.id, channel=channel):
+                self.assertNotIn('Open ', text)
+                self.assertNotIn('27 Nov 16:42', text)
+                if ntype.id not in ('threats_watcher', 'threats_watcher_breakingnews'):  # a word, or a title and a word
+                    self.assertEqual(len(self.HREF.findall(text)), 1)
+
+    def test_a_defanged_domain_is_never_a_link_target(self):
+        for ntype, channel, text in self._rooms():
+            for found in self.HREF.findall(text):
+                self.assertNotIn('[.]', found[0] or found[1])
+
+    def test_the_two_short_intros_are_kept(self):
+        for type_id in ('site_domain_expiring', 'site_domain_available'):
+            ntype = get_type(type_id)
+            self.assertIn('\n' + {'site_domain_expiring': 'It may become', 'site_domain_available': 'Register it'}[type_id],
+                          render_text(ntype, 'slack', ntype.sample()))
+
+    def test_the_headline_is_escaped_for_each_channel_once(self):
+        ntype = get_type('data_leak_group')
+        ctx = {**ntype.sample(), 'keyword': "a&b <i> | 'q'"}
+        slack = render_text(ntype, 'slack', ctx)
+        self.assertIn('a&amp;b &lt;i&gt; | ', slack)
+        self.assertEqual(slack.count('|'), 2)  # the separator of the link, and the one of the keyword
+        citadel = render_text(ntype, 'citadel', ctx)
+        self.assertIn('a&amp;b &lt;i&gt; | &#x27;q&#x27;', citadel)
+        # A value a sender already escaped is not escaped again
+        done = render_text(ntype, 'citadel', {**ntype.sample(), 'keyword': 'a &amp; b'})
+        self.assertIn('a &amp; b', done)
+        self.assertNotIn('&amp;amp;', done)
+
+    def test_a_link_without_a_web_address_is_plain_text(self):
+        ntype = get_type('data_leak_group')
+        for bad in ('javascript:alert(1)', '', None):
+            text = render_text(ntype, 'citadel', {**ntype.sample(), 'object_url': bad})
+            self.assertNotIn('<a ', text)
+
+    def test_the_words_come_one_per_line_with_their_link(self):
+        ntype = get_type('threats_watcher')
+        slack = render_text(ntype, 'slack', ntype.sample())
+        self.assertIn('• <https://watcher.example.com/#/threats_watcher?word=11|ransomware> : 6', slack)
+        self.assertIn('• <https://watcher.example.com/#/threats_watcher?word=12|phishing kit> : 3', slack)
+
+    def test_the_alert_number_is_kept_as_a_field(self):
+        text = render_text(get_type('data_leak'), 'slack', get_type('data_leak').sample())
+        self.assertIn('Alert:* #42', text)
 
 
 class FieldChoiceTest(SimpleTestCase):
@@ -1128,7 +1199,7 @@ class DeliveryTest(TestCase):
         save_setting('data_leak_group', 'slack', enabled=True)
         send_app_specific_notifications_group('data_leak_group', context, Subscriber.objects.none())
         self.slack.assert_called_once()
-        self.assertIn('*3*', self.slack.call_args[0][0])
+        self.assertIn('3 data leak alerts', self.slack.call_args[0][0])
 
     def test_a_failing_setting_read_does_not_raise_for_the_group_thehive_alert(self):
         with patch('common.core.is_enabled', side_effect=RuntimeError('db down')):

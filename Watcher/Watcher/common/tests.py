@@ -1,4 +1,5 @@
 import os
+import re
 import requests as requests_module
 from unittest.mock import patch, MagicMock
 from django.test import SimpleTestCase, TestCase, TransactionTestCase, RequestFactory, override_settings
@@ -1302,7 +1303,8 @@ class ChatMessagesTest(TestCase):
                     continue
                 with self.subTest(type=ntype.id, channel=channel):
                     message = render_text(ntype, channel, ntype.sample())
-                    self.assertIn(' in Watcher', message)
+                    self.assertIn('https://watcher.example.com/', message)  # the title links to Watcher
+                    self.assertNotIn(' in Watcher', message)
                     self.assertNotIn('Dear team', message)
                     self.assertNotIn('find more details', message)
 
@@ -1320,15 +1322,15 @@ class ChatMessagesTest(TestCase):
     def test_a_slack_message_is_a_list_of_bullets(self):
         message = render_text(get_type('dns_finder'), 'slack', get_type('dns_finder').sample())
         bullets = [line for line in message.split('\n') if line.startswith('• ')]
-        self.assertEqual(len(bullets), 5)
+        self.assertEqual(len(bullets), 6)  # the alert number is a line of its own
         self.assertIn('• *Matches corporate domain:* example[.]com', bullets)
 
     def test_a_citadel_message_is_a_headline_and_a_line_per_fact(self):
         message = render_text(get_type('data_leak'), 'citadel', get_type('data_leak').sample())
-        self.assertTrue(message.startswith('<h4>🔔 Data leak detected: example.com</h4><p><em>Data Leak · alert #42 · '))
+        self.assertTrue(message.startswith("<h4><a href='https://watcher.example.com/#data_leak'>🔔 Data leak detected: example.com</a></h4>"))
         self.assertNotIn('<table>', message)
         self.assertIn('<strong>Source</strong>: https://pastebin.com/abc123<br>', message)
-        self.assertTrue(message.endswith("<p><a href='https://watcher.example.com/#data_leak'>Open the leak alert in Watcher</a></p>"))
+        self.assertNotIn('Open the leak alert', message)
 
     def test_the_link_goes_to_the_object_when_it_is_known(self):
         ctx = dict(get_type('data_leak').sample(), object_url='https://w.example/#/data_leak?alert=7')
@@ -2331,7 +2333,7 @@ class ObjectLinkTest(SimpleTestCase):
     def test_nothing_found_means_no_link(self, cves):
         cves.filter.return_value.first.return_value = None
         self.assertIsNone(watcher_object_url('cyber_watch', {'notification_type': 'new_cve', 'cve_id': 'CVE-0'}))
-        self.assertIsNone(watcher_object_url('threats_watcher', {}))
+        self.assertIsNone(watcher_object_url('unknown_module', {}))
 
     def test_the_description_ends_with_the_link_and_falls_back_to_the_module_page(self):
         ntype = get_type('data_leak')
@@ -4558,3 +4560,56 @@ class PopulateDbTest(TestCase):
         before = group.permissions.count()
         self.run_command()
         self.assertEqual(group.permissions.count(), before)  # and it is the same when it runs again
+
+
+@override_settings(WATCHER_URL='https://watcher.example.com/')
+class CompactNotificationTest(TestCase):
+    """Slack and Citadel get the short version of the summaries, and links to what Watcher has."""
+
+    def test_the_new_object_links(self):
+        word = SimpleNamespace(pk=4)
+        base = 'https://watcher.example.com/#/'
+        self.assertEqual(watcher_object_url('threats_watcher', {'notification_type': 'weeklysummary'}), base + 'threats_watcher?read=weekly')
+        self.assertEqual(watcher_object_url('threats_watcher', {'notification_type': 'breakingnews'}), base + 'threats_watcher?read=breaking')
+        self.assertEqual(watcher_object_url('dns_finder_group', {'dns_monitored': word}), base + 'dns_finder?tab=threats&asset=d:4')
+        self.assertEqual(watcher_object_url('data_leak_group', {'keyword': 'missing'}), None)
+        keyword = LeakKeyword.objects.create(name='example.com')
+        self.assertEqual(watcher_object_url('data_leak_group', {'keyword': 'example.com'}), f'{base}data_leak?keyword={keyword.pk}')
+
+    def test_the_words_carry_their_id_and_a_foreign_link_is_dropped(self):
+        from common.core import trendy_words
+        mine = "<a href=https://watcher.example.com/#/threats_watcher?word=9>Police</a> :<b> 6</b>"
+        foreign = "<a href=https://evil.example/x>Police</a> :<b> 2</b>"
+        words = trendy_words([mine, foreign, 'plain'])
+        self.assertEqual(words[0], {'name': 'Police', 'occurrences': '6', 'url': 'https://watcher.example.com/#/threats_watcher?word=9'})
+        self.assertIsNone(words[1]['url'])
+        self.assertEqual(words[2]['name'], 'plain')
+
+    def test_the_weekly_summary_is_short_and_links_only_the_known_cves(self):
+        from common.core import html_to_citadel_html, html_to_slack_attachments
+        known = CVEAlert.objects.create(cve_id='CVE-2023-1111', description='x')
+        citadel = html_to_citadel_html(CLUSTER_SUMMARY_HTML, compact=True)
+        self.assertIn(f"<a href='https://watcher.example.com/#/cyber_watch?tab=cves&amp;cve={known.pk}'>CVE-2023-1111</a>", citadel)
+        self.assertIn('CVE-2023-2222', citadel)
+        self.assertEqual(citadel.count('<a '), 1)
+        self.assertLess(len(citadel), len(html_to_citadel_html(CLUSTER_SUMMARY_HTML)) + 300)
+        slack = html_to_slack_attachments(CLUSTER_SUMMARY_HTML, compact=True)
+        self.assertEqual(len(slack), 2)
+        self.assertIn(f'cve={known.pk}|CVE-2023-1111>', slack[1]['blocks'][0]['text']['text'])
+
+    def test_the_breaking_news_keeps_the_start_the_impact_and_the_cves(self):
+        from common.core import html_to_citadel_html, html_to_slack_attachments
+        citadel = html_to_citadel_html(BREAKING_NEWS_HTML, compact=True)
+        self.assertIn('A DDoS attack disrupted Ubuntu.', citadel)
+        self.assertIn('Impact Level', citadel)
+        self.assertNotIn('<a ', citadel)  # no CVE is known
+        text = html_to_slack_attachments(BREAKING_NEWS_HTML, compact=True)[0]['blocks'][0]['text']['text']
+        self.assertIn('A DDoS attack disrupted Ubuntu.', text)
+        self.assertIn('CVE-2026-1', text)
+
+    def test_every_link_of_the_summaries_leads_to_watcher(self):
+        from common.core import html_to_citadel_html
+        CVEAlert.objects.create(cve_id='CVE-2026-1', description='x')
+        out = html_to_citadel_html(BREAKING_NEWS_HTML, compact=True) + html_to_citadel_html(CLUSTER_SUMMARY_HTML, compact=True)
+        for href in re.findall(r"href='([^']+)'", out):
+            self.assertTrue(href.startswith('https://watcher.example.com/'))
