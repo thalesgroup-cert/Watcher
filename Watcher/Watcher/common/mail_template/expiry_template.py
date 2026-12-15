@@ -18,6 +18,26 @@ def get_expiring_template(ctx, link_url=None):
     )
 
 
+def get_expired_template(ctx, link_url=None):
+    """Email of a legitimate domain whose expiry date has passed."""
+    rows = [
+        ('Domain', Raw(f'<span style="font-family:monospace;">{html.escape(ctx["domain_name_sanitized"])}</span>')),
+        ('Status', ctx['headline']),
+        ('Expiry date', ctx['expiry']),
+        ('Days since expiry', ctx['days_since']),
+        ('RDAP status', ctx.get('rdap_status')),
+        ('Registrar', ctx.get('registrar')),
+        ('Date source', ctx['source']),
+        ('Checked with the registry', ctx['checked']),
+    ]
+    return render_email(
+        title="Legitimate domain expired",
+        intro="The expiry date of a legitimate domain has passed. Check what the registry says.",
+        rows=[row for row in rows if row[1]],
+        link=link_url or link_to('legitimate_domains'),
+    )
+
+
 def get_regression_template(ctx, link_url=None):
     """Email of a legitimate domain whose expiry date the registry moved earlier."""
     return render_email(

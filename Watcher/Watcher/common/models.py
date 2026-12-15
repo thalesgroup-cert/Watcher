@@ -83,6 +83,9 @@ class LegitimateDomain(models.Model):
     # The expiry date for which the "expires soon" notification was already sent: one per date, and a renewal (a new
     # date) can notify again. Internal.
     expiry_alerted = models.DateField(blank=True, null=True, editable=False)
+    # Same for the "expired" notification: the date, and the worst level already sent for it (passed, expired, available)
+    expired_alerted = models.DateField(blank=True, null=True, editable=False)
+    expired_alerted_as = models.CharField(max_length=16, blank=True, null=True, editable=False)
     timeline_events = GenericRelation('timeline.TimelineEvent', related_query_name='legitimatedomain')
 
     # A date counts as confirmed when RDAP gave it and a registry answered less than this many days ago

@@ -1,8 +1,10 @@
 """
-The two notifications about the expiry date of a legitimate domain (both off until a superuser switches them on, in
-Connectors > Notifications): a domain close to expiry, and a date the registry moved earlier.
+The notifications about the expiry date of a legitimate domain (all off until a superuser switches them on, in
+Connectors > Notifications): a domain close to expiry, a date the registry moved earlier, and a domain that has expired.
 """
+import html
 import logging
+import re
 
 from django.conf import settings
 from django.utils import timezone
@@ -12,6 +14,20 @@ logger = logging.getLogger('watcher.common')
 EXPIRING_DAYS = 30  # the threshold the interface uses for "expiring soon"
 EXPIRING = 'legitimate_domain_expiring'
 REGRESSION = 'legitimate_domain_expiry_regression'
+EXPIRED = 'legitimate_domain_expired'
+
+EXPIRED_WINDOW_DAYS = 30  # an alert is sent from the day after the expiry date to this many days after it
+EXPIRED_MAX_PER_PASS = 5  # alerts per run of the job: the others wait for the next run, so TheHive is not flooded
+ACTIVE_ONLY_DAYS = 7  # a date passed this long ago while the registry says only "active": renewal is not confirmed
+# Level -> (what the alert says, severity of its TheHive alert). Worse levels come last: one alert per level and date.
+EXPIRED_LEVELS = {
+    'passed': ('Expiry date passed, renewal not confirmed', 1),
+    'expired': ('Expired, not renewed', 2),
+    'available': ('Domain available, can be registered by anyone', 3),
+}
+_RANK = {level: i for i, level in enumerate(EXPIRED_LEVELS, start=1)}
+# Letters only, so that "pending delete", "pendingDelete" and "pending-delete" are the same
+_GRACE_MARKERS = ('redemption', 'pendingdelete', 'pendingrestore', 'renewperiod', 'expired')
 
 
 def _days_text(days):
@@ -107,11 +123,14 @@ def _send(type_id, ctx, domain_name, site=None):
 
     ntype = get_type(type_id)
 
+    def escaped(channel):
+        return escape_for(channel, ctx) if type_id == EXPIRED else ctx
+
     def slack():
-        send_slack_message(render_message(type_id, 'slack', ctx), get_slack_config()['channel'], app_name=type_id)
+        send_slack_message(render_message(type_id, 'slack', escaped('slack')), get_slack_config()['channel'], app_name=type_id)
 
     def citadel():
-        body = render_message(type_id, 'citadel', ctx)
+        body = render_message(type_id, 'citadel', escaped('citadel'))
         send_citadel_message(
             content={'msgtype': 'm.text', 'body': body, 'format': 'org.matrix.custom.html', 'formatted_body': body},
             room_id=get_citadel_config()['room_id'], app_name=type_id)
@@ -120,6 +139,24 @@ def _send(type_id, ctx, domain_name, site=None):
         recipients = [s.user_rec.email for s in Subscriber.objects.filter(email=True) if s.user_rec.email]
         if recipients:
             send_email_notifications(email_subject(type_id, ctx), ntype.email.sample_body(ctx), recipients, app_name=type_id)
+
+    def thehive():
+        # Only the "expired" notification opens a TheHive alert: a legitimate domain has no ticket to comment
+        from common.core import thehive_alert_tags
+        from common.utils.update_thehive import create_new_alert
+        from connectors.core import get_thehive_config
+        from connectors.notifications import render_thehive_title
+        cfg = get_thehive_config()
+        if not cfg.get('url') or not cfg.get('key'):
+            raise RuntimeError('TheHive is not configured')
+        data = escaped('thehive')
+        created = create_new_alert(
+            ticket_id=None, title=render_thehive_title(type_id, data), description=render_message(type_id, 'thehive', data),
+            severity=ctx['severity_level'], tlp=ntype.thehive_meta['tlp'], pap=ntype.thehive_meta['pap'],
+            tags=thehive_alert_tags('legitimate_domains', {}, cfg['tags']), app_name='legitimate_domains', observables=[],
+            customFields=None, comment=None, thehive_url=cfg['url'], api_key=cfg['key'], external_link=ctx['details_url'])
+        if not created:
+            raise RuntimeError('TheHive did not accept the alert')
 
     gate = CaseGate(type_id, site.ticket_id) if site is not None else None
 
@@ -134,7 +171,10 @@ def _send(type_id, ctx, domain_name, site=None):
             return False
 
     sent = active = False
-    for channel, send in (('slack', slack), ('citadel', citadel), ('email', email)):
+    channels = [('slack', slack), ('citadel', citadel), ('email', email)]
+    if type_id == EXPIRED:
+        channels.append(('thehive', thehive))
+    for channel, send in channels:
         try:
             if not is_enabled(type_id, channel):
                 continue
@@ -260,3 +300,92 @@ def notify_site_available(site):
     except Exception as exc:
         logger.error("Could not notify that the domain of %s is available: %s", site.domain_name, exc)
         return False
+
+
+def _flat(status):
+    return re.sub(r'[^a-z]', '', status.lower())
+
+
+def _days_since_expiry(domain, today):
+    return None if domain.expiry is None else (today - domain.expiry).days
+
+
+def registry_level(domain, statuses, today):
+    """
+    What a pass of the registry says about a domain whose date has passed. None when there is nothing to alert yet:
+    inside the window (1 to EXPIRED_WINDOW_DAYS days after the date) and with an answer that is sure.
+
+    :param domain: LegitimateDomain, already updated with the answer of this pass.
+    :param statuses: The RDAP status values of the answer (list of Str).
+    :param today: Date.
+    :return: 'passed', 'expired', 'available' or None.
+    :rtype: str or None
+    """
+    from common.utils import registration_actions
+    days = _days_since_expiry(domain, today)
+    if days is None or not 1 <= days <= EXPIRED_WINDOW_DAYS:
+        return None
+    if domain.expiry_check == 'not_registered':  # the registry said it twice: see _record_domain_not_registered
+        return 'available' if registration_actions.domain_was_registered(domain) else None
+    if domain.expiry_check != 'ok' or domain.expiry_source != 'RDAP':
+        return None
+    flat = [_flat(s) for s in statuses]
+    if any(marker in s for s in flat for marker in _GRACE_MARKERS):
+        return 'expired'
+    if days >= ACTIVE_ONLY_DAYS and ('active' in flat or 'ok' in flat):
+        return 'passed'
+    return None
+
+
+def expired_context(domain, level, today, statuses=(), registrar=''):
+    headline, severity = EXPIRED_LEVELS[level]
+    from common.core import AUTOMATIC_CREATOR
+    status_text = ', '.join(statuses) or ('Not registered: the registry does not know the domain' if level == 'available' else '')
+    return {
+        'domain_name_sanitized': domain.domain_name.replace('.', '[.]'), 'headline': headline, 'severity_level': severity,
+        'expiry': domain.expiry.isoformat(), 'days_since': str(_days_since_expiry(domain, today)),
+        'rdap_status': status_text, 'registrar': registrar or '', 'source': domain.expiry_source or 'manual',
+        'checked': _checked_text(domain), 'created_by': AUTOMATIC_CREATOR, 'details_url': _details_url(EXPIRED),
+    }
+
+
+def escape_for(channel, ctx):
+    """The text a registry wrote (registrar, status) made safe for the channel: Slack and Citadel entities, TheHive markdown."""
+    from common.core import escape_note
+    out = dict(ctx)
+    for key in ('registrar', 'rdap_status'):
+        if channel in ('slack', 'citadel'):
+            out[key] = html.escape(out[key], quote=False)
+        elif channel == 'thehive':
+            out[key] = escape_note(out[key])
+    return out
+
+
+def notify_expired(domain, level, today=None, statuses=(), registrar='', budget=None):
+    """
+    Tell that a domain has expired (or may have), once per level and expiry date: "passed", then "expired", then
+    "available" can each go out once. `budget` is a one-item list, the alerts left for this run of the job.
+    Returns True when a notification went out.
+    """
+    from common.models import LegitimateDomain
+    today = today or timezone.now().date()
+    if domain.expiry is None or level not in _RANK:  # no level: nothing to say yet
+        return False
+    if domain.expired_alerted == domain.expiry and _RANK.get(domain.expired_alerted_as, 0) >= _RANK[level]:
+        return False
+    if budget is not None and budget[0] <= 0:
+        logger.info("Expired alert of %s waits for the next run: %s alerts already sent in this one.", domain.domain_name,
+                    EXPIRED_MAX_PER_PASS)
+        return False
+    try:
+        sent = _send(EXPIRED, expired_context(domain, level, today, statuses, registrar), domain.domain_name)
+    except Exception as exc:
+        logger.error("Could not notify that %s has expired: %s", domain.domain_name, exc)
+        return False
+    if sent:
+        # Marked only when something went out: with every channel off, switching one on later still alerts
+        LegitimateDomain.objects.filter(pk=domain.pk).update(expired_alerted=domain.expiry, expired_alerted_as=level)
+        domain.expired_alerted, domain.expired_alerted_as = domain.expiry, level
+        if budget is not None:
+            budget[0] -= 1
+    return sent

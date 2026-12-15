@@ -196,6 +196,16 @@ class RDAPDiscovery:
             logger.error(f"Error parsing RDAP registrar data: {str(e)}")
             return ""
     
+    def get_statuses(self):
+        """
+        The RDAP status values of the domain ("active", "redemption period", "pending delete"...).
+
+        :return: The statuses as the registry wrote them, empty when there are none.
+        :rtype: list
+        """
+        values = (self.rdap_data or {}).get('status')
+        return [str(v).strip() for v in values if str(v).strip()] if isinstance(values, list) else []
+
     def get_expiration_date(self):
         """
         Extract expiration date from RDAP response.

@@ -252,6 +252,20 @@ def legitimate_domain_expiry_regression():
     }
 
 
+def legitimate_domain_expired():
+    return {
+        'domain_name_sanitized': 'example[.]com', 'headline': 'Expired, not renewed', 'severity_level': 2,
+        'expiry': '2026-12-01', 'days_since': '1', 'rdap_status': 'redemption period', 'registrar': 'Example Registrar',
+        'source': 'RDAP', 'checked': 'RDAP, 2 h ago', 'created_by': 'Watcher (automatic detection)',
+        'details_url': URL + '#/legitimate_domains',
+    }
+
+
+def email_legitimate_domain_expired(ctx):
+    from common.mail_template.expiry_template import get_expired_template
+    return get_expired_template(ctx)
+
+
 def email_legitimate_domain_expiring(ctx):
     from common.mail_template.expiry_template import get_expiring_template
     return get_expiring_template(ctx)

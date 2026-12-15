@@ -647,7 +647,7 @@ class NotificationAPITest(APITestCase):
         self._auth(self.super_token)
         resp = self.client.get(BASE)
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(resp.data), 22)
+        self.assertEqual(len(resp.data), 23)
         leak = next(t for t in resp.data if t['id'] == 'data_leak')
         self.assertEqual(leak['module'], 'data_leak')
         self.assertEqual(list(leak['channels']), ['slack', 'citadel', 'thehive', 'email'])
@@ -800,12 +800,12 @@ MODULES = {'threats_watcher', 'cyber_watch', 'data_leak', 'dns_finder', 'website
 
 
 class CatalogueShapeTest(SimpleTestCase):
-    def test_twenty_two_types_and_seventy_four_channel_pairs(self):
+    def test_twenty_three_types_and_seventy_eight_channel_pairs(self):
         types = all_types()
-        self.assertEqual(len(types), 22)
-        self.assertEqual(sum(len(t.channels) for t in types), 74)
+        self.assertEqual(len(types), 23)
+        self.assertEqual(sum(len(t.channels) for t in types), 78)
         per_channel = {c: sum(1 for t in types if c in t.channels) for c in ('slack', 'citadel', 'thehive', 'email')}
-        self.assertEqual(per_channel, {'slack': 21, 'citadel': 21, 'thehive': 10, 'email': 22})
+        self.assertEqual(per_channel, {'slack': 22, 'citadel': 22, 'thehive': 11, 'email': 23})
 
     def test_every_type_has_a_module_and_a_link(self):
         for ntype in all_types():
@@ -1697,7 +1697,7 @@ class SeedTest(TransactionTestCase):
     def test_the_frozen_channel_map_matches_the_catalogue(self):
         frozen = {type_id: set(channels) for type_id, (_, _, channels) in migration.SEEDS.items()}
         # Types added after the seed have no row: they are off until a superuser switches them on
-        added_since_seed = {'cyber_watch_cve_exploited', 'page_change', 'article_rule_hit', 'legitimate_domain_expiring', 'legitimate_domain_expiry_regression', 'site_domain_expiring', 'site_domain_available'}
+        added_since_seed = {'cyber_watch_cve_exploited', 'page_change', 'article_rule_hit', 'legitimate_domain_expiring', 'legitimate_domain_expiry_regression', 'legitimate_domain_expired', 'site_domain_expiring', 'site_domain_available'}
         live = {t.id: set(t.channels) for t in all_types() if t.id not in added_since_seed}
         self.assertEqual(frozen, live)
 

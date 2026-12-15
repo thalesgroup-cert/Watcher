@@ -546,6 +546,36 @@ LEGITIMATE_DOMAIN_EXPIRY_REGRESSION = NotificationType(
     email=EmailSpec('[DOMAIN EXPIRY] {domain_name_sanitized}: earlier expiry date', samples.email_legitimate_domain_expiry_regression),
 )
 
+_EXPIRED_TITLE = "⌛ {domain_name_sanitized}: {headline}"
+_EXPIRED_TAG = "Legitimate Domains · expired"
+_EXPIRED_INTRO = "The expiry date of a legitimate domain has passed. What the registry says now:"
+
+LEGITIMATE_DOMAIN_EXPIRED = NotificationType(
+    id='legitimate_domain_expired', label='Legitimate domain expired', module='legitimate_domains',
+    url_suffix='#/legitimate_domains',
+    sample=samples.legitimate_domain_expired,
+    fields=(
+        _field('domain', 'Domain', 'domain_name_sanitized', thehive=_row('Domain', 'domain_name_sanitized'), required=True),
+        _field('headline', 'Status', 'headline', thehive=_row('Status', 'headline'), required=True),
+        _field('expiry', 'Expiry date', 'expiry', thehive=_row('Expiry date', 'expiry')),
+        _field('days', 'Days since expiry', 'days_since', thehive=_row('Days since expiry', 'days_since')),
+        _field('rdap_status', 'RDAP status', 'rdap_status', thehive=_row('RDAP status', 'rdap_status'), optional=True),
+        _field('registrar', 'Registrar', 'registrar', thehive=_row('Registrar', 'registrar'), optional=True),
+        _field('source', 'Date source', 'source', thehive=_row('Date source', 'source')),
+        _field('checked', 'Checked with the registry', 'checked', thehive=_row('Checked with the registry', 'checked')),
+        Field('created_by', 'Created by', thehive=_row('Created by', 'created_by'), required=True),
+    ),
+    layouts={
+        'slack': Layout(head=_slack_head(_EXPIRED_TITLE, _EXPIRED_TAG, _EXPIRED_INTRO), tail=_slack_tail('Open the domain in Watcher')),
+        'citadel': Layout(head=_citadel_head(_EXPIRED_TITLE, _EXPIRED_TAG, _EXPIRED_INTRO), tail=_citadel_tail('Open the domain in Watcher')),
+        'thehive': Layout(
+            head=_th_head("Legitimate domain expired", "The expiry date of a company domain has passed. What the registry says now:"),
+            tail=_TH_TAIL, title="Legitimate domain: {headline} - {domain_name_sanitized}"),
+    },
+    email=EmailSpec('[DOMAIN EXPIRED] {domain_name_sanitized}: {headline}', samples.email_legitimate_domain_expired),
+    thehive_meta={'severity': 2, 'tlp': 2, 'pap': 2},
+)
+
 _SITE_EXPIRING_TITLE = "⏳ {domain_name_sanitized} expires {days_text}"
 _SITE_EXPIRING_TAG = "Website Monitoring · expiry"
 _SITE_EXPIRING_INTRO = (
@@ -603,7 +633,7 @@ SITE_DOMAIN_AVAILABLE = NotificationType(
 
 register(
     SITE_DOMAIN_AVAILABLE, SITE_DOMAIN_EXPIRING,
-    LEGITIMATE_DOMAIN_EXPIRING, LEGITIMATE_DOMAIN_EXPIRY_REGRESSION,
+    LEGITIMATE_DOMAIN_EXPIRING, LEGITIMATE_DOMAIN_EXPIRY_REGRESSION, LEGITIMATE_DOMAIN_EXPIRED,
     THREATS_WATCHER, THREATS_WATCHER_WEEKLY, THREATS_WATCHER_BREAKING,
     DATA_LEAK, DATA_LEAK_GROUP, WEBSITE_MONITORING,
     DNS_FINDER, DNS_FINDER_GROUP, DNS_FINDER_DANGLING, DNS_FINDER_CERT_TRANSPARENCY,

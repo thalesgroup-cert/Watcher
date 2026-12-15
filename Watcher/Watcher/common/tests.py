@@ -3307,6 +3307,278 @@ class ExpiryAlertsTest(TestCase):
                 self.assertFalse(is_enabled(type_id, channel))
 
 
+class ExpiredAlertsTest(TestCase):
+    """The "expired" notification: which answer of the registry makes it, once per level and date, never by surprise."""
+
+    def setUp(self):
+        from datetime import timedelta
+        self.today = timezone.now().date()
+        self.timedelta = timedelta
+
+    def _domain(self, days_ago, **extra):
+        values = dict(domain_name='lapsed.example', expiry=self.today - self.timedelta(days=days_ago), expiry_source='RDAP',
+                      expiry_check='ok', expiry_checked_at=timezone.now())
+        values.update(extra)
+        return LegitimateDomain.objects.create(**values)
+
+    def _level(self, domain, statuses):
+        from common.utils import expiry_alerts
+        return expiry_alerts.registry_level(domain, statuses, self.today)
+
+    def _notify(self, domain, level, **kwargs):
+        from common.utils import expiry_alerts
+        with patch('common.utils.expiry_alerts._send', return_value=True) as send:
+            return expiry_alerts.notify_expired(domain, level, **kwargs), send
+
+    def test_a_grace_redemption_or_pending_delete_status_is_expired_not_renewed(self):
+        for status in ('redemption period', 'pendingDelete', 'pending delete', 'auto renew period', 'renewPeriod'):
+            with self.subTest(status=status):
+                self.assertEqual(self._level(self._domain(1), ['client transfer prohibited', status]), 'expired')
+                LegitimateDomain.objects.all().delete()
+
+    def test_the_day_after_the_date_is_the_first_day_and_the_thirtieth_the_last(self):
+        self.assertIsNone(self._level(self._domain(0), ['redemption period']))
+        LegitimateDomain.objects.all().delete()
+        self.assertEqual(self._level(self._domain(30), ['redemption period']), 'expired')
+        LegitimateDomain.objects.all().delete()
+        self.assertIsNone(self._level(self._domain(31), ['redemption period']))
+
+    def test_active_only_means_nothing_for_six_days_then_a_low_alert(self):
+        self.assertIsNone(self._level(self._domain(6), ['active']))
+        LegitimateDomain.objects.all().delete()
+        self.assertEqual(self._level(self._domain(7), ['client transfer prohibited', 'active']), 'passed')
+        LegitimateDomain.objects.all().delete()
+        # Neither active nor a grace status ("inactive", nothing at all): the answer is not sure
+        domain = self._domain(9)
+        self.assertIsNone(self._level(domain, ['inactive']))
+        self.assertIsNone(self._level(domain, []))
+
+    def test_an_unsure_or_unreachable_registry_says_nothing(self):
+        for check in ('unreachable', 'unsupported', 'no_date', 'contradicted', 'vanished', None):
+            with self.subTest(check=check):
+                domain = self._domain(2, expiry_check=check)
+                self.assertIsNone(self._level(domain, ['redemption period']))
+                domain.delete()
+
+    def test_a_date_typed_by_hand_is_not_enough(self):
+        self.assertIsNone(self._level(self._domain(2, expiry_source='manual'), ['redemption period']))
+
+    def test_a_domain_the_registry_denied_twice_is_available_only_if_it_was_registered(self):
+        self.assertEqual(self._level(self._domain(3, expiry_check='not_registered'), []), 'available')
+        LegitimateDomain.objects.all().delete()
+        # A name typed by hand that no registry ever confirmed has nothing to announce
+        self.assertIsNone(self._level(self._domain(3, expiry_check='not_registered', expiry_source='manual'), []))
+
+    def test_each_level_goes_out_once_per_date_and_in_rising_order(self):
+        domain = self._domain(8)
+        self.assertTrue(self._notify(domain, 'passed')[0])
+        sent, send = self._notify(domain, 'passed')
+        self.assertFalse(sent)
+        send.assert_not_called()
+        # A worse level is a new alert, once
+        self.assertTrue(self._notify(domain, 'expired')[0])
+        self.assertFalse(self._notify(domain, 'expired')[0])
+        self.assertTrue(self._notify(domain, 'available')[0])
+        self.assertFalse(self._notify(domain, 'available')[0])
+        # And never a step back: "passed" after "available" says nothing
+        self.assertFalse(self._notify(domain, 'passed')[0])
+        stored = LegitimateDomain.objects.get(pk=domain.pk)
+        self.assertEqual((stored.expired_alerted, stored.expired_alerted_as), (domain.expiry, 'available'))
+
+    def test_a_new_date_starts_again(self):
+        domain = self._domain(2)
+        self.assertTrue(self._notify(domain, 'available')[0])
+        domain.expiry = self.today - self.timedelta(days=1)
+        self.assertTrue(self._notify(domain, 'passed')[0])
+
+    def test_a_pass_with_every_channel_off_marks_nothing(self):
+        from common.utils import expiry_alerts
+        domain = self._domain(2)
+        with patch('common.utils.expiry_alerts._send', return_value=False):
+            self.assertFalse(expiry_alerts.notify_expired(domain, 'expired'))
+        self.assertIsNone(LegitimateDomain.objects.get(pk=domain.pk).expired_alerted)
+
+    def test_five_alerts_per_pass_and_the_rest_wait(self):
+        budget = [5]
+        results = []
+        for i in range(7):
+            domain = self._domain(2, domain_name=f'late-{i}.example')
+            results.append(self._notify(domain, 'expired', budget=budget)[0])
+        self.assertEqual(results, [True] * 5 + [False] * 2)
+        waiting = LegitimateDomain.objects.filter(expired_alerted__isnull=True)
+        self.assertEqual(waiting.count(), 2)
+        # The next pass has its own five
+        self.assertTrue(self._notify(waiting.first(), 'expired', budget=[5])[0])
+
+    def test_the_message_has_the_dates_the_status_the_registrar_and_the_source(self):
+        from common.utils import expiry_alerts
+        ctx = expiry_alerts.expired_context(self._domain(2), 'expired', self.today, ['redemption period'], 'Example Registrar')
+        self.assertEqual(ctx['headline'], 'Expired, not renewed')
+        self.assertEqual((ctx['days_since'], ctx['severity_level']), ('2', 2))
+        self.assertEqual((ctx['rdap_status'], ctx['registrar'], ctx['source']), ('redemption period', 'Example Registrar', 'RDAP'))
+        self.assertEqual(ctx['created_by'], 'Watcher (automatic detection)')
+        self.assertEqual(ctx['domain_name_sanitized'], 'lapsed[.]example')
+
+    def test_the_levels_have_the_severity_one_two_three(self):
+        from common.utils import expiry_alerts
+        domain = self._domain(8)
+        self.assertEqual([expiry_alerts.expired_context(domain, level, self.today)['severity_level']
+                          for level in ('passed', 'expired', 'available')], [1, 2, 3])
+        self.assertEqual(expiry_alerts.expired_context(domain, 'available', self.today)['headline'],
+                         'Domain available, can be registered by anyone')
+        self.assertEqual(expiry_alerts.expired_context(domain, 'passed', self.today)['headline'],
+                         'Expiry date passed, renewal not confirmed')
+
+    def test_it_is_off_by_default_on_the_four_channels(self):
+        from connectors.notifications import is_enabled
+        for channel in ('slack', 'citadel', 'email', 'thehive'):
+            self.assertFalse(is_enabled('legitimate_domain_expired', channel))
+
+
+class ExpiredAlertsOnTheChannelsTest(TestCase):
+    """What goes out on each channel: only this notification opens a TheHive alert, and what a registry wrote is escaped."""
+
+    def setUp(self):
+        from datetime import timedelta
+        from connectors.models import NotificationSetting
+        self.today = timezone.now().date()
+        self.domain = LegitimateDomain.objects.create(
+            domain_name='lapsed.example', expiry=self.today - timedelta(days=2), expiry_source='RDAP', expiry_check='ok',
+            expiry_checked_at=timezone.now())
+        for channel in ('slack', 'citadel', 'email', 'thehive'):
+            NotificationSetting.objects.update_or_create(notification_type='legitimate_domain_expired', channel=channel,
+                                                         defaults={'enabled': True})
+
+    def _notify(self, level='expired', statuses=('redemption period',), registrar='Example Registrar', created=True):
+        from common.utils import expiry_alerts
+        with patch('common.utils.update_thehive.create_new_alert', return_value={'_id': '~1'} if created else None) as create, \
+                patch('common.utils.send_slack_messages.send_slack_message') as slack, \
+                patch('common.utils.send_citadel_messages.send_citadel_message') as citadel, \
+                patch('connectors.core.get_slack_config', return_value={'channel': 'c'}), \
+                patch('connectors.core.get_citadel_config', return_value={'room_id': 'r'}), \
+                patch('connectors.core.get_thehive_config', return_value={'url': 'https://thehive.example', 'key': 'k', 'tags': ['Watcher']}), \
+                patch('connectors.core.is_paused', return_value=False):
+            sent = expiry_alerts.notify_expired(self.domain, level, today=self.today, statuses=list(statuses), registrar=registrar)
+        return sent, create, slack, citadel
+
+    def test_a_thehive_alert_is_opened_with_the_facts_and_the_creator(self):
+        sent, create, slack, _ = self._notify()
+        self.assertTrue(sent)
+        kwargs = create.call_args.kwargs
+        self.assertEqual(kwargs['title'], 'Legitimate domain: Expired, not renewed - lapsed[.]example')
+        self.assertEqual(kwargs['severity'], 2)
+        self.assertIsNone(kwargs['ticket_id'])
+        description = kwargs['description']
+        for expected in ('| **Expiry date** |', '| **RDAP status** | redemption period |', '| **Registrar** | Example Registrar |',
+                         '| **Date source** | RDAP |', '| **Created by** | Watcher (automatic detection) |'):
+            self.assertIn(expected, description)
+        self.assertIn('module:legitimate_domains', kwargs['tags'])
+        slack.assert_called_once()
+
+    def test_the_available_level_is_a_more_severe_alert(self):
+        _, create, _, _ = self._notify('available', statuses=(), registrar='')
+        self.assertEqual(create.call_args.kwargs['severity'], 3)
+        self.assertIn('Domain available, can be registered by anyone', create.call_args.kwargs['title'])
+        self.assertNotIn('Registrar', create.call_args.kwargs['description'])
+
+    def test_a_refused_thehive_alert_marks_nothing_when_it_was_the_only_channel(self):
+        from connectors.models import NotificationSetting
+        NotificationSetting.objects.filter(notification_type='legitimate_domain_expired').exclude(channel='thehive').update(enabled=False)
+        sent, _, _, _ = self._notify(created=False)
+        self.assertFalse(sent)
+        self.assertIsNone(LegitimateDomain.objects.get(pk=self.domain.pk).expired_alerted)
+
+    def test_what_a_registry_wrote_is_escaped_for_each_channel(self):
+        sent, create, slack, citadel = self._notify(registrar='<b>Evil</b> | [x](http://e.example) & Co')
+        self.assertIn('\\<b\\>Evil\\</b\\> \\| \\[x\\]\\(http://e.example\\) &amp; Co', create.call_args.kwargs['description'])
+        self.assertIn('&lt;b&gt;Evil&lt;/b&gt; | [x](http://e.example) &amp; Co', slack.call_args.args[0])
+        self.assertNotIn('<b>', citadel.call_args.kwargs['content']['body'])
+
+    def test_the_other_notifications_still_open_no_thehive_alert(self):
+        from common.utils import expiry_alerts
+        with patch('common.utils.update_thehive.create_new_alert') as create:
+            expiry_alerts._send('legitimate_domain_expiring', expiry_alerts.expiring_context(
+                LegitimateDomain(domain_name='soon.example', expiry=self.today, expiry_source='RDAP'), self.today), 'soon.example')
+        create.assert_not_called()
+
+
+class ExpiredAlertsInTheJobTest(TestCase):
+    """The scheduled job: it asks the registry, and the answer decides."""
+
+    def setUp(self):
+        from datetime import timedelta
+        self.today = timezone.now().date()
+        self.timedelta = timedelta
+
+    def _run(self, expiry, statuses=('redemption period',), status='ok', domain=None, registrar='Example Registrar'):
+        from common.core import update_legitimate_domains_rdap_data
+        with patch('common.core.close_old_connections'), patch('common.utils.rdap.RDAPDiscovery') as rdap, \
+                patch('common.utils.expiry_alerts._send', return_value=True) as send:
+            rdap.return_value.status = status
+            rdap.return_value.fetch_rdap_data.return_value = status == 'ok'
+            rdap.return_value.get_expiration_date.return_value = expiry.isoformat() if expiry else None
+            rdap.return_value.get_registration_date.return_value = None
+            rdap.return_value.get_statuses.return_value = list(statuses)
+            rdap.return_value.get_registrar.return_value = registrar
+            update_legitimate_domains_rdap_data()
+        return [c.args[0] for c in send.call_args_list if c.args[0] == 'legitimate_domain_expired'], send
+
+    def _stored(self, days_ago, **extra):
+        return LegitimateDomain.objects.create(
+            domain_name='lapsed.example', expiry=self.today - self.timedelta(days=days_ago), expiry_source='RDAP',
+            expiry_check='ok', expiry_checked_at=timezone.now(), **extra)
+
+    def test_a_still_expired_domain_in_grace_is_alerted_once(self):
+        domain = self._stored(1)
+        sent, send = self._run(domain.expiry)
+        self.assertEqual(sent, ['legitimate_domain_expired'])
+        ctx = [c.args[1] for c in send.call_args_list if c.args[0] == 'legitimate_domain_expired'][0]
+        self.assertEqual((ctx['headline'], ctx['registrar'], ctx['rdap_status']), ('Expired, not renewed', 'Example Registrar', 'redemption period'))
+        self.assertEqual(self._run(domain.expiry)[0], [])
+
+    def test_a_renewed_domain_is_not_alerted_and_gets_its_new_date(self):
+        domain = self._stored(1)
+        new_date = self.today + self.timedelta(days=365)
+        sent, _ = self._run(new_date)
+        self.assertEqual(sent, [])
+        self.assertEqual(LegitimateDomain.objects.get(pk=domain.pk).expiry, new_date)
+
+    def test_active_for_seven_days_is_a_low_alert_that_does_not_block_the_next_level(self):
+        domain = self._stored(7)
+        sent, send = self._run(domain.expiry, statuses=['active'])
+        self.assertEqual(sent, ['legitimate_domain_expired'])
+        self.assertEqual([c.args[1]['headline'] for c in send.call_args_list if c.args[0] == 'legitimate_domain_expired'],
+                         ['Expiry date passed, renewal not confirmed'])
+        again, send = self._run(domain.expiry, statuses=['pending delete'])
+        self.assertEqual(again, ['legitimate_domain_expired'])
+        self.assertEqual(send.call_args_list[-1].args[1]['headline'], 'Expired, not renewed')
+
+    def test_an_unreachable_registry_sends_nothing_and_the_next_pass_tries_again(self):
+        domain = self._stored(2)
+        self.assertEqual(self._run(None, status='error')[0], [])
+        self.assertEqual(self._run(domain.expiry)[0], ['legitimate_domain_expired'])
+
+    def test_the_registry_that_does_not_know_the_domain_alerts_at_the_second_answer(self):
+        self._stored(3)
+        self.assertEqual(self._run(None, status='not_found')[0], [])
+        sent, send = self._run(None, status='not_found')
+        self.assertEqual(sent, ['legitimate_domain_expired'])
+        ctx = [c.args[1] for c in send.call_args_list if c.args[0] == 'legitimate_domain_expired'][0]
+        self.assertEqual((ctx['headline'], ctx['severity_level']), ('Domain available, can be registered by anyone', 3))
+
+    def test_a_domain_expired_for_a_long_time_is_not_alerted_at_the_deployment(self):
+        domain = self._stored(200)
+        self.assertEqual(self._run(domain.expiry)[0], [])
+        self.assertIsNone(LegitimateDomain.objects.get(pk=domain.pk).expired_alerted)
+
+    def test_a_pass_sends_five_at_most(self):
+        for i in range(7):
+            LegitimateDomain.objects.create(domain_name=f'late-{i}.example', expiry=self.today - self.timedelta(days=2),
+                                            expiry_source='RDAP', expiry_check='ok', expiry_checked_at=timezone.now())
+        self.assertEqual(len(self._run(self.today - self.timedelta(days=2))[0]), 5)
+        self.assertEqual(len(self._run(self.today - self.timedelta(days=2))[0]), 2)
+
+
 class ExpiryAlertsInTheJobTest(TestCase):
     """What the scheduled job hands to the notifications."""
 

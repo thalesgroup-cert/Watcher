@@ -602,7 +602,8 @@ From the **Website Monitoring** module:
 
 Watcher automatically monitors RDAP changes for legitimate domains:
 - **Registrar changes**: Alerts when domain ownership transfers
-- **Expiry date updates**: Notifications 30/15/7 days before expiration
+- **Expiry date updates**: one notification per expiry date, when it is 30 days away or less (a date the registry gave lately); a renewal re-arms it
+- **Expired domains** (`legitimate_domain_expired`, off by default, on Slack, Citadel, e-mail and TheHive): from the day after the expiry date and for 30 days, each pass of the registry check (every 30 minutes) decides: a new date means no alert; a domain still registered in a grace, redemption or pending-delete status is *Expired, not renewed* (severity 2); a domain the registry no longer knows, twice in a row, is *Domain available, can be registered by anyone* (severity 3); a date passed for 7 days or more with the registry saying only `active` is *Expiry date passed, renewal not confirmed* (severity 1). An unreachable or unsure registry sends nothing and is asked again. Each level goes out once per expiry date (so at most three alerts, in rising order), at most 5 per pass, and a domain expired for more than 30 days is not alerted
 - **Status changes**: Tracks available/disabled/registered transitions
 
 Expiring domains and certificates are counted at the top of `/#/legitimate_domains` (a click filters the list) and on the Overview.

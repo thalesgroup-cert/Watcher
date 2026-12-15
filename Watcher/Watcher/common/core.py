@@ -1573,6 +1573,7 @@ def update_legitimate_domains_rdap_data():
     logger.info("CRON TASK: RDAP Lookup for Legitimate Domains")
 
     domains = LegitimateDomain.objects.all()
+    expired_budget = [expiry_alerts.EXPIRED_MAX_PER_PASS]  # "expired" alerts this run may still send
 
     for domain in domains:
         try:
@@ -1587,6 +1588,9 @@ def update_legitimate_domains_rdap_data():
                     job_count('not_registered')
                     logger.debug(f"{domain.domain_name} is not registered (RDAP)")
                     _record_domain_not_registered(domain)
+                    if expiry_alerts.notify_expired(domain, expiry_alerts.registry_level(domain, [], timezone.now().date()),
+                                                    budget=expired_budget):
+                        job_count('alerts_expired')
                     continue
                 # Nobody answered: no RDAP server for the extension, or the registry did not reply
                 if rdap.status == 'unsupported':
@@ -1692,6 +1696,10 @@ def update_legitimate_domains_rdap_data():
                 job_count('alerts_regression')
             if expiry_alerts.notify_expiring(domain):
                 job_count('alerts_expiring')
+            statuses = rdap.get_statuses()
+            if expiry_alerts.notify_expired(domain, expiry_alerts.registry_level(domain, statuses, timezone.now().date()),
+                                            statuses=statuses, registrar=rdap.get_registrar(), budget=expired_budget):
+                job_count('alerts_expired')
 
         except Exception as e:
             job_count('errors')

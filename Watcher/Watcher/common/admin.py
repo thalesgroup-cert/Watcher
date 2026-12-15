@@ -15,7 +15,7 @@ class LegitimateDomainAdmin(ImportExportModelAdmin):
     # What the expiry checks keep about the date: where it comes from and what the last lookup said
     readonly_fields = (
         'created_at', 'expiry_source', 'expiry_check', 'expiry_checked_at',
-        'expiry_pending', 'expiry_pending_source', 'expiry_pending_at', 'expiry_alerted',
+        'expiry_pending', 'expiry_pending_source', 'expiry_pending_at', 'expiry_alerted', 'expired_alerted', 'expired_alerted_as',
     )
 
 
