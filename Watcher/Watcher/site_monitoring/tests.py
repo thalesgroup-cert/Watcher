@@ -1359,7 +1359,9 @@ class NotificationTest(TestCase):
         self.assertIn('<pre><code class="language-diff">- Old line\n+ New &lt;script&gt;', content['formatted_body'])
         # The plain text carries no markup
         self.assertIn('Changes:\n```\n- Old line\n+ New alert(1) & more', content['body'])
-        self.assertIn('```\n\nOpen the page in Watcher', content['body'])
+        # The title carries the link now: the message ends with the block
+        self.assertTrue(content['body'].endswith('```'))
+        self.assertNotIn('Open the page in Watcher', content['body'])
 
     def test_no_changed_line_leaves_the_block_out(self):
         from connectors.notifications import render_message
