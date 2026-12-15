@@ -120,6 +120,41 @@ describe('Profile Page - E2E Test Suite', () => {
     });
   });
 
+  describe('Health alerts, in the Administration card', () => {
+    const adminCard = () => cy.contains('p', 'Administration').parents('.MuiCard-root').first();
+
+    it('lets a superuser subscribe to the e-mail, and keeps the other preferences', () => {
+      cy.intercept('GET', '/api/auth/profile', { statusCode: 200, body: { ...PROFILE, preferences: { effects: 'calm' } } });
+      visitProfile('/#/profile');
+      adminCard().within(() => {
+        cy.contains('E-mail me when Watcher itself has a problem').should('be.visible');
+        cy.get('input[type="checkbox"]').should('not.be.checked').check();
+      });
+      cy.wait('@patchProfile').its('request.body').should('deep.equal', { preferences: { effects: 'calm', health: { email: true } } });
+    });
+
+    it('shows the subscription as saved, and unsubscribes', () => {
+      cy.intercept('GET', '/api/auth/profile', { statusCode: 200, body: { ...PROFILE, preferences: { health: { email: true } } } });
+      visitProfile('/#/profile');
+      adminCard().find('input[type="checkbox"]').should('be.checked').uncheck();
+      cy.wait('@patchProfile').its('request.body.preferences.health').should('deep.equal', { email: false });
+    });
+
+    it('says so when the account has no e-mail address', () => {
+      cy.intercept('GET', '/api/auth/user', { statusCode: 200, body: { ...USER, email: '' } });
+      visitProfile('/#/profile');
+      adminCard().should('contain', 'has no e-mail address');
+    });
+
+    it('is not shown to the others', () => {
+      cy.intercept('GET', '/api/auth/user', { statusCode: 200, body: { ...USER, is_superuser: false } });
+      visitProfile('/#/profile');
+      cy.contains('h2', 'Access', { timeout: 20000 }).should('be.visible');
+      cy.contains('Administration').should('not.exist');
+      cy.contains('E-mail me when Watcher itself has a problem').should('not.exist');
+    });
+  });
+
   describe('Profile', () => {
     beforeEach(() => {
       visitProfile();

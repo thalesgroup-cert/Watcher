@@ -571,3 +571,40 @@ class AdminPagesTest(TestCase):
         profile.refresh_from_db()
         self.assertIsNone(profile.avatar)
         self.assertFalse(profile.avatar_image)
+
+
+class HealthSubscriptionTest(APITestCase):
+    """The e-mail subscription to the health alerts is for the superusers only, kept in preferences.health."""
+
+    def _login(self, **kwargs):
+        user = User.objects.create_user(password='testpass123', **kwargs)
+        _, token = AuthToken.objects.create(user)
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {token}')
+        return user
+
+    def _save(self, health, **others):
+        return self.client.patch('/api/auth/profile', {'preferences': {**others, 'health': health}}, format='json')
+
+    def test_a_superuser_subscribes_and_unsubscribes(self):
+        user = self._login(username='root1', is_superuser=True)
+        self.assertEqual(self._save({'email': True}).status_code, status.HTTP_200_OK)
+        self.assertEqual(UserProfile.objects.get(user=user).preferences['health'], {'email': True})
+        self.assertEqual(self._save({'email': False}, effects='calm').status_code, status.HTTP_200_OK)
+        self.assertEqual(UserProfile.objects.get(user=user).preferences['health'], {'email': False})
+
+    def test_another_account_is_refused_and_nothing_is_stored(self):
+        user = self._login(username='analyst1')
+        response = self._save({'email': True})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('health', response.data['preferences'])
+        self.assertNotIn('health', UserProfile.objects.get(user=user).preferences)
+
+    def test_an_account_that_does_not_subscribe_can_still_save_its_other_preferences(self):
+        self._login(username='analyst1')
+        response = self.client.patch('/api/auth/profile', {'preferences': {'effects': 'calm'}}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_the_value_is_checked(self):
+        self._login(username='root1', is_superuser=True)
+        for bad in ('yes', {'email': 'yes'}, [True], None):
+            self.assertEqual(self._save(bad).status_code, status.HTTP_400_BAD_REQUEST, bad)
