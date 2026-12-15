@@ -288,7 +288,7 @@ class CoreTest(TestCase):
                     send_app_specific_notifications('dns_finder_dangling', {'alert': alert}, [])
                 self.assertIn('is not suspected or confirmed', logs.output[0])
 
-    @patch('dns_finder.core.subprocess.check_output')
+    @patch('dns_finder.core.subprocess.run')
     def test_check_dnstwist(self, mock_subprocess):
         """Test dnstwist checking."""
         from dns_finder.core import check_dnstwist
@@ -315,7 +315,7 @@ class CoreTest(TestCase):
             '[{"domain": "tw1sted-source-test.com", "fuzzer": "homoglyph", '
             '"dns_a": ["1.2.3.4"]}]'
         )
-        with patch('dns_finder.core.subprocess.check_output') as mock_subprocess, \
+        with patch('dns_finder.core.subprocess.run') as mock_subprocess, \
              patch('dns_finder.core.open', create=True) as mock_open:
             mock_subprocess.return_value = b''
             mock_open.return_value.__enter__.return_value.read.return_value = fake_dnstwist_output

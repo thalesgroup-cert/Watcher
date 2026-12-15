@@ -856,7 +856,7 @@ def fetch_ransomware_data():
                 attacked_at=attacked_at,
                 defaults={
                     'country': v.get('country') or '',
-                    'sector': v.get('activity') or v.get('sector') or '',
+                    'sector': (v.get('activity') or v.get('sector') or '')[:150],
                     'url': v.get('url', ''),
                     'description': (v.get('description') or '')[:2000],
                     'domain': (v.get('domain') or '')[:255],
@@ -983,7 +983,7 @@ def fetch_ransomlook_data():
                 attacked_at=attacked_at,
                 defaults={
                     'country': v.get('country') or '',
-                    'sector': v.get('industry') or v.get('sector') or v.get('description') or '',
+                    'sector': (v.get('industry') or v.get('sector') or v.get('description') or '')[:150],
                     'url': v.get('url') or '',
                     'fetched_at': timezone.now(),
                 }

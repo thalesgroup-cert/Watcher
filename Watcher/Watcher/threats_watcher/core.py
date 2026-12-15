@@ -35,6 +35,14 @@ import common.utils.job_log as job_log
 # Configure logger
 logger = logging.getLogger('watcher.threats_watcher')
 
+
+def _url_fits(url):
+    """Tell whether a URL fits the PostUrl column; an over-long one is logged and skipped."""
+    if len(url) <= PostUrl._meta.get_field('url').max_length:
+        return True
+    logger.warning(f"Skipping over-long article URL ({len(url)} characters): {url[:120]}...")
+    return False
+
 # Group of hackers
 ATTACKER_PATTERNS = [
     r"\bAPT\d+\b",
@@ -335,7 +343,7 @@ def fetch_last_posts(nb_max_post):
                             mk.update_level()
                             mk.save()
                             # Link the article PostUrl to this keyword for source tracking
-                            if link:
+                            if link and _url_fits(link):
                                 post_obj, _ = PostUrl.objects.get_or_create(url=link, defaults={'created_at': dt if dt != "no-date" else timezone.now()})
                                 mk.posturls.add(post_obj)
                                 mk_seen_urls[mk.id].add(link)  # update local cache
@@ -565,7 +573,7 @@ def focus_on_top(words_occurrence):
                 try:
                     for posturl in wordurl[word + "_url"].split(', '):
                         for url_, date in posts_published.items():
-                            if posturl == url_:
+                            if posturl == url_ and _url_fits(posturl):
                                 if not PostUrl.objects.filter(url=posturl):
                                     trendy_word = TrendyWord.objects.get(name=word)
                                     trendy_word.occurrences += 1
@@ -610,7 +618,7 @@ def focus_on_top(words_occurrence):
                 try:
                     for url in wordurl[word + "_url"].split(', '):
                         for url_, date in posts_published.items():
-                            if url == url_:
+                            if url == url_ and _url_fits(url):
                                 if not PostUrl.objects.filter(url=url):
                                     if date != "no-date":
                                         PostUrl.objects.create(url=url, created_at=date)
@@ -619,6 +627,8 @@ def focus_on_top(words_occurrence):
 
                     word_db = TrendyWord.objects.create(name=word, occurrences=occurrences)
                     for url in wordurl[word + "_url"].split(', '):
+                        if not _url_fits(url):
+                            continue
                         post_url, _ = PostUrl.objects.get_or_create(url=url)
                         word_db.posturls.add(post_url)
 

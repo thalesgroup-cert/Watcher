@@ -110,15 +110,16 @@ THREATS_WATCHER_WEEKLY = NotificationType(
 )
 
 THREATS_WATCHER_BREAKING = NotificationType(
-    id='threats_watcher_breakingnews', label='Breaking news', module='threats_watcher', url_suffix='#/',
+    id='threats_watcher_breakingnews', label='Breaking news', module='threats_watcher',
+    url_suffix='#/threats_watcher?read=breaking',
     sample=samples.threats_watcher_breakingnews,
     layouts={
         'slack': Layout(
-            head="*🚨 Breaking news*\n_Threats Watcher · {sent_at}_\n\nWatcher has detected a new breaking news:\n\n{summary_text}\n\n"
+            head="*🚨 Breaking news*\n_Threats Watcher · {sent_at}_\n\n{summary_text}\n\n"
                  "<{object_url}|Read it in Watcher>"),
         'citadel': Layout(
             head="<h4>🚨 Breaking news</h4><p><em>Threats Watcher · {sent_at}</em></p>"
-                 "<p>Watcher has detected a new breaking news:</p><p>{summary_text}</p>"
+                 "<p>{summary_text}</p>"
                  "<br><p><a href='{object_url}'>Read it in Watcher</a></p>"),
     },
     email=EmailSpec('[ALERT] Breaking News - Critical Threat Detected', samples.email_threats_watcher_breakingnews),

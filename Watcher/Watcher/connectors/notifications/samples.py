@@ -43,7 +43,7 @@ def threats_watcher_weeklysummary():
 def threats_watcher_breakingnews():
     return {
         'keyword': 'ransomware', 'occurrences': 12, 'summary_text': SUMMARY,
-        'details_url': URL + '#/', 'app_name': 'threats_watcher',
+        'details_url': URL + '#/threats_watcher?read=breaking', 'app_name': 'threats_watcher',
     }
 
 

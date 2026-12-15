@@ -1,6 +1,9 @@
 # coding=utf-8
+import io
 import os
+import shutil
 import subprocess
+import tempfile
 import json
 import logging
 import re
@@ -761,7 +764,11 @@ def main_dns_twist():
     """
     for dns_monitored in DnsMonitored.objects.all():
         job_log.job_count('domains')
-        check_dnstwist(dns_monitored)
+        try:
+            check_dnstwist(dns_monitored)
+        except Exception as e:
+            # One failing domain must not stop the scan of the others
+            logger.error(f"dnstwist failed for {dns_monitored.domain_name}: {e}")
 
 
 def check_dnstwist(dns_monitored):
@@ -774,22 +781,26 @@ def check_dnstwist(dns_monitored):
     logger.info(f'Runs dnstwist for: {dns_monitored.domain_name}')
     logger.info('-----------------------------')
     alerts_list = list()
-    filepath_out = "./dns_finder/data/list.json"
     filepath_tlds = "./dns_finder/data/abused_tlds.dict"
 
-    if os.path.exists(filepath_out):
-        os.remove(filepath_out)
+    # The output goes to a temporary directory: the application directory may be read-only.
+    tmp_dir = tempfile.mkdtemp(prefix='dnstwist_')
+    try:
+        filepath_out = os.path.join(tmp_dir, 'list.json')
+        subprocess.run([
+            'dnstwist',
+            '--registered',
+            '--format=json',
+            f'--output={filepath_out}',
+            f'--tld={filepath_tlds}',
+            str(dns_monitored.domain_name),
+        ], check=True)
+        with open(filepath_out) as f:
+            raw_output = f.read()
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
 
-    subprocess.check_output(map(str, [
-        'dnstwist',
-        '--registered',
-        '--format={}'.format("json"),
-        '--output={}'.format(filepath_out),
-        '--tld={}'.format(filepath_tlds),
-        '{}'.format(dns_monitored.domain_name),
-    ]))
-
-    with open('dns_finder/data/list.json') as json_file:
+    with io.StringIO(raw_output) as json_file:
         try:
             domains = json.load(json_file)
             for twisted_website_dict in domains:
