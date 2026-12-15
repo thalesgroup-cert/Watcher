@@ -81,7 +81,8 @@ def dns_finder():
         'subdomain': 'examp1e.com', 'subdomain_sanitized': 'examp1e[.]com', 'parent_domain': 'example.com',
         'parent_domain_sanitized': 'example[.]com', 'keyword': 'example',
         'corporate_dns': 'example.com', 'corporate_dns_sanitized': 'example[.]com', 'fuzzer': 'homoglyph',
-        'source_label': 'Look-alike', 'details_url': URL + '#/dns_finder/', 'app_name': 'dns_finder',
+        'source_label': 'Look-alike', 'created_by': 'Watcher (automatic detection)',
+        'details_url': URL + '#/dns_finder/', 'app_name': 'dns_finder',
     }
 
 
@@ -99,6 +100,7 @@ def dns_finder_dangling():
         'parent_domain': 'example.com', 'parent_domain_sanitized': 'example[.]com',
         'cname_target': 'bucket.s3.amazonaws.com', 'cname_target_sanitized': 'bucket[.]s3[.]amazonaws[.]com', 'provider': 'Amazon S3', 'takeover_status': 'Confirmed',
         'takeover_status_detail': "Confirmed - provider error page found, or the target does not exist and can be claimed. Exploitability: vulnerable.",
+        'created_by': 'Watcher (automatic detection)',
         'details_url': URL + '#/dns_finder/', 'app_name': 'dns_finder_dangling',
     }
 

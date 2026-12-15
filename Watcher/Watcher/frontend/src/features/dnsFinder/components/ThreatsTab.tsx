@@ -8,6 +8,7 @@ import SearchOff from '@mui/icons-material/SearchOff';
 import TaskAltOutlined from '@mui/icons-material/TaskAltOutlined';
 import TodayOutlined from '@mui/icons-material/TodayOutlined';
 import { getErrorMessage } from '../../../api/client';
+import { toast } from '../../../lib/toast';
 import { useUrlParams } from '../../../lib/useUrlParams';
 import { selectionHandlers } from '../../../ui/DataTable';
 import { EmptyState } from '../../../ui/EmptyState';
@@ -19,10 +20,12 @@ import { hasAnyPermission, selectUser, useAuthStore } from '../../auth/store';
 import { useBulk } from '../../bulk/useBulk';
 import { LegitimateExportDialog, SiteExportDialog } from '../../exports/ExportDialogs';
 import { MispExportDialog, parseEventUuids } from '../../misp/MispExportDialog';
+import { checkTheHive } from '../api';
 import { SOURCES, STATUSES, statusMeta } from '../catalog';
 import { THREAT_BULK, useAllAssets, useDnsStatistics, useSetThreatStatus, useThreatMispExport, useThreats } from '../hooks';
 import type { Period, StatusFilter, Threat, ThreatFilters, ThreatSource, ThreatStatus } from '../types';
 import { type ExportTarget, ThreatDrawer } from './ThreatDrawer';
+import { TheHivePrompt, type TheHivePromptState } from './TheHivePrompt';
 import { ThreatEditDialog } from './ThreatEditDialog';
 import { ThreatTable } from './tables';
 
@@ -118,19 +121,46 @@ export function ThreatsTab() {
     const [selected, setSelected] = useState<Set<number>>(new Set());
     const clearSelection = () => setSelected(new Set());
     const [bulkMenu, setBulkMenu] = useState<HTMLElement | null>(null);
+    // The TheHive question is asked only for suspected and confirmed, once a check found alerts without a ticket
+    const [prompt, setPrompt] = useState<TheHivePromptState | null>(null);
+    const [checking, setChecking] = useState(false);
+    const [answering, setAnswering] = useState(false);
+    const asksTheHive = (status: ThreatStatus) => status === 'suspected' || status === 'confirmed';
+    const theHiveOff = () => toast.info('TheHive is off, no alert created.');
+
+    const runBulk = (ids: number[], status: ThreatStatus, createTheHive: boolean, note = '') =>
+        bulk
+            .update(ids, createTheHive ? { status, create_thehive_alert: true, ...(note ? { create_thehive_note: note } : {}) } : { status }, `DNS threats - ${statusMeta(status).label.toLowerCase()}`)
+            .then((done) => done && clearSelection());
     const bulkStatus = (status: ThreatStatus) => {
         setBulkMenu(null);
-        void bulk
-            .update([...selected], { status }, `DNS threats - ${statusMeta(status).label.toLowerCase()}`)
-            .then((done) => done && clearSelection());
+        const ids = [...selected];
+        if (!asksTheHive(status)) {
+            void runBulk(ids, status, false);
+            return;
+        }
+        setChecking(true);
+        checkTheHive(ids, status)
+            .then((rows) => {
+                const missing = rows.filter((r) => r.can_create).length;
+                if (missing > 0) {
+                    setPrompt({ kind: 'many', status, ids, creating: missing, commenting: rows.filter((r) => r.ticket).length });
+                    return;
+                }
+                void runBulk(ids, status, false);
+                if (rows.every((r) => !r.ticket && /\boff\b/.test(r.reason ?? ''))) theHiveOff();
+            })
+            // The check is a help: if it fails, the status changes as before
+            .catch(() => void runBulk(ids, status, false))
+            .finally(() => setChecking(false));
     };
 
     /** Does a threat with this status still belong to the current view? */
     const inView = (status: ThreatStatus) =>
         filters.status === 'all' || filters.status === status || (filters.status === 'open' && statusMeta(status).open);
-    const changeStatus = (t: Threat, status: ThreatStatus) =>
+    const applyStatus = (t: Threat, status: ThreatStatus, createTheHive = false, onSettled?: () => void, note = '') =>
         setStatus.mutate(
-            { threat: t, status },
+            { threat: t, status, createTheHive, note },
             {
                 // Triage: when the threat leaves the current view, go on with the next one.
                 onSuccess: () => {
@@ -139,8 +169,37 @@ export function ThreatsTab() {
                     if (after) open(after);
                     else update({ threat: null });
                 },
+                onSettled,
             },
         );
+    const changeStatus = (t: Threat, status: ThreatStatus) => {
+        if (!asksTheHive(status) || status === t.status) {
+            applyStatus(t, status);
+            return;
+        }
+        setChecking(true);
+        checkTheHive([t.id], status)
+            .then(([row]) => {
+                if (row?.can_create) {
+                    setPrompt({ kind: 'one', threat: t, status, preview: row.preview });
+                    return;
+                }
+                applyStatus(t, status);
+                if (row && !row.ticket) theHiveOff();
+            })
+            .catch(() => applyStatus(t, status))
+            .finally(() => setChecking(false));
+    };
+    const answerTheHive = (create: boolean, note: string) => {
+        if (!prompt) return;
+        setAnswering(true);
+        const done = () => {
+            setAnswering(false);
+            setPrompt(null);
+        };
+        if (prompt.kind === 'one') applyStatus(prompt.threat, prompt.status, create, done, note);
+        else void runBulk(prompt.ids, prompt.status, create, note).finally(done);
+    };
 
     const isFiltered = filters.status !== 'open' || !!(filters.source || filters.search || filters.asset || filters.period);
     const kpi = (patch: Partial<ThreatFilters>) => {
@@ -163,7 +222,7 @@ export function ThreatsTab() {
             <Box sx={{ mb: 1.5, minHeight: 48 }}>
                 {selected.size > 0 ? (
                     <SelectionBar count={selected.size} onClear={clearSelection}>
-                        <Button size="small" variant="outlined" disabled={selected.size > BULK_MAX_ITEMS} onClick={(e) => setBulkMenu(e.currentTarget)} aria-haspopup="menu">
+                        <Button size="small" variant="outlined" disabled={selected.size > BULK_MAX_ITEMS || checking} onClick={(e) => setBulkMenu(e.currentTarget)} aria-haspopup="menu">
                             Set status…
                         </Button>
                         <Menu anchorEl={bulkMenu} open={bulkMenu !== null} onClose={() => setBulkMenu(null)}>
@@ -292,7 +351,7 @@ export function ThreatsTab() {
                 previous={index > 0 ? rows[index - 1] : undefined}
                 next={index >= 0 ? rows[index + 1] : undefined}
                 onNavigate={open}
-                pending={setStatus.isPending}
+                pending={setStatus.isPending || checking}
                 onSetStatus={canChange ? changeStatus : undefined}
                 onEdit={canChange ? setEditing : undefined}
                 exports={exports}
@@ -306,6 +365,7 @@ export function ThreatsTab() {
             />
 
             <ThreatEditDialog threat={editing} onClose={() => setEditing(null)} />
+            <TheHivePrompt prompt={prompt} pending={answering} onAnswer={answerTheHive} />
 
             <MispExportDialog
                 open={exporting?.target === 'misp'}

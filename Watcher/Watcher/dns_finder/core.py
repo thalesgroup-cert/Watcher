@@ -14,11 +14,13 @@ import dns.exception
 import requests
 import urllib3
 from django.conf import settings
+from django.core.cache import cache
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.db.models import Case, F, IntegerField, Q, When
 from django.db import close_old_connections, InterfaceError, OperationalError
 from connectors.core import get_certstream_config, get_thehive_config, is_paused
+from connectors.notifications import is_enabled
 from apscheduler.schedulers.background import BackgroundScheduler
 import tzlocal
 from .models import Alert, DnsMonitored, DnsTwisted, Subscriber, KeywordMonitored
@@ -511,44 +513,194 @@ def evaluate_dangling_subdomain(dns_twisted, source):
     return raw_status
 
 
-def comment_manual_status_change(alert, old_status, new_status, username):
-    """
-    Note an analyst's status change on the TheHive ticket, when there is one. Nobody is notified.
+THEHIVE_CHECK_TTL = 60
+THEHIVE_LOCK_TTL = 30
+# A TheHive alert created this recently is not searched again: its index may lag behind
+THEHIVE_RECENT_MINUTES = 10
 
-    A takeover alert has no site, so it is found by its exact subdomain. The other sources try the
-    site of the same domain first. The parent domain is never used.
+
+# The labels the page shows (the model's choices spell "False Positive")
+_STATUS_LABELS = {
+    'pending': 'Pending', 'suspected': 'Suspected', 'confirmed': 'Confirmed', 'resolved': 'Resolved',
+    'false_positive': 'False positive',
+}
+
+
+def _status_label(status):
+    return _STATUS_LABELS.get(status, status)
+
+
+def _thehive_check_key(alert, status=None):
+    return f"dns_finder:thehive_check:{alert.pk}:{status or ''}"
+
+
+def _drop_thehive_checks(alert):
+    cache.delete_many([_thehive_check_key(alert, status) for status in (None, 'suspected', 'confirmed')])
+
+
+def _thehive_preview(alert, status, parent_domain):
+    """The title and severity of the alert that would be created, for the analyst to read before choosing."""
+    import copy
+    from common.core import manual_thehive_alert
+    try:
+        # The status is not saved yet: the preview is made for the one the analyst picked
+        candidate = copy.copy(alert)
+        candidate.status = status or alert.status
+        content = manual_thehive_alert(candidate, parent_domain, 'analyst')
+    except Exception:
+        logger.exception(f"TheHive preview for {alert.dns_twisted.domain_name} failed")
+        return None
+    return {'title': content['title'], 'severity': content['severity']} if content else None
+
+
+def _thehive_off_reason(alert):
+    """
+    Why a TheHive alert cannot be opened for this alert, or None when it can.
+
+    :param alert: Alert Object.
+    :return: The reason, or None.
+    :rtype: str or None
+    """
+    cfg = get_thehive_config()
+    if not cfg.get('url') or not cfg.get('key') or is_paused('thehive'):
+        return 'TheHive is off'
+    type_id = 'dns_finder_dangling' if alert.source == Alert.SOURCE_SUBDOMAIN_TAKEOVER else 'dns_finder'
+    if not is_enabled(type_id, 'thehive'):
+        return 'TheHive is off for this type of alert'
+    return None
+
+
+def thehive_check(alert, status=None):
+    """
+    Is there a TheHive ticket (alert or case) for this alert, and can one be opened? Kept for a minute, and dropped as
+    soon as a ticket is created or commented.
+
+    :param alert: Alert Object.
+    :param status: The status the analyst picks, for the preview of the alert (Str).
+    :return: ticket ({type, id} or None), can_create (bool), reason (str or None) and preview (title, severity).
+    :rtype: dict
+    """
+    key = _thehive_check_key(alert, status)
+    cached = cache.get(key)
+    if cached is not None:
+        return cached
+    from common.utils.update_thehive import find_thehive_ticket, thehive_item_url
+    cfg = get_thehive_config()
+    if not cfg.get('url') or not cfg.get('key') or is_paused('thehive'):
+        return {'ticket': None, 'can_create': False, 'reason': 'TheHive is off', 'preview': None}
+    lookup = find_thehive_ticket(alert, cfg['url'], cfg['key'])
+    if lookup.item:
+        ticket_id = lookup.item.get('_id') or lookup.item.get('id')
+        ticket = {'type': lookup.item_type, 'id': ticket_id, 'url': thehive_item_url(cfg['url'], lookup.item_type, ticket_id)}
+        result = {'ticket': ticket, 'can_create': False, 'reason': 'A TheHive ticket exists', 'preview': None}
+    else:
+        reason = _thehive_off_reason(alert)
+        preview = _thehive_preview(alert, status, lookup.parent_domain) if reason is None else None
+        result = {'ticket': None, 'can_create': reason is None, 'reason': reason, 'preview': preview}
+    cache.set(key, result, THEHIVE_CHECK_TTL)
+    return result
+
+
+def _comment_ticket(lookup, comment, cfg):
+    from common.utils.update_thehive import add_comment_to_item, thehive_item_url
+    item = lookup.item
+    item_id = item.get('_id') or item.get('id')
+    ok = bool(add_comment_to_item(lookup.item_type, item_id, comment, cfg['url'], cfg['key']))
+    return {'action': 'commented' if ok else 'failed',
+            'message': 'Ticket commented.' if ok else 'The TheHive comment failed.',
+            'url': thehive_item_url(cfg['url'], lookup.item_type, item_id)}
+
+
+def _created_recently(alert):
+    from django.contrib.contenttypes.models import ContentType
+    from timeline.models import TimelineEvent
+    since = timezone.now() - timedelta(minutes=THEHIVE_RECENT_MINUTES)
+    return TimelineEvent.objects.filter(
+        content_type=ContentType.objects.get_for_model(alert), object_id=alert.pk,
+        timestamp__gte=since, diff__has_key='thehive',
+    ).exists()
+
+
+def _record_manual_creation(alert, username, url=None, note=''):
+    from django.contrib.contenttypes.models import ContentType
+    from timeline.middleware import get_current_user
+    from timeline.models import TimelineEvent
+    diff = {'thehive': {'old': None, 'new': f'TheHive alert created manually by {username}'}}
+    if url:
+        diff['thehive_link'] = {'old': None, 'new': url}
+    if note:
+        diff['thehive_note'] = {'old': None, 'new': note}
+    TimelineEvent.objects.create(
+        content_type=ContentType.objects.get_for_model(alert), object_id=alert.pk,
+        action=TimelineEvent.ACTION_UPDATED, user=get_current_user(), diff=diff, object_repr=str(alert),
+    )
+
+
+def _create_manual_thehive_alert(alert, comment, cfg, username, note=''):
+    from common.core import manual_thehive_alert
+    from common.utils import update_thehive
+    off = _thehive_off_reason(alert)
+    if off:
+        return {'action': 'none', 'message': f"{off}, no alert created."}
+    lock = f"dns_finder:thehive_create:{alert.pk}"
+    # Assumes a cache shared by all requests: one Gunicorn worker, so the local cache is
+    if not cache.add(lock, 1, THEHIVE_LOCK_TTL):
+        return {'action': 'none', 'message': 'A TheHive alert is already being created.'}
+    try:
+        # A request that waited for the lock may find the alert of the one before it
+        lookup = update_thehive.find_thehive_ticket(alert, cfg['url'], cfg['key'])
+        if lookup.item:
+            return _comment_ticket(lookup, comment, cfg)
+        if _created_recently(alert):
+            return {'action': 'none', 'message': 'A TheHive alert was just created.'}
+        content = manual_thehive_alert(alert, lookup.parent_domain, username, note)
+        if content is None:
+            return {'action': 'none', 'message': 'Only a suspected or confirmed alert can be sent.'}
+        created = update_thehive.create_new_alert(**content, thehive_url=cfg['url'], api_key=cfg['key'])
+        if not created:
+            return {'action': 'failed', 'message': 'TheHive did not accept the alert.'}
+        url = update_thehive.thehive_item_url(cfg['url'], 'alert', created.get('_id'))
+        _record_manual_creation(alert, username, url, note)
+        return {'action': 'created', 'message': 'TheHive alert created.', 'url': url}
+    finally:
+        cache.delete(lock)
+
+
+def manual_thehive_update(alert, old_status, new_status, username, create=False, note=''):
+    """
+    Follow an analyst's status change in TheHive. Nobody is notified (no Slack, Citadel or e-mail).
+
+    A ticket (alert or case), found like the automatic alert finds it, gets a comment. Without one, and when `create`
+    is set for a suspected or confirmed alert, a TheHive alert is created, with the content of the automatic one.
 
     :param alert: Alert Object.
     :param old_status: Status before the change (Str).
     :param new_status: Status after the change (Str).
     :param username: The analyst (Str).
-    :return: True when the comment was added.
+    :param create: Create a TheHive alert when there is no ticket (Bool).
+    :param note: The analyst's note for the TheHive alert and the activity (Str).
+    :return: action ('commented', 'created', 'none' or 'failed'), message and the link of the ticket when there is one.
+    :rtype: dict
     """
-    from common.utils.update_thehive import (
-        add_comment_to_item, search_thehive_for_observable, search_thehive_for_ticket_id,
-    )
-    from site_monitoring.models import Site
+    from common.utils.update_thehive import find_thehive_ticket
 
     cfg = get_thehive_config()
     if not cfg.get('url') or not cfg.get('key') or is_paused('thehive'):
-        return False
-    domain = alert.dns_twisted.domain_name
-    item_type, item = None, None
-    site = None if alert.source == Alert.SOURCE_SUBDOMAIN_TAKEOVER else Site.objects.filter(domain_name=domain).first()
-    if site and site.ticket_id:
-        for candidate in ('case', 'alert'):
-            item_type, item = search_thehive_for_ticket_id(site.ticket_id, cfg['url'], cfg['key'], item_type=candidate)
-            if isinstance(item, list):
-                item = item[0] if item else None
-            if item:
-                break
-    if not item:
-        item_type, item = search_thehive_for_observable(domain, cfg['url'], cfg['key'])
-    if not item:
-        logger.debug(f"No TheHive case or alert for {domain}: no comment for the status change.")
-        return False
-    comment = f"Status changed manually: {old_status} => {new_status} by {username}"
-    return bool(add_comment_to_item(item_type, item.get('_id') or item.get('id'), comment, cfg['url'], cfg['key']))
+        return {'action': 'none', 'message': 'TheHive is off.'}
+    comment = f"Watcher: status set to {_status_label(new_status)} by {username} (was {_status_label(old_status)})."
+    try:
+        lookup = find_thehive_ticket(alert, cfg['url'], cfg['key'])
+        if lookup.item:
+            return _comment_ticket(lookup, comment, cfg)
+        if not create or new_status not in (Alert.STATUS_SUSPECTED, Alert.STATUS_CONFIRMED):
+            logger.debug(f"No TheHive case or alert for {alert.dns_twisted.domain_name}: no comment for the status change.")
+            return {'action': 'none', 'message': ''}
+        return _create_manual_thehive_alert(alert, comment, cfg, username, note)
+    except Exception:
+        logger.exception(f"TheHive follow-up of the manual status change of {alert.dns_twisted.domain_name} failed")
+        return {'action': 'failed', 'message': 'TheHive could not be reached.'}
+    finally:
+        _drop_thehive_checks(alert)
 
 
 def track_dangling_subdomain(domain):

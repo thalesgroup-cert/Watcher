@@ -5,6 +5,7 @@ logger = logging.getLogger('watcher.dns_finder')
 from rest_framework import viewsets, permissions, status
 from rest_framework.views import APIView
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.pagination import PageNumberPagination
 from django.db.models import Count, Max, Prefetch, Q
@@ -180,8 +181,29 @@ class DnsTwistedViewSet(viewsets.ModelViewSet):
 
 
 # Alert Viewset
+class ChangeAlertPermission(permissions.BasePermission):
+    """The Django `change` permission on alerts, for an action that is a POST but changes nothing."""
+
+    def has_permission(self, request, view):
+        return request.user.is_authenticated and request.user.has_perm('dns_finder.change_alert')
+
+
+def _as_bool(value):
+    return value is True or str(value).lower() in ('true', '1')
+
+
 class AlertViewSet(BulkActionMixin, viewsets.ModelViewSet):
-    bulk_update_fields = ('status',)
+    bulk_update_fields = ('status', 'create_thehive_alert', 'create_thehive_note')
+    # Per request: how many tickets are looked for, and how many TheHive alerts are created
+    THEHIVE_MAX = 50
+    THEHIVE_WORKERS = 4
+    thehive_result = None
+    thehive_created = 0
+
+    def get_permissions(self):
+        if self.action == 'thehive_check':
+            return [permissions.IsAuthenticated(), ChangeAlertPermission()]
+        return super().get_permissions()
 
     def bulk_label(self, obj):
         return obj.dns_twisted.domain_name
@@ -200,16 +222,92 @@ class AlertViewSet(BulkActionMixin, viewsets.ModelViewSet):
         ).order_by('-created_at')
 
     def perform_update(self, serializer):
-        """A manual status change notifies nobody. It only comments the TheHive ticket, if any."""
+        """
+        A manual status change notifies nobody. It comments the TheHive ticket, if any, or creates a TheHive alert
+        when the analyst asked for it ("create_thehive_alert") and none exists.
+        """
+        from .core import manual_thehive_update
+        from common.core import NOTE_MAX_LENGTH
+        note = serializer.initial_data.get('create_thehive_note')
+        note = note.strip() if isinstance(note, str) else ''
+        if len(note) > NOTE_MAX_LENGTH:
+            raise ValidationError({'create_thehive_note': f'At most {NOTE_MAX_LENGTH} characters.'})
         old_status = serializer.instance.status
         super().perform_update(serializer)
         alert = serializer.instance
-        if alert.status != old_status:
-            from .core import comment_manual_status_change
+        self.thehive_result = None
+        if alert.status == old_status:
+            return
+        wanted = _as_bool(serializer.initial_data.get('create_thehive_alert'))
+        create = wanted and self.thehive_created < self.THEHIVE_MAX
+        result = manual_thehive_update(alert, old_status, alert.status, self.request.user.get_username(), create=create, note=note)
+        if result['action'] == 'created':
+            self.thehive_created += 1
+        elif wanted and not create and result['action'] == 'none':
+            result = {'action': 'skipped', 'message': 'limit'}
+        self.thehive_result = result
+
+    def update(self, request, *args, **kwargs):
+        response = super().update(request, *args, **kwargs)
+        if self.thehive_result:
+            response.data['thehive'] = self.thehive_result
+        return response
+
+    def bulk_row_extra(self, obj):
+        result = self.thehive_result
+        if not result or result['action'] == 'none':
+            return {}
+        return {'thehive': result['action'], 'thehive_url': result.get('url')}
+
+    def bulk_update_message(self, obj):
+        result = self.thehive_result
+        if not result or result['action'] == 'none':
+            return None
+        return f"{result['action']}: {result['message']}" if result['action'] == 'skipped' else result['message']
+
+    @action(detail=False, methods=['post'], url_path='thehive_check')
+    def thehive_check(self, request):
+        """
+        For each alert: the TheHive ticket it has (type and id), or whether an alert can be created for it and what
+        it would say (title and severity, made for the optional "status" the analyst picks).
+        Only the first THEHIVE_MAX are looked at, the others are "skipped: limit".
+        """
+        from concurrent.futures import ThreadPoolExecutor
+        from django.db import connections
+        from .core import thehive_check
+        ids, error = self._bulk_ids(request)
+        if error:
+            return error
+        status_picked = request.data.get('status')
+        if status_picked not in ('suspected', 'confirmed'):
+            status_picked = None
+        found = {a.pk: a for a in self.get_queryset().filter(pk__in=ids[:self.THEHIVE_MAX])}
+
+        def check(alert):
             try:
-                comment_manual_status_change(alert, old_status, alert.status, self.request.user.get_username())
+                return thehive_check(alert, status_picked)
             except Exception:
-                logger.exception(f"TheHive comment for the manual status change of {alert.dns_twisted.domain_name} failed")
+                logger.exception(f"TheHive check for {alert.dns_twisted.domain_name} failed")
+                return {'ticket': None, 'can_create': False, 'reason': 'TheHive could not be reached', 'preview': None}
+            finally:
+                if self.THEHIVE_WORKERS > 1:
+                    connections.close_all()
+
+        alerts = [found[pk] for pk in ids[:self.THEHIVE_MAX] if pk in found]
+        if self.THEHIVE_WORKERS > 1:
+            with ThreadPoolExecutor(max_workers=self.THEHIVE_WORKERS) as pool:
+                checks = dict(zip((a.pk for a in alerts), pool.map(check, alerts)))
+        else:
+            checks = {a.pk: check(a) for a in alerts}
+        results = []
+        for index, pk in enumerate(ids):
+            if index >= self.THEHIVE_MAX:
+                results.append({'id': pk, 'ticket': None, 'can_create': False, 'reason': 'skipped: limit', 'preview': None})
+            elif pk not in checks:
+                results.append({'id': pk, 'ticket': None, 'can_create': False, 'reason': 'Not found', 'preview': None})
+            else:
+                results.append({'id': pk, **checks[pk]})
+        return Response({'results': results})
 
 
 class ExportPermission(permissions.DjangoModelPermissions):

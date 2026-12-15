@@ -53,6 +53,24 @@ describe('Activity', () => {
     cy.location('hash').should('eq', '#/activity');
   });
 
+  it('says that a TheHive alert was created by hand', () => {
+    const byHand = event(40, {
+      content_type: 'dns_finder.alert', action: 'updated', action_label: 'Updated', object_repr: 'acrne-1.com',
+      diff: {
+        thehive: { old: null, new: 'TheHive alert created manually by analyst' },
+        thehive_link: { old: null, new: 'https://thehive.example/alerts/~42/details' },
+        thehive_note: { old: null, new: 'Seen on a kit.' },
+      },
+    });
+    cy.intercept('GET', '/api/timeline/events/feed/*', { statusCode: 200, body: { next: null, previous: null, results: [byHand] } });
+    cy.reload();
+    cy.get('[data-testid="event-feed"]', { timeout: 20000 }).should('contain', 'TheHive alert created manually by Ana Lyst').and('contain', 'acrne-1.com');
+    cy.contains('a', 'Open in TheHive').should('have.attr', 'href', 'https://thehive.example/alerts/~42/details');
+    cy.get('[data-testid="thehive-note"]').should('contain', 'Seen on a kit.');
+    // Nothing to compare: no field button and no old/new values
+    cy.get('[data-testid="event-feed"]').should('not.contain', 'empty');
+  });
+
   it('shows the summary counters', () => {
     cy.contains('Changes today').parent().should('contain', '6');
     cy.contains('Contributors - 7 days').parent().should('contain', '3');

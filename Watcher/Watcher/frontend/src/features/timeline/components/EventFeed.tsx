@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Box, Button, Chip, Collapse, Link, Stack, Tooltip, Typography } from '@mui/material';
 import ExpandLess from '@mui/icons-material/ExpandLess';
 import ExpandMore from '@mui/icons-material/ExpandMore';
-import { actionMeta, fieldLabel, moduleOf, objectNoun } from '../catalog';
+import { actionMeta, fieldLabel, isTheHiveCreation, moduleOf, objectNoun } from '../catalog';
 import { actorName, buildFeed, countByType, formatDateTime, relativeTime } from '../format';
 import type { TimelineEvent } from '../types';
 import { EventAvatar } from './ActorAvatar';
@@ -52,8 +52,30 @@ function Row({ avatar, children, aside }: { avatar: ReactNode; children: ReactNo
     );
 }
 
+/** The link to the alert in TheHive and the analyst's note, when the event keeps them. */
+function TheHiveDetails({ diff }: { diff: TimelineEvent['diff'] }) {
+    const link = String(diff.thehive_link?.new ?? '');
+    const note = String(diff.thehive_note?.new ?? '');
+    if (!link && !note) return null;
+    return (
+        <Stack spacing={0.25} sx={{ mt: 0.5 }}>
+            {/^https?:\/\//.test(link) && (
+                <Link href={link} target="_blank" rel="noopener noreferrer" variant="body2">
+                    Open in TheHive
+                </Link>
+            )}
+            {note && (
+                <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }} data-testid="thehive-note">
+                    Note: {note}
+                </Typography>
+            )}
+        </Stack>
+    );
+}
+
 function EventItem({ event, mode, onOpen }: { event: TimelineEvent; mode: FeedMode; onOpen?: (e: TimelineEvent) => void }) {
-    const fields = Object.keys(event.diff ?? {});
+    const byHand = isTheHiveCreation(event);
+    const fields = byHand ? [] : Object.keys(event.diff ?? {});
     const [showDiff, setShowDiff] = useState(mode === 'object');
     const verb = actionMeta(event.action)?.verb ?? event.action_label.toLowerCase();
     const module = moduleOf(event.content_type);
@@ -61,15 +83,30 @@ function EventItem({ event, mode, onOpen }: { event: TimelineEvent; mode: FeedMo
     return (
         <Row avatar={<EventAvatar event={event} />} aside={<Time iso={event.timestamp} />}>
             <Typography variant="body2" component="div">
-                <strong>{actorName(event)}</strong> {verb}{' '}
-                {mode === 'feed' ? (
+                {byHand ? (
                     <>
-                        {objectNoun(event.content_type)} <ObjectName event={event} onOpen={onOpen} />
+                        TheHive alert created manually by <strong>{actorName(event)}</strong>
+                        {mode === 'feed' && (
+                            <>
+                                {' '}
+                                for {objectNoun(event.content_type)} <ObjectName event={event} onOpen={onOpen} />
+                            </>
+                        )}
                     </>
                 ) : (
-                    `this ${objectNoun(event.content_type)}`
+                    <>
+                        <strong>{actorName(event)}</strong> {verb}{' '}
+                        {mode === 'feed' ? (
+                            <>
+                                {objectNoun(event.content_type)} <ObjectName event={event} onOpen={onOpen} />
+                            </>
+                        ) : (
+                            `this ${objectNoun(event.content_type)}`
+                        )}
+                    </>
                 )}
             </Typography>
+            {byHand && <TheHiveDetails diff={event.diff} />}
             {(mode === 'feed' || fields.length > 0) && (
                 <Stack direction="row" spacing={0.75} sx={{ mt: 0.5, alignItems: 'center', flexWrap: 'wrap', rowGap: 0.5 }}>
                     {mode === 'feed' && module && <Chip size="small" variant="outlined" label={module.label} sx={{ height: 20, fontSize: 11 }} />}
@@ -108,13 +145,22 @@ function GroupItem({ events, onOpen }: { events: TimelineEvent[]; onOpen?: (e: T
     return (
         <Row avatar={<EventAvatar event={first} />} aside={<Time iso={first.timestamp} />}>
             <Typography variant="body2" component="div">
-                <strong>{actorName(first)}</strong> {verb}{' '}
-                {types.map(([type, count], i) => (
-                    <span key={type}>
-                        {i > 0 && (i === types.length - 1 ? ' and ' : ', ')}
-                        <strong>{count}</strong> {objectNoun(type, count)}
-                    </span>
-                ))}
+                {isTheHiveCreation(first) ? (
+                    <>
+                        TheHive alerts created manually by <strong>{actorName(first)}</strong> for <strong>{events.length}</strong>{' '}
+                        {objectNoun(first.content_type, events.length)}
+                    </>
+                ) : (
+                    <>
+                        <strong>{actorName(first)}</strong> {verb}{' '}
+                        {types.map(([type, count], i) => (
+                            <span key={type}>
+                                {i > 0 && (i === types.length - 1 ? ' and ' : ', ')}
+                                <strong>{count}</strong> {objectNoun(type, count)}
+                            </span>
+                        ))}
+                    </>
+                )}
             </Typography>
             <Stack direction="row" spacing={0.75} sx={{ mt: 0.5, alignItems: 'center' }}>
                 {module && <Chip size="small" variant="outlined" label={module.label} sx={{ height: 20, fontSize: 11 }} />}

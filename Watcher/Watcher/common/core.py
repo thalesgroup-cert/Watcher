@@ -29,7 +29,7 @@ from .utils.job_log import job_count, logged_job, note_channel, report_channel, 
 from .utils import expiry_alerts, expiry_check, registration_actions
 from .utils.update_thehive import (
     CASE_SKIPPED, CaseGate, search_thehive_for_ticket_id, update_existing_alert_case, create_new_alert,
-    search_thehive_for_observable,
+    search_thehive_for_observable, find_thehive_ticket, registrable_domain,
 )
 from connectors.core import get_thehive_config, get_slack_config, get_citadel_config
 from connectors.core import record_event
@@ -772,6 +772,169 @@ def _parent_site_ticket(subdomain):
     return parent_site.ticket_id if parent_site else None
 
 
+# Who opened a TheHive alert, as its description says
+AUTOMATIC_CREATOR = 'Watcher (automatic detection)'
+NOTE_MAX_LENGTH = 500
+_MARKDOWN_SPECIAL = re.compile(r'([\\`*_\[\]()<>#|~!])')
+
+
+def escape_note(text):
+    """
+    An analyst's note as one line of a markdown table: spaces and line breaks folded, markup and table characters escaped,
+    so that the text is shown as typed and cannot add a link, an image or a column.
+
+    :param text: What the analyst typed (Str).
+    :return: The text to put in the cell, empty when there is none.
+    :rtype: str
+    """
+    text = ' '.join(str(text or '').split())[:NOTE_MAX_LENGTH]
+    return _MARKDOWN_SPECIAL.sub(r'\\\1', text.replace('&', '&amp;'))
+
+
+def dns_finder_thehive_content(alert, context_data, ticket_id, parent_domain, observables=None, created_by=AUTOMATIC_CREATOR,
+                               note=None):
+    """
+    What the TheHive alert of a suspicious domain (dnstwist or certstream) says.
+
+    The automatic alert and the one opened by hand share it.
+
+    :param alert: Alert Object.
+    :param context_data: The context of the notification (Dict).
+    :param ticket_id: The ticket the new alert carries (Str).
+    :param parent_domain: The registrable domain of the suspicious one (Str).
+    :param observables: The observables, collected when empty (List).
+    :param created_by: Who opens the alert, shown in its description (Str).
+    :param note: The analyst's note, shown in the description when there is one (Str).
+    :return: The arguments of create_new_alert, except the ticket and the connector.
+    :rtype: dict
+    """
+    ntype = find_type('dns_finder')
+    twisted = alert.dns_twisted
+    subdomain = twisted.domain_name
+    cfg = get_thehive_config()
+    meta = thehive_meta('dns_finder')
+    ctx = {
+        'subdomain': subdomain,
+        'subdomain_sanitized': subdomain.replace('.', '[.]'),
+        'parent_domain': parent_domain,
+        'parent_domain_sanitized': parent_domain.replace('.', '[.]'),
+        'keyword': twisted.keyword_monitored.name if twisted.keyword_monitored else None,
+        'corporate_dns_sanitized': _defang(getattr(twisted.dns_monitored, 'domain_name', None)),
+        'fuzzer': twisted.fuzzer or None,
+        'source_label': dns_source(alert),
+        'created_by': created_by,
+        'analyst_note': escape_note(note),
+        'details_url': settings.WATCHER_URL + ntype.url_suffix,
+        'object_url': watcher_object_url('dns_finder', context_data) or settings.WATCHER_URL + ntype.url_suffix,
+    }
+    return {
+        'title': render_thehive_title('dns_finder', ctx),
+        'description': render_message('dns_finder', 'thehive', ctx),
+        'severity': meta['severity'],
+        'tlp': meta['tlp'],
+        'pap': meta['pap'],
+        'tags': thehive_alert_tags('dns_finder', context_data, cfg['tags']),
+        'app_name': 'dns_finder',
+        'observables': observables if observables is not None else collect_observables('dns_finder', context_data),
+        'customFields': {
+            cfg['custom_field']: {"string": ticket_id},
+            "email-sender": {"string": cfg['email_sender']},
+        },
+        # The description says it all; the comment is for the follow-ups of an existing alert
+        'comment': None,
+        'external_link': ctx['object_url'],
+    }
+
+
+def dangling_common_data(alert, ntype, created_by=AUTOMATIC_CREATOR, note=None):
+    """
+    The fields that every channel of a subdomain takeover notification shares.
+
+    :param alert: Alert Object.
+    :param ntype: The notification type.
+    :param created_by: Who opens the TheHive alert, shown in its description (Str).
+    :param note: The analyst's note, shown in the description when there is one (Str).
+    :return: The fields, or None when the alert is not suspected or confirmed.
+    :rtype: dict or None
+    """
+    dns_twisted = alert.dns_twisted
+    takeover_status = {'suspected': 'Suspected', 'confirmed': 'Confirmed'}.get(alert.status)
+    if takeover_status is None:
+        logger.warning(f"No dangling DNS notification for {dns_twisted.domain_name}: status '{alert.status}' is not suspected or confirmed.")
+        return None
+    return {
+        'alert': alert,
+        'subdomain': dns_twisted.domain_name,
+        'subdomain_sanitized': _defang(dns_twisted.domain_name),
+        'parent_domain': dns_twisted.dns_monitored.domain_name if dns_twisted.dns_monitored else 'N/A',
+        'parent_domain_sanitized': _defang(getattr(dns_twisted.dns_monitored, 'domain_name', None)),
+        'cname_target': dns_twisted.cname_target or 'N/A',
+        'cname_target_sanitized': _defang(dns_twisted.cname_target),
+        'provider': dns_twisted.provider or 'Unknown',
+        'takeover_status': takeover_status,
+        'takeover_status_detail': dangling_status_detail(takeover_status, dns_twisted.provider),
+        'created_by': created_by,
+        'analyst_note': escape_note(note),
+        'details_url': settings.WATCHER_URL + ntype.url_suffix,
+        'app_name': 'dns_finder_dangling'
+    }
+
+
+def thehive_content(template_key, app_name, context_data, common_data, severity, base_tags):
+    """
+    What the TheHive alert of a notification says. An alert opened by hand shares it with the automatic one.
+
+    :return: The title, description, tags, severity, comment and link of the alert.
+    :rtype: dict
+    """
+    return {
+        'title': render_thehive_title(template_key, common_data),
+        'description': render_message(template_key, 'thehive', common_data),
+        'tags': thehive_alert_tags(app_name, context_data, base_tags),
+        'severity': thehive_severity_for(app_name, context_data, severity),
+        'comment': thehive_comment(app_name, context_data),
+        'external_link': common_data.get('object_url') or common_data.get('details_url'),
+    }
+
+
+def manual_thehive_alert(alert, parent_domain, username, note=None):
+    """
+    The TheHive alert an analyst opens by hand for a DNS Finder alert: the one the detection would have opened, with
+    "(manual)" in its title. It is built like the automatic one, source by source.
+
+    :param alert: Alert Object.
+    :param parent_domain: The registrable domain of a suspicious domain (Str).
+    :param username: The analyst who opens the alert (Str).
+    :param note: The analyst's note (Str).
+    :return: The arguments of create_new_alert, except the connector. None when the alert is not suspected or confirmed.
+    :rtype: dict or None
+    """
+    cfg = get_thehive_config()
+    created_by = f"{username} (manual, from Watcher)"
+    context = {'alert': alert, 'source': alert.source}
+    if alert.source == 'subdomain_takeover':
+        type_id = 'dns_finder_dangling'
+        ntype = find_type(type_id)
+        common_data = dangling_common_data(alert, ntype, created_by, note)
+        if common_data is None:
+            return None
+        common_data['object_url'] = watcher_object_url(type_id, context) or common_data['details_url']
+        # An unverified (suspected) takeover is filed below a proven one, as the automatic alert does
+        severity = 1 if common_data['takeover_status'] == 'Suspected' else ntype.thehive_meta.get('severity', 1)
+        content = thehive_content(type_id, type_id, context, common_data, severity, cfg['tags'])
+        content.update(
+            ticket_id=generate_ref(), tlp=ntype.thehive_meta['tlp'], pap=ntype.thehive_meta['pap'], app_name=type_id,
+            observables=collect_observables(type_id, context), customFields=None, parent_domain=None, subdomain=None,
+        )
+    else:
+        ticket_id = generate_ref()
+        content = dns_finder_thehive_content(alert, context, ticket_id, parent_domain, created_by=created_by, note=note)
+        content.update(ticket_id=ticket_id, parent_domain=parent_domain, subdomain=alert.dns_twisted.domain_name)
+    head, sep, tail = content['title'].partition(' - ')
+    content['title'] = f"{head} (manual){sep}{tail}"
+    return content
+
+
 def _send_digest(key, items):
     """End of a job: the messages kept for a channel go one by one, or as a single one from the threshold on."""
     type_id, channel, app_name = key
@@ -960,57 +1123,15 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
 
             # Its own closure: a failure here (or a domain without a valid suffix) must not cancel the other channels.
             def send_dns_finder_thehive():
-                extracted = tldextract.extract(subdomain)
-                domain_part = extracted.domain
-                suffix_part = extracted.suffix
-
-                if not suffix_part:
+                parent_domain = registrable_domain(subdomain)
+                if not parent_domain:
                     logger.warning(f"No valid suffix found for domain: {subdomain}")
                     return
 
-                parent_domain = f"{domain_part}.{suffix_part}"
-
                 observables_dns = collect_observables('dns_finder', context_data)
-                parent_site = Site.objects.filter(domain_name=parent_domain).first()
-                ticket_id = None
-                existing_item = None
-                item_type = None
-
-                # Step 1: Search for parent domain in Site model
-                if parent_site and parent_site.ticket_id:
-                    ticket_id = parent_site.ticket_id
-                    logger.info(f"Found parent domain {parent_domain} in Site model with ticket_id: {ticket_id}")
-
-                    alert_type, alert_item = search_thehive_for_ticket_id(
-                        ticket_id, thehive_url, api_key, "alert"
-                    )
-                    if isinstance(alert_item, list):
-                        alert_item = alert_item[0] if alert_item else None
-                    case_type, case_item = search_thehive_for_ticket_id(
-                        ticket_id, thehive_url, api_key, "case"
-                    )
-                    if isinstance(case_item, list):
-                        case_item = case_item[0] if case_item else None
-
-                    if case_item:
-                        existing_item = case_item
-                        item_type = "case"
-                    elif alert_item:
-                        existing_item = alert_item
-                        item_type = "alert"
-
-                # Step 2: Search by observables in TheHive
-                if not existing_item:
-                    item_type, item_obj = search_thehive_for_observable(
-                        parent_domain, thehive_url, api_key
-                    )
-                    if item_obj:
-                        existing_item = item_obj
-                        item_type = item_type
-
-                # Step 3: If still not found, use generated ticket_id
-                if not ticket_id:
-                    ticket_id = generate_ref()
+                lookup = find_thehive_ticket(alert, thehive_url, api_key)
+                existing_item, item_type = lookup.item, lookup.item_type
+                ticket_id = lookup.ticket_id or generate_ref()
 
                 twisted = alert.dns_twisted
                 comment_lines = [
@@ -1040,40 +1161,10 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                     )
                 else:
                     logger.info(f"Creating new alert for parent domain {parent_domain}")
-                    meta = thehive_meta('dns_finder')
-                    thehive_ctx = {
-                        'subdomain': subdomain,
-                        'subdomain_sanitized': subdomain.replace('.', '[.]'),
-                        'parent_domain': parent_domain,
-                        'parent_domain_sanitized': parent_domain.replace('.', '[.]'),
-                        'keyword': alert.dns_twisted.keyword_monitored.name if alert.dns_twisted.keyword_monitored else None,
-                        'corporate_dns_sanitized': _defang(getattr(alert.dns_twisted.dns_monitored, 'domain_name', None)),
-                        'fuzzer': alert.dns_twisted.fuzzer or None,
-                        'source_label': dns_source(alert),
-                        'details_url': settings.WATCHER_URL + ntype.url_suffix,
-                        'object_url': watcher_object_url('dns_finder', context_data) or settings.WATCHER_URL + ntype.url_suffix,
-                    }
+                    content = dns_finder_thehive_content(alert, context_data, ticket_id, parent_domain, observables_dns)
                     create_new_alert(
-                        ticket_id=ticket_id,
-                        title=render_thehive_title('dns_finder', thehive_ctx),
-                        description=render_message('dns_finder', 'thehive', thehive_ctx),
-                        severity=meta['severity'],
-                        tlp=meta['tlp'],
-                        pap=meta['pap'],
-                        tags=thehive_alert_tags('dns_finder', context_data, _thehive_cfg['tags']),
-                        app_name='dns_finder',
-                        observables=observables_dns,
-                        customFields={
-                            _thehive_cfg['custom_field']: {"string": ticket_id},
-                            "email-sender": {"string": _thehive_cfg['email_sender']},
-                        },
-                        # The description says it all; the comment is for the follow-ups of an existing alert
-                        comment=None,
-                        external_link=thehive_ctx['object_url'],
-                        thehive_url=thehive_url,
-                        api_key=api_key,
-                        parent_domain=parent_domain,
-                        subdomain=subdomain
+                        ticket_id=ticket_id, **content, thehive_url=thehive_url, api_key=api_key,
+                        parent_domain=parent_domain, subdomain=subdomain,
                     )
 
             _send_channel('dns_finder', 'thehive', app_name, send_dns_finder_thehive)
@@ -1204,25 +1295,10 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                 logger.warning("No valid alert data found or DnsTwisted information missing.")
                 return
 
-            dns_twisted = alert.dns_twisted
-            takeover_status = {'suspected': 'Suspected', 'confirmed': 'Confirmed'}.get(alert.status)
-            if takeover_status is None:
-                logger.warning(f"No dangling DNS notification for {dns_twisted.domain_name}: status '{alert.status}' is not suspected or confirmed.")
+            common_data = dangling_common_data(alert, ntype)
+            if common_data is None:
                 return
-            common_data = {
-                'alert': alert,
-                'subdomain': dns_twisted.domain_name,
-                'subdomain_sanitized': _defang(dns_twisted.domain_name),
-                'parent_domain': dns_twisted.dns_monitored.domain_name if dns_twisted.dns_monitored else 'N/A',
-                'parent_domain_sanitized': _defang(getattr(dns_twisted.dns_monitored, 'domain_name', None)),
-                'cname_target': dns_twisted.cname_target or 'N/A',
-                'cname_target_sanitized': _defang(dns_twisted.cname_target),
-                'provider': dns_twisted.provider or 'Unknown',
-                'takeover_status': takeover_status,
-                'takeover_status_detail': dangling_status_detail(takeover_status, dns_twisted.provider),
-                'details_url': settings.WATCHER_URL + ntype.url_suffix,
-                'app_name': 'dns_finder_dangling'
-            }
+            takeover_status = common_data['takeover_status']
             # An unverified (suspected) takeover is filed below a proven one
             if takeover_status == 'Suspected':
                 thehive_severity = 1
@@ -1255,12 +1331,9 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
     ), citadel_data, case_gate)
 
     def send_thehive():
-        formatted_title = render_thehive_title(template_key, common_data)
-        th_tags = thehive_alert_tags(app_name, context_data, _thehive_cfg['tags'])
-        th_severity = thehive_severity_for(app_name, context_data, thehive_severity)
-        th_comment = thehive_comment(app_name, context_data)
-        th_link = common_data.get('object_url') or common_data.get('details_url')
-        description = render_message(template_key, 'thehive', common_data)
+        content = thehive_content(template_key, app_name, context_data, common_data, thehive_severity, _thehive_cfg['tags'])
+        formatted_title, th_tags, th_severity = content['title'], content['tags'], content['severity']
+        th_comment, th_link, description = content['comment'], content['external_link'], content['description']
         domain_name = common_data.get('domain_name')
         if domain_name:
             site = Site.objects.filter(domain_name=domain_name).first()
@@ -1425,6 +1498,7 @@ def send_only_thehive_notifications(app_name, context_data, subscribers):
                 'corporate_dns_sanitized': _defang(getattr(alert.dns_twisted.dns_monitored, 'domain_name', None)),
                 'details_url': settings.WATCHER_URL,
                 'object_url': watcher_object_url('dns_finder', context_data) or settings.WATCHER_URL,
+                'created_by': AUTOMATIC_CREATOR,
                 'app_name': 'dns_finder'
             }
             title, description = render_per_alert(app_name, common_data)

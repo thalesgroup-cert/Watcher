@@ -230,6 +230,8 @@ DNS_FINDER = NotificationType(
         Field('fuzzer', 'Fuzzer', slack=_bullet('Detection method', 'alert.dns_twisted.fuzzer'),
               citadel=_item('Detection method', 'alert.dns_twisted.fuzzer'), thehive=_row('Detection method', 'fuzzer'),
               optional=True),
+        Field('analyst_note', 'Analyst note', thehive=_row('Analyst note', 'analyst_note'), optional=True),
+        Field('created_by', 'Created by', thehive=_row('Created by', 'created_by'), required=True),
     ),
     layouts={
         'slack': Layout(head=_slack_head(_DNS_TITLE, _DNS_TAG), tail=_slack_tail('Open the alert in Watcher')),
@@ -250,6 +252,7 @@ DNS_FINDER = NotificationType(
              "{{#if corporate_dns_sanitized}}| **Matches corporate domain** | "
              "{corporate_dns_sanitized} |\n{{/if}}"
              "{{#if alert.dns_twisted.fuzzer}}| **Detection method** | {alert.dns_twisted.fuzzer} |\n{{/if}}"
+             "| **Created by** | {created_by} |\n"
              "\n[Open in Watcher]({object_url})\n",
         title="New Twisted DNS found - {dns_domain_name_sanitized}"),
     # The case looked for is the one of the parent domain's monitored website.
@@ -294,6 +297,8 @@ DNS_FINDER_DANGLING = NotificationType(
         _field('cname_target', 'CNAME Target', 'cname_target_sanitized',
                thehive=_row('CNAME target', 'cname_target_sanitized'), optional=True),
         _field('provider', 'Provider', 'provider', thehive=_row('Provider', 'provider'), optional=True),
+        Field('analyst_note', 'Analyst note', thehive=_row('Analyst note', 'analyst_note'), optional=True),
+        Field('created_by', 'Created by', thehive=_row('Created by', 'created_by'), required=True),
     ),
     layouts={
         'slack': Layout(head=_slack_head(_DANGLING_TITLE, _DANGLING_TAG), tail=_slack_tail('Open the takeover alert in Watcher')),

@@ -1,5 +1,8 @@
 import requests
 import logging
+from collections import namedtuple
+
+import tldextract
 from connectors.core import get_thehive_config
 
 # Configure logger
@@ -419,3 +422,68 @@ def handle_alert_or_case(ticket_id, observables, comment, title, description, se
             customFields=customFields, comment=None, thehive_url=thehive_url, api_key=api_key,
             external_link=external_link
         )
+
+
+TicketLookup = namedtuple('TicketLookup', 'ticket_id item_type item parent_domain')
+
+
+def registrable_domain(name):
+    """The registrable part of a name, or None when it has no public suffix."""
+    extracted = tldextract.extract(name)
+    return f"{extracted.domain}.{extracted.suffix}" if extracted.suffix else None
+
+
+def find_thehive_ticket(alert, thehive_url=None, api_key=None):
+    """
+    Find the TheHive case or alert that already covers a DNS Finder alert.
+
+    A takeover alert has no monitored site, so only its exact subdomain is searched as an observable. The other
+    sources use the site of the registrable domain, then that domain as an observable. A case wins over an alert.
+
+    :param alert: Alert Object.
+    :param thehive_url: TheHive URL, taken from the connector when empty (Str).
+    :param api_key: TheHive key, taken from the connector when empty (Str).
+    :return: A TicketLookup. ticket_id is the site's ticket, and item is None when nothing was found.
+    """
+    from dns_finder.models import Alert
+    from site_monitoring.models import Site
+
+    cfg = get_thehive_config()
+    thehive_url, api_key = thehive_url or cfg['url'], api_key or cfg['key']
+    domain = alert.dns_twisted.domain_name
+
+    if alert.source == Alert.SOURCE_SUBDOMAIN_TAKEOVER:
+        item_type, item = search_thehive_for_observable(domain, thehive_url, api_key)
+        return TicketLookup(None, item_type, item, None)
+
+    # A name without a public suffix cannot be reduced, so it stays as it is
+    parent_domain = registrable_domain(domain) or domain
+    site = Site.objects.filter(domain_name=parent_domain).first()
+    ticket_id, item_type, item = None, None, None
+    if site and site.ticket_id:
+        ticket_id = site.ticket_id
+        logger.info(f"Found {parent_domain} in the Site model with ticket_id: {ticket_id}")
+        found = {}
+        for kind in ('alert', 'case'):
+            _, candidate = search_thehive_for_ticket_id(ticket_id, thehive_url, api_key, kind)
+            found[kind] = (candidate[0] if candidate else None) if isinstance(candidate, list) else candidate
+        item_type = 'case' if found['case'] else 'alert' if found['alert'] else None
+        item = found.get(item_type)
+    if not item:
+        item_type, item = search_thehive_for_observable(parent_domain, thehive_url, api_key)
+    return TicketLookup(ticket_id, item_type, item or None, parent_domain)
+
+
+def thehive_item_url(thehive_url, item_type, item_id):
+    """
+    The page of an alert or a case in the TheHive 5 interface (routes /alerts/:id and /cases/:id).
+
+    :param thehive_url: The URL of the TheHive instance (Str).
+    :param item_type: 'alert' or 'case' (Str).
+    :param item_id: The id TheHive gave, e.g. '~4096' (Str).
+    :return: The address, or None when something is missing.
+    :rtype: str or None
+    """
+    if not thehive_url or not item_id:
+        return None
+    return f"{thehive_url.rstrip('/')}/{'cases' if item_type == 'case' else 'alerts'}/{item_id}/details"

@@ -12,7 +12,7 @@ from unittest.mock import patch, MagicMock, call
 from django.test import SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.contrib.auth.models import User
 from django.utils import timezone
-from rest_framework.test import APITestCase
+from rest_framework.test import APITestCase, APITransactionTestCase
 from rest_framework import status
 from knox.models import AuthToken
 from dns_finder.models import DnsMonitored, DnsTwisted, Alert, KeywordMonitored, Subscriber
@@ -1447,7 +1447,7 @@ class ManualStatusChangeTest(APITestCase):
         self.assertEqual(self.alert.status, Alert.STATUS_CONFIRMED)
         self._assert_nobody_notified(m)
         m['comment'].assert_called_once_with(
-            'case', '~42', 'Status changed manually: resolved => confirmed by analyst',
+            'case', '~42', 'Watcher: status set to Confirmed by analyst (was Resolved).',
             'https://thehive.example', 'secret',
         )
         self.assertEqual(m['by_observable'].call_args.args[0], 'old.manual-status.test')
@@ -1528,8 +1528,18 @@ class ManualStatusChangeTest(APITestCase):
         self.alert.refresh_from_db()
         self.assertEqual(self.alert.status, Alert.STATUS_SUSPECTED)
         m['comment'].assert_called_once()
-        self.assertIn('resolved => suspected by analyst', m['comment'].call_args.args[2])
+        self.assertEqual(m['comment'].call_args.args[2], 'Watcher: status set to Suspected by analyst (was Resolved).')
         self._assert_nobody_notified(m)
+
+    def test_a_dnstwist_alert_uses_the_site_of_the_registrable_domain(self):
+        from site_monitoring.models import Site
+        Site.objects.create(domain_name='thalesgrup.com', ticket_id='SITE-9')
+        alert = self._dnstwist_alert('www.thalesgrup.com')
+        m = self._patch_thehive(by_ticket=('case', {'_id': '~9'}))
+        self.client.patch(f'/api/dns_finder/alert/{alert.pk}/', {'status': Alert.STATUS_CONFIRMED})
+        self.assertEqual(m['by_ticket'].call_args.args[0], 'SITE-9')
+        self.assertEqual(m['comment'].call_args.args[:2], ('case', '~9'))
+        self.assertFalse(m['by_observable'].called)
 
     @patch('dns_finder.core.close_old_connections')
     @patch('dns_finder.core.time.sleep')
@@ -1554,6 +1564,483 @@ class ManualStatusChangeTest(APITestCase):
             evaluate_dangling_subdomain(self.twisted, source='periodic_recheck')
         self.assertEqual(m['notify'].call_count, 1)
 
+
+
+class ManualTheHiveAlertTest(APITestCase):
+    """An analyst who confirms or suspects an alert without a TheHive ticket can open the alert by hand."""
+
+    THEHIVE = {'url': 'https://thehive.example', 'key': 'secret'}
+
+    def setUp(self):
+        from django.core.cache import cache
+        from connectors.models import NotificationSetting
+        from connectors.notifications import save_setting
+        cache.clear()
+        NotificationSetting.objects.all().delete()
+        save_setting('dns_finder', 'thehive', enabled=True)
+        save_setting('dns_finder_dangling', 'thehive', enabled=True)
+        user = User.objects.create_superuser("analyst", password="analystpass123")
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {AuthToken.objects.create(user)[1]}')
+        self.monitored = DnsMonitored.objects.create(domain_name="corp.example")
+        self.m = self._patch_thehive()
+
+    def _patch_thehive(self):
+        stack = [
+            patch('dns_finder.core.get_thehive_config', return_value=self.THEHIVE),
+            patch('dns_finder.core.is_paused', return_value=False),
+            patch('common.utils.update_thehive.search_thehive_for_ticket_id', return_value=(None, None)),
+            patch('common.utils.update_thehive.search_thehive_for_observable', return_value=(None, None)),
+            patch('common.utils.update_thehive.add_comment_to_item', return_value=True),
+            patch('common.utils.update_thehive.create_new_alert', return_value={'_id': '~new'}),
+            patch('common.core.send_slack_message'),
+            patch('common.core.send_citadel_message'),
+            patch('common.core.send_email_notifications'),
+            patch('dns_finder.core.send_dns_finder_notifications'),
+            patch('dns_finder.core.send_app_specific_notifications'),
+            patch('dns_finder.api.AlertViewSet.THEHIVE_WORKERS', 1),
+        ]
+        mocks = [p.start() for p in stack]
+        self.addCleanup(lambda: [p.stop() for p in stack])
+        keys = ['config', 'paused', 'by_ticket', 'by_observable', 'comment', 'create', 'slack', 'citadel', 'email',
+                'notify', 'notify_app', 'workers']
+        return dict(zip(keys, mocks))
+
+    def _alert(self, name, source=Alert.SOURCE_DNSTWIST, status=Alert.STATUS_PENDING, **fields):
+        twisted = DnsTwisted.objects.create(domain_name=name, dns_monitored=self.monitored, **fields)
+        return Alert.objects.create(dns_twisted=twisted, source=source, status=status, trigger='dnstwist')
+
+    def _patch(self, alert, status=Alert.STATUS_CONFIRMED, create=True):
+        return self.client.patch(
+            f'/api/dns_finder/alert/{alert.pk}/', {'status': status, 'create_thehive_alert': create}, format='json')
+
+    def _check(self, *alerts):
+        return self.client.post('/api/dns_finder/alert/thehive_check/', {'ids': [a.pk for a in alerts]}, format='json')
+
+    def _assert_nobody_notified(self):
+        for key in ('slack', 'citadel', 'email', 'notify', 'notify_app'):
+            self.assertFalse(self.m[key].called, key)
+
+    # check
+
+    def test_the_check_says_that_an_alert_can_be_created_when_there_is_no_ticket(self):
+        alert = self._alert('evil-corp.example')
+        row = self._check(alert).json()['results'][0]
+        self.assertEqual((row['id'], row['ticket'], row['can_create']), (alert.pk, None, True))
+
+    def test_the_check_shows_the_title_and_severity_of_the_alert_to_create(self):
+        twist = self._alert('evil-corp.example.com')
+        takeover = self._alert('old.corp.example', source=Alert.SOURCE_SUBDOMAIN_TAKEOVER, provider='GitHub Pages')
+        row = self._check(twist).json()['results'][0]
+        self.assertEqual(row['preview'], {'title': 'New Twisted DNS found (manual) - example[.]com', 'severity': 1})
+        post = lambda status: self.client.post(
+            '/api/dns_finder/alert/thehive_check/', {'ids': [takeover.pk], 'status': status}, format='json')
+        confirmed = post('confirmed').json()['results'][0]['preview']
+        self.assertEqual(confirmed, {'title': 'Confirmed Subdomain Takeover (manual) - old[.]corp[.]example', 'severity': 2})
+        suspected = post('suspected').json()['results'][0]['preview']
+        self.assertEqual(suspected, {'title': 'Suspected Subdomain Takeover (manual) - old[.]corp[.]example', 'severity': 1})
+        # The preview is not the saved status
+        takeover.refresh_from_db()
+        self.assertEqual(takeover.status, Alert.STATUS_PENDING)
+
+    def test_the_check_finds_a_ticket_that_is_an_alert_or_a_case(self):
+        alert = self._alert('evil-corp.example')
+        for kind in ('alert', 'case'):
+            from django.core.cache import cache
+            cache.clear()
+            self.m['by_observable'].return_value = (kind, {'_id': '~1'})
+            row = self._check(alert).json()['results'][0]
+            self.assertEqual((row['ticket']['type'], row['ticket']['id']), (kind, '~1'))
+            self.assertFalse(row['can_create'])
+
+    def test_the_check_says_no_when_thehive_is_paused_or_off(self):
+        alert = self._alert('evil-corp.example')
+        self.m['paused'].return_value = True
+        row = self._check(alert).json()['results'][0]
+        self.assertFalse(row['can_create'])
+        self.assertFalse(self.m['by_observable'].called)
+
+        from django.core.cache import cache
+        from connectors.notifications import save_setting
+        cache.clear()
+        self.m['paused'].return_value = False
+        save_setting('dns_finder', 'thehive', enabled=False)
+        row = self._check(alert).json()['results'][0]
+        self.assertFalse(row['can_create'])
+        self.assertIn('off', row['reason'])
+
+    def test_the_check_is_kept_for_a_minute_and_dropped_when_a_ticket_is_created(self):
+        alert = self._alert('evil-corp.example')
+        self._check(alert)
+        self._check(alert)
+        self.assertEqual(self.m['by_observable'].call_count, 1)
+        self.assertEqual(self._patch(alert).json()['thehive']['action'], 'created')
+        self.m['by_observable'].return_value = ('alert', {'_id': '~new'})
+        row = self._check(alert).json()['results'][0]
+        self.assertEqual((row['ticket']['type'], row['ticket']['id']), ('alert', '~new'))
+
+    def test_the_check_is_dropped_when_a_ticket_is_commented(self):
+        alert = self._alert('evil-corp.example')
+        self._check(alert)
+        self.m['by_observable'].return_value = ('case', {'_id': '~1'})
+        self._patch(alert, create=False)
+        self.assertEqual(self._check(alert).json()['results'][0]['ticket']['id'], '~1')
+
+    def test_the_check_looks_at_fifty_alerts_and_skips_the_rest(self):
+        alerts = [self._alert(f'evil-{i}.corp.example') for i in range(52)]
+        results = self._check(*alerts).json()['results']
+        self.assertEqual(self.m['by_observable'].call_count, 50)
+        self.assertEqual([r['reason'] for r in results[50:]], ['skipped: limit', 'skipped: limit'])
+        self.assertTrue(all(r['can_create'] for r in results[:50]))
+
+    def test_the_check_needs_the_right_to_change_alerts(self):
+        reader = User.objects.create_user("reader", password="readerpass123")
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {AuthToken.objects.create(reader)[1]}')
+        alert = self._alert('evil-corp.example')
+        self.assertEqual(self._check(alert).status_code, status.HTTP_403_FORBIDDEN)
+
+    # creation
+
+    def test_a_confirmed_alert_without_ticket_creates_a_thehive_alert_and_notifies_nobody(self):
+        alert = self._alert('evil-corp.example')
+        response = self._patch(alert)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json()['thehive']['action'], 'created')
+        alert.refresh_from_db()
+        self.assertEqual(alert.status, Alert.STATUS_CONFIRMED)
+        self.m['create'].assert_called_once()
+        kwargs = self.m['create'].call_args.kwargs
+        self.assertIn('(manual)', kwargs['title'])
+        self.assertEqual((kwargs['thehive_url'], kwargs['api_key']), ('https://thehive.example', 'secret'))
+        self.assertFalse(self.m['comment'].called)
+        self._assert_nobody_notified()
+
+    def test_the_creation_is_noted_in_the_timeline(self):
+        from django.contrib.contenttypes.models import ContentType
+        from timeline.models import TimelineEvent
+        alert = self._alert('evil-corp.example')
+        self._patch(alert)
+        event = TimelineEvent.objects.filter(
+            content_type=ContentType.objects.get_for_model(alert), object_id=alert.pk, diff__has_key='thehive').get()
+        self.assertEqual(event.user.username, 'analyst')
+        self.assertEqual(event.diff['thehive']['new'], 'TheHive alert created manually by analyst')
+
+    def test_an_existing_ticket_is_commented_and_no_alert_is_created(self):
+        alert = self._alert('evil-corp.example')
+        self.m['by_observable'].return_value = ('alert', {'_id': '~1'})
+        body = self._patch(alert).json()
+        self.assertEqual(body['thehive']['action'], 'commented')
+        self.assertFalse(self.m['create'].called)
+        self.m['comment'].assert_called_once()
+
+    def test_the_server_looks_again_before_creating(self):
+        alert = self._alert('evil-corp.example')
+        self._check(alert)
+        self.m['by_observable'].return_value = ('case', {'_id': '~7'})
+        body = self._patch(alert).json()
+        self.assertEqual(body['thehive']['action'], 'commented')
+        self.assertFalse(self.m['create'].called)
+
+    def test_nothing_is_created_for_a_resolved_or_false_positive_alert(self):
+        for new_status in (Alert.STATUS_RESOLVED, Alert.STATUS_FALSE_POSITIVE):
+            alert = self._alert(f'{new_status}.corp.example')
+            self.assertEqual(self._patch(alert, new_status).json()['thehive']['action'], 'none')
+        self.assertFalse(self.m['create'].called)
+
+    def test_without_the_flag_nothing_is_created(self):
+        alert = self._alert('evil-corp.example')
+        body = self._patch(alert, create=False).json()
+        self.assertEqual(body['thehive']['action'], 'none')
+        self.assertFalse(self.m['create'].called)
+
+    def test_a_channel_that_is_off_or_paused_creates_nothing_and_says_so(self):
+        from connectors.notifications import save_setting
+        alert = self._alert('evil-corp.example')
+        save_setting('dns_finder', 'thehive', enabled=False)
+        body = self._patch(alert).json()
+        self.assertEqual(body['thehive']['action'], 'none')
+        self.assertIn('off', body['thehive']['message'])
+        alert.refresh_from_db()
+        self.assertEqual(alert.status, Alert.STATUS_CONFIRMED)
+        save_setting('dns_finder', 'thehive', enabled=True)
+        self.m['paused'].return_value = True
+        self.assertIn('off', self._patch(alert, Alert.STATUS_SUSPECTED).json()['thehive']['message'])
+        self.assertFalse(self.m['create'].called)
+
+    def test_a_thehive_that_fails_keeps_the_status(self):
+        alert = self._alert('evil-corp.example')
+        self.m['create'].return_value = None
+        response = self._patch(alert)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json()['thehive']['action'], 'failed')
+        alert.refresh_from_db()
+        self.assertEqual(alert.status, Alert.STATUS_CONFIRMED)
+
+        self.m['create'].side_effect = RuntimeError('TheHive is down')
+        with self.assertLogs('watcher.dns_finder', level='ERROR'):
+            self.assertEqual(self._patch(alert, Alert.STATUS_SUSPECTED).json()['thehive']['action'], 'failed')
+
+    def test_a_failed_creation_leaves_no_trace_and_can_be_tried_again(self):
+        from django.contrib.contenttypes.models import ContentType
+        from timeline.models import TimelineEvent
+        alert = self._alert('evil-corp.example')
+        events = TimelineEvent.objects.filter(
+            content_type=ContentType.objects.get_for_model(alert), object_id=alert.pk, diff__has_key='thehive')
+        self.m['create'].return_value = None
+        self.assertEqual(self._patch(alert).json()['thehive']['action'], 'failed')
+        self.assertFalse(events.exists())
+        # No wait: the next try goes through at once
+        self.m['create'].return_value = {'_id': '~new'}
+        self.assertEqual(self._patch(alert, Alert.STATUS_SUSPECTED).json()['thehive']['action'], 'created')
+        self.assertEqual(events.count(), 1)
+
+    def test_a_second_submit_creates_nothing_more(self):
+        alert = self._alert('evil-corp.example')
+        self.assertEqual(self._patch(alert).json()['thehive']['action'], 'created')
+        # TheHive now answers with the alert, so the second submit comments it
+        self.m['by_observable'].return_value = ('alert', {'_id': '~new'})
+        self._patch(alert, Alert.STATUS_SUSPECTED)
+        self.assertEqual(self.m['create'].call_count, 1)
+
+    def test_a_request_that_loses_the_lock_creates_nothing(self):
+        from django.core.cache import cache
+        alert = self._alert('evil-corp.example')
+        cache.add(f'dns_finder:thehive_create:{alert.pk}', 1, 30)
+        body = self._patch(alert).json()
+        self.assertEqual(body['thehive']['action'], 'none')
+        self.assertFalse(self.m['create'].called)
+
+    def test_an_alert_created_a_moment_ago_is_not_created_again(self):
+        alert = self._alert('evil-corp.example')
+        self._patch(alert)
+        self.m['create'].reset_mock()
+        # TheHive has not indexed the first alert yet, so the search finds nothing
+        body = self._patch(alert, Alert.STATUS_SUSPECTED).json()
+        self.assertEqual(body['thehive']['action'], 'none')
+        self.assertFalse(self.m['create'].called)
+
+    # content
+
+    def _automatic(self, alert):
+        """What the detection itself sends to TheHive for this alert."""
+        from common.core import send_app_specific_notifications
+        auto = self.enterContext(patch('common.core.create_new_alert'))
+        auto_dangling = self.enterContext(patch('common.utils.send_thehive_alerts.create_new_alert'))
+        self.enterContext(patch('common.utils.send_thehive_alerts.get_thehive_config', return_value={
+            **self.THEHIVE, 'tags': [], 'custom_field': 'f', 'email_sender': 'e', 'verify_ssl': False}))
+        if alert.source == Alert.SOURCE_SUBDOMAIN_TAKEOVER:
+            send_app_specific_notifications('dns_finder_dangling', {'alert': alert}, Subscriber.objects.none())
+            return auto_dangling.call_args.kwargs
+        context = {'alert': alert, 'source': alert.source}
+        send_app_specific_notifications('dns_finder', context, Subscriber.objects.none())
+        return auto.call_args.kwargs
+
+    def _assert_same_as_automatic(self, alert, source_status):
+        keys = ('title', 'description', 'severity', 'tlp', 'pap', 'tags', 'app_name', 'observables', 'customFields',
+                'external_link')
+        with patch('common.core.generate_ref', return_value='REF-1'):
+            # The detection sends it with the status it has once the analyst has chosen it
+            alert.status = source_status
+            auto = self._automatic(alert)
+            alert.refresh_from_db()
+            self._patch(alert, source_status)
+        manual = self.m['create'].call_args.kwargs
+        # Only who opened the alert differs: the line "Created by" of the description
+        self.assertIn('| **Created by** | analyst (manual, from Watcher) |\n', manual['description'])
+        self.assertIn('| **Created by** | Watcher (automatic detection) |\n', auto['description'])
+        for key in keys:
+            if key == 'title':
+                self.assertEqual(manual[key].replace(' (manual)', ''), auto[key], key)
+            elif key == 'description':
+                self.assertEqual(manual[key].replace('analyst (manual, from Watcher)', 'Watcher (automatic detection)'), auto[key], key)
+            else:
+                self.assertEqual(manual[key], auto[key], key)
+        self.assertIn('(manual)', manual['title'])
+
+    def test_a_dnstwist_alert_is_the_same_as_the_automatic_one(self):
+        # The automatic alert needs a public suffix to find the registrable domain
+        alert = self._alert('evil-corp.example.com', fuzzer='addition')
+        self._assert_same_as_automatic(alert, Alert.STATUS_CONFIRMED)
+
+    def test_a_certstream_alert_is_the_same_as_the_automatic_one(self):
+        keyword = KeywordMonitored.objects.create(name='corp')
+        twisted = DnsTwisted.objects.create(domain_name='login.corp-secure.example.com', keyword_monitored=keyword)
+        alert = Alert.objects.create(dns_twisted=twisted, source=Alert.SOURCE_CERTSTREAM_KEYWORD, trigger='certstream')
+        self._assert_same_as_automatic(alert, Alert.STATUS_SUSPECTED)
+
+    def test_a_takeover_alert_is_the_same_as_the_automatic_one(self):
+        for new_status in (Alert.STATUS_CONFIRMED, Alert.STATUS_SUSPECTED):
+            self.m['create'].reset_mock()
+            alert = self._alert(f'{new_status}.corp.example', source=Alert.SOURCE_SUBDOMAIN_TAKEOVER,
+                                provider='GitHub Pages', cname_target='corp.github.io')
+            self._assert_same_as_automatic(alert, new_status)
+
+    def test_a_takeover_alert_looks_for_its_exact_subdomain_only(self):
+        alert = self._alert('old.corp.example', source=Alert.SOURCE_SUBDOMAIN_TAKEOVER, provider='GitHub Pages')
+        self._patch(alert)
+        self.assertEqual(self.m['by_observable'].call_args.args[0], 'old.corp.example')
+        self.assertFalse(self.m['by_ticket'].called)
+
+    def test_the_status_comment_uses_the_labels_of_the_page(self):
+        labels = {'pending': 'Pending', 'suspected': 'Suspected', 'confirmed': 'Confirmed', 'resolved': 'Resolved',
+                  'false_positive': 'False positive'}
+        alert = self._alert('evil-corp.example', status=Alert.STATUS_RESOLVED)
+        self.m['by_observable'].return_value = ('case', {'_id': '~1'})
+        old = 'resolved'
+        for new in ('pending', 'suspected', 'confirmed', 'false_positive'):
+            self._patch(alert, new, create=False)
+            self.assertEqual(self.m['comment'].call_args.args[2],
+                             f"Watcher: status set to {labels[new]} by analyst (was {labels[old]}).")
+            old = new
+        self._patch(alert, 'resolved', create=False)
+        self.assertEqual(self.m['comment'].call_args.args[2],
+                         'Watcher: status set to Resolved by analyst (was False positive).')
+
+    def test_the_title_says_manual_before_the_domain(self):
+        alert = self._alert('evil-corp.example')
+        self._patch(alert)
+        self.assertEqual(self.m['create'].call_args.kwargs['title'], 'New Twisted DNS found (manual) - evil-corp[.]example')
+
+    # link, note and activity
+
+    def _patch_note(self, alert, note, status=Alert.STATUS_CONFIRMED):
+        return self.client.patch(
+            f'/api/dns_finder/alert/{alert.pk}/',
+            {'status': status, 'create_thehive_alert': True, 'create_thehive_note': note}, format='json')
+
+    def test_the_created_alert_comes_with_its_link_in_thehive(self):
+        alert = self._alert('evil-corp.example')
+        body = self._patch(alert).json()
+        # TheHive 5 shows an alert at /alerts/<id>/details
+        self.assertEqual(body['thehive']['url'], 'https://thehive.example/alerts/~new/details')
+
+    def test_a_commented_ticket_comes_with_its_link_too(self):
+        alert = self._alert('evil-corp.example')
+        self.m['by_observable'].return_value = ('case', {'_id': '~12'})
+        self.assertEqual(self._patch(alert).json()['thehive']['url'], 'https://thehive.example/cases/~12/details')
+
+    def test_the_check_gives_the_link_of_the_ticket(self):
+        alert = self._alert('evil-corp.example')
+        self.m['by_observable'].return_value = ('alert', {'_id': '~5'})
+        ticket = self._check(alert).json()['results'][0]['ticket']
+        self.assertEqual(ticket['url'], 'https://thehive.example/alerts/~5/details')
+
+    def test_the_activity_keeps_the_link_and_the_note(self):
+        from django.contrib.contenttypes.models import ContentType
+        from timeline.models import TimelineEvent
+        alert = self._alert('evil-corp.example')
+        self._patch_note(alert, 'Seen on a phishing kit.')
+        event = TimelineEvent.objects.filter(
+            content_type=ContentType.objects.get_for_model(alert), object_id=alert.pk, diff__has_key='thehive').get()
+        self.assertEqual(event.diff['thehive']['new'], 'TheHive alert created manually by analyst')
+        self.assertEqual(event.diff['thehive_link']['new'], 'https://thehive.example/alerts/~new/details')
+        self.assertEqual(event.diff['thehive_note']['new'], 'Seen on a phishing kit.')
+
+    def test_the_note_is_a_row_of_the_description_and_is_escaped(self):
+        alert = self._alert('evil-corp.example')
+        self._patch_note(alert, '<b>x</b> | [link](http://e.example)\n**bold** ![i](u)')
+        description = self.m['create'].call_args.kwargs['description']
+        self.assertIn('| **Analyst note** | \\<b\\>x\\</b\\> \\| \\[link\\]\\(http://e.example\\) \\*\\*bold\\*\\* \\!\\[i\\]\\(u\\) |\n', description)
+        # The row of the note comes before who created the alert, and there is only one
+        self.assertLess(description.index('Analyst note'), description.index('Created by'))
+        self.assertEqual(description.count('Analyst note'), 1)
+
+    def test_the_note_is_on_a_takeover_alert_too(self):
+        alert = self._alert('old.corp.example', source=Alert.SOURCE_SUBDOMAIN_TAKEOVER, provider='GitHub Pages')
+        self._patch_note(alert, 'Owner agrees.')
+        self.assertIn('| **Analyst note** | Owner agrees. |\n', self.m['create'].call_args.kwargs['description'])
+
+    def test_without_a_note_the_description_has_no_such_row(self):
+        alert = self._alert('evil-corp.example')
+        self._patch_note(alert, '   ')
+        self.assertNotIn('Analyst note', self.m['create'].call_args.kwargs['description'])
+
+    def test_the_note_is_five_hundred_characters_at_most(self):
+        alert = self._alert('evil-corp.example')
+        too_long = self._patch_note(alert, 'x' * 501)
+        self.assertEqual(too_long.status_code, status.HTTP_400_BAD_REQUEST)
+        alert.refresh_from_db()
+        self.assertEqual(alert.status, Alert.STATUS_PENDING)
+        self.assertFalse(self.m['create'].called)
+        self.assertEqual(self._patch_note(alert, 'x' * 500).status_code, status.HTTP_200_OK)
+
+    def test_a_bulk_change_gives_the_same_note_to_every_alert_and_tells_what_happened(self):
+        first, second, third = (self._alert(f'evil-{i}.corp.example') for i in range(3))
+        self.m['by_observable'].side_effect = lambda name, *a, **k: (
+            ('case', {'_id': '~1'}) if name == second.dns_twisted.domain_name else (None, None))
+        response = self.client.post('/api/dns_finder/alert/bulk_update/', {
+            'ids': [first.pk, second.pk, third.pk],
+            'changes': {'status': 'confirmed', 'create_thehive_alert': True, 'create_thehive_note': 'Same reason.'}},
+            format='json')
+        rows = response.json()['results']
+        self.assertEqual([r['thehive'] for r in rows], ['created', 'commented', 'created'])
+        self.assertEqual(rows[0]['thehive_url'], 'https://thehive.example/alerts/~new/details')
+        self.assertEqual(rows[1]['thehive_url'], 'https://thehive.example/cases/~1/details')
+        for call in self.m['create'].call_args_list:
+            self.assertIn('| **Analyst note** | Same reason. |', call.kwargs['description'])
+
+    # bulk
+
+    def test_a_bulk_change_creates_comments_and_isolates_a_failure(self):
+        first, second, third = (self._alert(f'evil-{i}.corp.example') for i in range(3))
+        ticket = lambda name, *a, **k: ('case', {'_id': '~1'}) if name == second.dns_twisted.domain_name else (None, None)
+        self.m['by_observable'].side_effect = ticket
+        self.m['create'].side_effect = [None, {'_id': '~new'}]
+        response = self.client.post('/api/dns_finder/alert/bulk_update/', {
+            'ids': [first.pk, second.pk, third.pk],
+            'changes': {'status': Alert.STATUS_CONFIRMED, 'create_thehive_alert': True}}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        body = response.json()
+        self.assertEqual(body['succeeded'], 3)
+        self.assertEqual(self.m['create'].call_count, 2)
+        self.m['comment'].assert_called_once()
+        self.assertEqual(Alert.objects.filter(status=Alert.STATUS_CONFIRMED).count(), 3)
+        self._assert_nobody_notified()
+
+    def test_a_bulk_change_creates_fifty_alerts_at_most(self):
+        alerts = [self._alert(f'evil-{i}.corp.example') for i in range(52)]
+        response = self.client.post('/api/dns_finder/alert/bulk_update/', {
+            'ids': [a.pk for a in alerts],
+            'changes': {'status': Alert.STATUS_CONFIRMED, 'create_thehive_alert': True}}, format='json')
+        self.assertEqual(self.m['create'].call_count, 50)
+        reasons = [r['reason'] for r in response.json()['results']]
+        self.assertEqual(reasons[50:], ['skipped: limit', 'skipped: limit'])
+        self.assertEqual(Alert.objects.filter(status=Alert.STATUS_CONFIRMED).count(), 52)
+
+    def test_a_bulk_change_does_not_accept_other_fields(self):
+        alert = self._alert('evil-corp.example')
+        response = self.client.post('/api/dns_finder/alert/bulk_update/', {
+            'ids': [alert.pk], 'changes': {'status': 'confirmed', 'comments': 'x'}}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class TheHiveCheckInParallelTest(APITransactionTestCase):
+    """The check looks for several tickets at once, each search on its own database connection."""
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        user = User.objects.create_superuser("analyst", password="analystpass123")
+        self.client.credentials(HTTP_AUTHORIZATION=f'Token {AuthToken.objects.create(user)[1]}')
+
+    @patch('common.utils.update_thehive.search_thehive_for_observable', return_value=(None, None))
+    @patch('dns_finder.core.is_enabled', return_value=True)
+    @patch('dns_finder.core.is_paused', return_value=False)
+    @patch('dns_finder.core.get_thehive_config', return_value={'url': 'https://thehive.example', 'key': 'secret'})
+    def test_the_alerts_are_checked_in_parallel_and_keep_their_order(self, _cfg, _paused, _enabled, search):
+        monitored = DnsMonitored.objects.create(domain_name='corp.example')
+        alerts = [
+            Alert.objects.create(
+                dns_twisted=DnsTwisted.objects.create(domain_name=f'evil-{i}.corp.example', dns_monitored=monitored),
+                source=Alert.SOURCE_DNSTWIST)
+            for i in range(6)
+        ]
+        response = self.client.post(
+            '/api/dns_finder/alert/thehive_check/', {'ids': [a.pk for a in alerts]}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        rows = response.json()['results']
+        self.assertEqual([r['id'] for r in rows], [a.pk for a in alerts])
+        self.assertTrue(all(r['can_create'] for r in rows))
+        self.assertEqual(search.call_count, 6)
 
 
 class DanglingDnsRecheckTest(TransactionTestCase):

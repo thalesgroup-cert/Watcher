@@ -6,6 +6,7 @@ import {
     Chip,
     Divider,
     IconButton,
+    Link,
     ListItemText,
     Menu,
     MenuItem,
@@ -30,7 +31,7 @@ import { parseEventUuids } from '../../misp/MispExportDialog';
 import { ObjectHistory } from '../../timeline/components/ObjectHistory';
 import { dateAgo } from '../../timeline/format';
 import { sourceMeta, STATUSES } from '../catalog';
-import { ALERT_TYPE, TWISTED_TYPE, useThreat } from '../hooks';
+import { ALERT_TYPE, TWISTED_TYPE, useTheHiveTicket, useThreat } from '../hooks';
 import type { Threat, ThreatStatus } from '../types';
 
 export type ExportTarget = 'misp' | 'legitimate' | 'site';
@@ -87,6 +88,9 @@ export function ThreatDrawer({ open, id, initial, onClose, previous, next, onNav
     const { data: threat, error } = useThreat(id, initial);
     const [menu, setMenu] = useState<HTMLElement | null>(null);
     const d = threat?.technical_details;
+    // Asked when the sheet opens, and only by someone who can change the alert (the same right as the check)
+    const { data: hive } = useTheHiveTicket(id, open && !!onSetStatus);
+    const hiveOff = !hive || (!hive.ticket && /\boff\b/.test(hive.reason ?? ''));
     const uuids = parseEventUuids(threat?.misp_event_uuid);
     const pick = (target: ExportTarget) => {
         setMenu(null);
@@ -184,6 +188,22 @@ export function ThreatDrawer({ open, id, initial, onClose, previous, next, onNav
                                     )}
                                 </Menu>
                             </>
+                        )}
+                        {!hiveOff && hive && (
+                            <Typography variant="body2" color="text.secondary" data-testid="thehive-indicator">
+                                TheHive:{' '}
+                                {hive.ticket ? (
+                                    hive.ticket.url && /^https?:\/\//.test(hive.ticket.url) ? (
+                                        <Link href={hive.ticket.url} target="_blank" rel="noopener noreferrer">
+                                            {hive.ticket.type} {hive.ticket.id.replace(/^~/, '#')}
+                                        </Link>
+                                    ) : (
+                                        `${hive.ticket.type} ${hive.ticket.id.replace(/^~/, '#')}`
+                                    )
+                                ) : (
+                                    'no ticket'
+                                )}
+                            </Typography>
                         )}
                         {threat.monitored && <Chip size="small" variant="outlined" label="In Website Monitoring" />}
                         {threat.legitimate && <Chip size="small" variant="outlined" color="success" label="Legitimate" />}

@@ -18,7 +18,7 @@ export interface BulkSummary {
     errors: number;
     dry_run?: boolean;
     ok_status?: string;
-    results: { value: string; status: string; reason: string; id: number | null }[];
+    results: { value: string; status: string; reason: string; id: number | null; thehive?: string; thehive_url?: string | null }[];
 }
 
 /** What it takes to take back an "add several": the module and the items that were created. */

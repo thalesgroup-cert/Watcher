@@ -858,6 +858,9 @@ class FieldChoiceTest(SimpleTestCase):
                 for f in ntype.fields_for(channel):
                     if f.required:
                         continue
+                    # A field the sample leaves empty (the note of an analyst) shows nothing to leave out
+                    if f.optional and catalogue._is_blank(f.line(channel), ctx):
+                        continue
                     with self.subTest(type=ntype.id, channel=channel, field=f.id):
                         shown = [i for i in ntype.default_fields(channel) if i != f.id]
                         self.assertNotEqual(render_text(ntype, channel, ctx, shown), full)
@@ -1155,9 +1158,9 @@ class DnsFinderTheHiveTest(TestCase):
         self.slack = self.enterContext(patch('common.core.send_slack_message'))
         self.email = self.enterContext(patch('common.core.send_email_notifications'))
         self.search_ticket = self.enterContext(
-            patch('common.core.search_thehive_for_ticket_id', return_value=(None, None)))
+            patch('common.utils.update_thehive.search_thehive_for_ticket_id', return_value=(None, None)))
         self.search_observable = self.enterContext(
-            patch('common.core.search_thehive_for_observable', return_value=(None, None)))
+            patch('common.utils.update_thehive.search_thehive_for_observable', return_value=(None, None)))
         self.update_alert = self.enterContext(patch('common.core.update_existing_alert_case'))
         self.create_alert = self.enterContext(patch('common.core.create_new_alert'))
 

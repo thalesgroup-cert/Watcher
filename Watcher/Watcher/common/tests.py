@@ -2143,7 +2143,7 @@ class OptionalLinesTest(SimpleTestCase):
             with self.subTest(empty=empty):
                 self.assertNotIn('Detection method', render_text(get_type('dns_finder'), 'thehive', {
                     'subdomain_sanitized': 'a[.]b', 'parent_domain_sanitized': 'b[.]c', 'keyword': None,
-                    'corporate_dns': None, 'fuzzer': empty, 'details_url': 'u'}))
+                    'corporate_dns': None, 'fuzzer': empty, 'created_by': 'x', 'details_url': 'u'}))
 
     def test_the_way_back_to_watcher_ends_every_description(self):
         self.assertTrue(self._site_message().rstrip().endswith('[Open in Watcher](https://w.example/#/x)'))
