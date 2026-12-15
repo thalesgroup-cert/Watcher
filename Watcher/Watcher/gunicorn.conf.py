@@ -49,6 +49,13 @@ logconfig_dict = {
 # Development only (make dev, deployment/compose.dev.yaml): restart the worker when a file changes
 reload = os.environ.get('GUNICORN_RELOAD', '') == '1'
 
+def on_starting(server):
+    """
+    Gunicorn runs the scheduled jobs, the manage.py commands (migrate, createsuperuser, test...) do not: see
+    common/utils/schedulers.py. Set in the master process, before the worker is forked, which inherits it.
+    """
+    os.environ['WATCHER_SCHEDULERS'] = '1'
+
 
 def post_worker_init(worker):
     """

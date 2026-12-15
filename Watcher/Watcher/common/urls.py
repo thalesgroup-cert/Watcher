@@ -2,6 +2,7 @@ from django.urls import path
 from rest_framework import routers
 from .api import GlobalSearchView, LegitimateDomainViewSet, PendingActionViewSet, ScheduledJobsView
 from .overview_api import OverviewView, PhishingSummaryView
+from common.utils.schedulers import schedulers_enabled
 from .core import start_scheduler
 
 router = routers.DefaultRouter()
@@ -15,4 +16,5 @@ urlpatterns = router.urls + [
     path('api/common/scheduled_jobs/', ScheduledJobsView.as_view(), name='scheduled_jobs'),
 ]
 
-start_scheduler()
+if schedulers_enabled():
+    start_scheduler()

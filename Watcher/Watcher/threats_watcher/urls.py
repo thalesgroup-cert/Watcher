@@ -1,6 +1,7 @@
 from rest_framework import routers
 from .api import (SourceViewSet, TrendyWordViewSet, BannedWordViewSet, SummaryViewSet, MonitoredKeywordViewSet,
                   KeywordHitViewSet)
+from common.utils.schedulers import schedulers_enabled
 from .core import start_scheduler
 from .favicons import FaviconView
 from django.urls import path
@@ -18,4 +19,5 @@ urlpatterns = router.urls + [
 ]
 
 # Start Background Threat Watcher Tasks
-start_scheduler()
+if schedulers_enabled():
+    start_scheduler()

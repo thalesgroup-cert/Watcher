@@ -1,5 +1,6 @@
 from rest_framework import routers
 from .api import SiteViewSet, AlertViewSet, MISPViewSet, MonitoredPageViewSet
+from common.utils.schedulers import schedulers_enabled
 from .core import start_scheduler
 
 router = routers.DefaultRouter()
@@ -10,4 +11,5 @@ router.register('api/site_monitoring/page', MonitoredPageViewSet, 'monitored-pag
 
 urlpatterns = router.urls
 
-start_scheduler()
+if schedulers_enabled():
+    start_scheduler()
