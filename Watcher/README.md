@@ -621,6 +621,11 @@ To compare a stored expiry date with what the registries say now (nothing is wri
     docker compose exec watcher python manage.py check_expiry_dates <domain>
 
 
+## Bulk add and bulk actions
+
+- **Add many items at once.** The add windows have a *One item per line* toggle, and accept a `.txt` or `.csv` file. A **Preview** shows what would happen without writing anything, then the summary lists each item as created, skipped or in error. **Undo this import** removes what the import created.
+- **Act on several rows.** Tick rows in any table to edit, delete or export them in one go: to Legitimate Domains (the exported sites leave Website Monitoring and appear in the legitimate list), or to MISP.
+
 ## API Key Creation & Management
 
 Connect to the `/admin` page:
@@ -1100,9 +1105,10 @@ DANGLING_RECHECK_MAX_MINUTES=300      # a run stops after this many minutes
     <img alt="Data Leak" src="static/data-leak-detection.gif" width="90%">
 </p>
 
-**Data Leak** searches the paste sites and the code registries (Pastebin, GitHub, GitLab, Bitbucket, npm, StackOverflow...) for the **patterns** you give it: a domain, an internal name, a regular expression.
+**Data Leak** searches the paste sites and the code registries (Pastebin, StackOverflow, GitHub, GitLab, Bitbucket, APKMirror, npm...) for the **patterns** you give it: a domain, an internal name, a regular expression.
 
 - Each page that matches becomes an **alert**: open it to read where it was found, take a **screenshot** of it (a leaked page is often deleted afterwards) and archive it once it is handled.
+- To use the **Pastebin** scraping API you need a Pastebin pro account, and Watcher's public IP must be whitelisted (see [Pastebin scraping API](https://pastebin.com/doc_scraping_api)).
 - The search runs every five minutes through SearxNG; the alerts go to the channels set in [Notifications](#connectors).
 
 ## Remove & Add to Blocklist
@@ -1196,6 +1202,7 @@ For each page you give the address, a name, the share of the text that has to ch
 - Watcher extracts the text of the page and leaves out scripts, menus, footers, forms, hidden elements, **dates, hours and counters** ("3 hours ago", "1,204 views"), so that what changes by itself does not count.
 - The first check keeps a first version and notifies nothing. Each later check that finds a different text keeps a new **version** (50 by default, the oldest are deleted); a change at least as big as the threshold is notified.
 - A page opens in a drawer with its versions and a **diff** between any two of them (added lines in green, removed lines in red). *Check now* runs a check at once.
+- The monitoring of suspicious domains (Website Monitoring > Websites) follows the IP addresses, the mail (MX) records and the content of each domain, and spots a change of content with [TLSH](https://github.com/trendmicro/tlsh) fuzzy hashing; a precise page below follows its text instead.
 - Only public `http(s)` addresses are visited: private, loopback and link-local addresses are refused, and so is a redirect that leads to one.
 
 The notification **Monitored page change** goes to Slack, Citadel and e-mail (the Website Monitoring subscribers who ticked *E-mail*) and shows a few shortened lines of the change. It is **off until a superuser switches it on** in **Connectors > Notifications**.
@@ -1405,6 +1412,8 @@ Entity extraction is performed by the LLM as part of each summary. When no LLM i
 <p align="center">
     <img alt="The themes" src="static/themes.gif" width="90%">
 </p>
+
+The global search opens with <kbd>Ctrl</kbd>+<kbd>K</kbd>; the filters and the sort of every page are kept in the address, so a link shares a view.
 
 ### Themes
 
@@ -1656,6 +1665,75 @@ In `settings.py` change `HOST` variable to `localhost`:
   ```bash
   python3 manage.py runserver
   ```
+
+## Architecture and credits
+
+```mermaid
+flowchart LR
+    subgraph SRC["External sources"]
+        RSS["RSS / CERT advisories"]
+        CVE["CVE, CISA KEV, EPSS & ransomware feeds"]
+        CT["Certificate Transparency"]
+        WEB["Paste sites & code registries"]
+        RSS ~~~ CVE ~~~ CT ~~~ WEB
+    end
+
+    subgraph HOST["Host server (Docker)"]
+        TRAEFIK["Traefik<br/>TLS reverse proxy"]
+        subgraph WATCHER["Watcher (Django)"]
+            UI["React UI / Django admin"]
+            API["Django REST API"]
+            JOBS["Scheduled jobs (APScheduler)<br/>Threats · CyberWatch · DNS Threats<br/>Data Leak · Website Monitoring"]
+            LLM["AI gateway (LiteLLM)"]
+            CONN["Connectors"]
+        end
+        CERTSTREAM["CertStream"]
+        SEARX["SearXNG"]
+        SHOTS["Screenshotter<br/>isolated headless browser"]
+        DB[("MySQL")]
+    end
+
+    AI["AI providers<br/>OpenAI · Anthropic · Gemini · Ollama"]
+
+    subgraph OUT["Outputs"]
+        HIVE["TheHive"]
+        MISP["MISP"]
+        CHAT["Slack / Citadel"]
+        MAIL["Email (SMTP)"]
+    end
+
+    ANALYST(["Analyst"]) --> TRAEFIK --> UI
+    UI <--> API
+    API <--> DB
+    JOBS <--> DB
+    RSS & CVE --> JOBS
+    CT --> CERTSTREAM --> JOBS
+    WEB --> SEARX --> JOBS
+    JOBS --> SHOTS
+    JOBS --> LLM --> AI
+    JOBS --> CONN
+    API --> CONN
+    CONN --> HIVE & MISP & CHAT & MAIL
+```
+
+Everything runs in one Django process, scheduler included: no Celery, no Redis.
+
+Watcher leverages open source tools and libraries:
+
+- [**LiteLLM**](https://github.com/BerriAI/litellm) - Unified gateway to the LLM providers powering threat intelligence summaries and entity extraction
+- [**llama.cpp**](https://github.com/ggml-org/llama.cpp) - Runs the small local model (Qwen2.5-0.5B) in its own container, used when no LLM provider answers
+- [**dslim/bert-base-NER**](https://huggingface.co/dslim/bert-base-NER) - Local Named Entity Recognition fallback for automatic IOC extraction
+- [**certstream**](https://github.com/CaliDog/certstream-python) - Certificate Transparency monitoring
+- [**dnstwist**](https://github.com/elceef/dnstwist) - Domain name permutation engine
+- [**SearxNG**](https://github.com/searxng/searxng) - Privacy-respecting metasearch engine
+- [**PyMISP**](https://github.com/MISP/PyMISP) - MISP threat intelligence platform integration
+- [**TLSH**](https://github.com/trendmicro/tlsh) - Fuzzy hashing for content similarity detection
+- [**mozilla-django-oidc**](https://github.com/mozilla/mozilla-django-oidc) - OpenID Connect authentication backend
+- [**drf-spectacular**](https://github.com/tfranzel/drf-spectacular) - OpenAPI 3 schema generation and Swagger UI
+- [**d3-geo**](https://d3js.org/d3-geo) and [**TopoJSON**](https://github.com/topojson/topojson-client) - World map and globe of the ransomware victims and of the sources
+- [**MUI (Material UI)**](https://mui.com/) - React component library for KPI cards and charts
+- [**DiceBear**](https://www.dicebear.com/) - Avatars of the profile. The "Fun Emoji" style is by [Davis Uche](https://www.instagram.com/davedirect3/), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- [**Playwright**](https://playwright.dev/) - Headless browser of the screenshotter, in its own isolated container
 
 ## Deploy a simple SMTP server to test the email notifications
 If you are working on a test environment and willing to have email alerts, here is a simple way to configure the SMTP settings to make it work.
