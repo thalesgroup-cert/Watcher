@@ -117,6 +117,7 @@ class PendingAction(models.Model):
         ('site_domain_available', 'Website Monitoring - Domain now available'),
         ('legitimate_domain_lost', 'Legitimate Domains - Domain no longer registered'),
         ('source_failing', 'RSS source - Failing for weeks'),
+        ('health_issue', 'Watcher - Health problem'),
     ]
 
     STATUS_CHOICES = [

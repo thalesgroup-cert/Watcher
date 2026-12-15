@@ -4613,3 +4613,277 @@ class CompactNotificationTest(TestCase):
         out = html_to_citadel_html(BREAKING_NEWS_HTML, compact=True) + html_to_citadel_html(CLUSTER_SUMMARY_HTML, compact=True)
         for href in re.findall(r"href='([^']+)'", out):
             self.assertTrue(href.startswith('https://watcher.example.com/'))
+
+
+class WatcherHealthTest(TestCase):
+    """Watcher's own health: what is measured, and how the problems are opened, repeated, resolved and sent."""
+
+    def setUp(self):
+        from common.utils import health, job_log
+        self.health, self.job_log = health, job_log
+        job_log.reset_breakers()
+        self.now = timezone.now()
+        self.enterContext(patch.object(health, 'STARTED', self.now - timedelta(days=10)))
+
+    def _job(self, name, period):
+        from apscheduler.triggers.interval import IntervalTrigger
+
+        def func():
+            pass
+        func.__name__, func.__module__, func.job_label = name, 'common.fake', f'Job {name}'
+        return SimpleNamespace(func=func, trigger=IntervalTrigger(minutes=period))
+
+    def _run(self, key, ago_minutes, failed=False, error=''):
+        from common.models import JobRun
+        return JobRun.objects.create(job=key, label=key, started_at=self.now - timedelta(minutes=ago_minutes), duration=1,
+                                     failed=failed, error=error)
+
+    def _problems(self, jobs):
+        with patch.object(self.job_log, 'scheduled_jobs', return_value=jobs):
+            return {p.key: p for p in self.health.check_jobs(self.now)}
+
+    def test_a_job_is_late_after_two_periods_and_the_margin(self):
+        job = self._job('slow', 30)
+        self._run('common.slow', 60)
+        self.assertEqual(self._problems([job]), {})
+        self._run('common.slow', 75)  # older: the latest run still counts
+        self.assertEqual(self._problems([job]), {})
+        from common.models import JobRun
+        JobRun.objects.all().delete()
+        self._run('common.slow', 80)
+        problem = self._problems([job])['job_late:common.slow']
+        self.assertIn('No run for 80 min', problem.detail)
+        self.assertIn('every 30 min', problem.detail)
+
+    def test_the_period_of_the_triggers_the_scheduler_really_uses(self):
+        import tzlocal
+        from apscheduler.triggers.cron import CronTrigger
+        tz = tzlocal.get_localzone()
+        cron = lambda **kw: self.health._period(CronTrigger(timezone=tz, **kw), self.now)
+        self.assertEqual(cron(minute='11-59/30'), timedelta(minutes=30))
+        self.assertEqual(cron(hour='*/6'), timedelta(hours=6))
+        self.assertEqual(cron(day_of_week='mon', hour=6, minute=0), timedelta(days=7))
+
+    def test_a_restart_does_not_make_a_job_late(self):
+        job = self._job('slow', 30)
+        self._run('common.slow', 600)
+        with patch.object(self.health, 'STARTED', self.now - timedelta(minutes=5)):
+            self.assertEqual(self._problems([job]), {})
+
+    def test_a_job_that_is_running_or_not_tracked_is_not_late(self):
+        job = self._job('slow', 30)
+        self._run('common.slow', 600)
+        with patch.object(self.job_log, 'running_jobs', return_value={'common.slow': self.now}):
+            self.assertEqual(self._problems([job]), {})
+        del job.func.job_label
+        self.assertEqual(self._problems([job]), {})
+
+    def test_three_failed_runs_in_a_row_are_a_problem_and_two_are_not(self):
+        job = self._job('bad', 30)
+        self._run('common.bad', 10, failed=True, error='ValueError: boom')
+        self._run('common.bad', 40, failed=True)
+        self.assertNotIn('job_failing:common.bad', self._problems([job]))
+        self._run('common.bad', 70, failed=True)
+        problem = self._problems([job])['job_failing:common.bad']
+        self.assertIn('boom', problem.detail)
+        self._run('common.bad', 1)  # the last one went well
+        self.assertNotIn('job_failing:common.bad', self._problems([job]))
+
+    def _events(self, connector, n, ok=False, kind='notification', message='failed (timeout)', minutes=5):
+        from connectors.models import ConnectorEvent
+        for i in range(n):
+            ConnectorEvent.objects.create(connector_id=connector, kind=kind, ok=ok, message=message,
+                                          created_at=self.now - timedelta(minutes=minutes + i))
+
+    def test_a_connector_that_fails_three_times_in_a_row(self):
+        self._events('slack', 3)
+        problems = self.health.check_connectors(self.now)
+        self.assertEqual([p.key for p in problems], ['connector_failing:slack'])
+        self.assertEqual(problems[0].connector, 'slack')
+
+    def test_a_skipped_or_old_or_paused_connector_is_not_a_problem(self):
+        self._events('thehive', 3, message='skipped (a TheHive case exists)')
+        self._events('citadel', 3, minutes=60 * 30)
+        self._events('smtp', 3)
+        with patch('connectors.core.is_paused', side_effect=lambda cid: cid == 'smtp'):
+            self.assertEqual(self.health.check_connectors(self.now), [])
+
+    def test_two_failures_and_a_success_are_not_a_streak(self):
+        self._events('slack', 2)
+        self._events('slack', 1, ok=True, minutes=30)
+        self.assertEqual(self.health.check_connectors(self.now), [])
+
+    def test_no_ai_answers_when_the_last_three_calls_failed(self):
+        self._events('openai', 2, kind='ai', message='ConnectionError')
+        self.assertEqual(self.health.check_ai(self.now), [])
+        self._events('anthropic', 1, kind='ai', message='ConnectionError', minutes=20)
+        self.assertEqual([p.key for p in self.health.check_ai(self.now)], ['ai_unavailable'])
+        self._events('ollama', 1, ok=True, kind='ai', minutes=1)
+        self.assertEqual(self.health.check_ai(self.now), [])
+
+    def _problem(self, key='job_late:common.x', connector=None):
+        return self.health.Problem(key, 'job_late', 'X is late', 'No run for 3 h', connector)
+
+    def _reconcile(self, problems, minutes=0, ran=('jobs', 'connectors', 'ai')):
+        now = self.now + timedelta(minutes=minutes)
+        return self.health.reconcile({p.key: p for p in problems}, set(ran), now)
+
+    def test_a_problem_opens_once_in_the_bell_then_is_only_refreshed(self):
+        from common.models import PendingAction
+        new, reminded, recovered = self._reconcile([self._problem()])
+        self.assertEqual((len(new), reminded, recovered), (1, [], []))
+        action = PendingAction.objects.get()
+        self.assertEqual((action.action_type, action.status, action.metadata['key']), ('health_issue', 'pending', 'job_late:common.x'))
+        new, reminded, _ = self._reconcile([self._problem()], minutes=10)
+        self.assertEqual((new, reminded), ([], []))
+        self.assertEqual(PendingAction.objects.count(), 1)
+
+    def test_it_is_repeated_after_twenty_four_hours_while_it_lasts(self):
+        self._reconcile([self._problem()])
+        self.assertEqual(self._reconcile([self._problem()], minutes=23 * 60)[1], [])
+        reminded = self._reconcile([self._problem()], minutes=25 * 60)[1]
+        self.assertEqual([r['title'] for r in reminded], ['X is late'])
+        self.assertEqual(self._reconcile([self._problem()], minutes=26 * 60)[1], [])  # and then the clock starts again
+
+    def test_it_is_resolved_after_two_green_checks_and_says_so(self):
+        from common.models import PendingAction
+        self._reconcile([self._problem()])
+        self.assertEqual(self._reconcile([], minutes=10)[2], [])
+        self.assertEqual(PendingAction.objects.get().status, 'pending')
+        recovered = self._reconcile([], minutes=20)[2]
+        self.assertEqual([r['title'] for r in recovered], ['X is late'])
+        action = PendingAction.objects.get()
+        self.assertEqual((action.status, action.resolved_by), ('approved', None))
+        self.assertIsNotNone(action.resolved_at)
+
+    def test_a_green_check_in_between_starts_the_count_again(self):
+        self._reconcile([self._problem()])
+        self._reconcile([], minutes=10)
+        self._reconcile([self._problem()], minutes=20)
+        self.assertEqual(self._reconcile([], minutes=30)[2], [])
+
+    def test_a_check_that_did_not_run_resolves_nothing(self):
+        self._reconcile([self._problem()])
+        for minutes in (10, 20, 30):
+            self.assertEqual(self._reconcile([], minutes=minutes, ran=('connectors', 'ai'))[2], [])
+
+    def test_a_problem_acknowledged_in_the_bell_stays_quiet_for_a_day(self):
+        from common.models import PendingAction
+        self._reconcile([self._problem()])
+        PendingAction.objects.update(status='approved', resolved_at=self.now,
+                                     resolved_by=User.objects.create_user('admin1', password='x'))
+        self.assertEqual(self._reconcile([self._problem()], minutes=60)[0], [])
+        self.assertEqual(len(self._reconcile([self._problem()], minutes=25 * 60)[0]), 1)
+
+    def _channels(self, enabled=('slack', 'citadel', 'email'), paused=()):
+        slack = self.enterContext(patch('common.utils.send_slack_messages.send_slack_message'))
+        citadel = self.enterContext(patch('common.utils.send_citadel_messages.send_citadel_message'))
+        email = self.enterContext(patch('common.utils.send_email_notifications.send_email_notifications'))
+        self.enterContext(patch('connectors.core.get_slack_config', return_value={'token': 't', 'channel': 'C1'}))
+        self.enterContext(patch('connectors.core.get_citadel_config', return_value={'url': 'https://c', 'token': 't', 'room_id': '!r'}))
+        self.enterContext(patch('connectors.notifications.is_enabled', side_effect=lambda t, c: c in enabled and c not in paused))
+        return slack, citadel, email
+
+    def _admin(self, name, email, health=True, superuser=True):
+        from accounts.models import UserProfile
+        user = User.objects.create_user(name, email=email, password='x', is_superuser=superuser)
+        UserProfile.objects.update_or_create(user=user, defaults={'preferences': {'health': {'email': health}}})
+        return user
+
+    def test_one_grouped_message_per_channel(self):
+        slack, citadel, email = self._channels()
+        self._admin('root1', 'root1@example.com')
+        items = [{'title': f'Job {i} is late', 'detail': 'No run for 3 h', 'connector': None} for i in range(3)]
+        self.assertTrue(self.health.notify(items, [], []))
+        slack.assert_called_once()
+        citadel.assert_called_once()
+        email.assert_called_once()
+        text = slack.call_args[0][0]
+        self.assertIn('3 new', text)
+        self.assertEqual(text.count('•'), 3)
+
+    def test_a_problem_about_a_connector_does_not_travel_through_it(self):
+        slack, citadel, email = self._channels()
+        self._admin('root1', 'root1@example.com')
+        about_slack = {'title': 'Slack keeps failing', 'detail': 'failed (x)', 'connector': 'slack'}
+        other = {'title': 'Job is late', 'detail': 'No run', 'connector': None}
+        self.health.notify([about_slack, other], [], [])
+        self.assertNotIn('Slack keeps failing', slack.call_args[0][0])
+        self.assertIn('Job is late', slack.call_args[0][0])
+        self.assertIn('Slack keeps failing', citadel.call_args.kwargs['content']['formatted_body'])
+        self.health.notify([about_slack], [], [])  # nothing else to say: Slack stays silent
+        self.assertEqual(slack.call_count, 1)
+
+    def test_the_email_connector_is_not_used_for_its_own_problem(self):
+        slack, citadel, email = self._channels()
+        self._admin('root1', 'root1@example.com')
+        self.health.notify([{'title': 'SMTP keeps failing', 'detail': 'failed', 'connector': 'smtp'}], [], [])
+        email.assert_not_called()
+        slack.assert_called_once()
+
+    def test_a_paused_or_unwanted_channel_gets_nothing(self):
+        slack, citadel, email = self._channels(enabled=('slack', 'email'), paused=('slack',))
+        self._admin('root1', 'root1@example.com')
+        self.health.notify([{'title': 'T', 'detail': 'D', 'connector': None}], [], [])
+        slack.assert_not_called()
+        citadel.assert_not_called()
+        email.assert_called_once()
+
+    def test_the_email_goes_to_the_superusers_who_asked_and_have_an_address(self):
+        slack, citadel, email = self._channels(enabled=('email',))
+        self._admin('root1', 'root1@example.com')
+        self._admin('root2', 'root2@example.com', health=False)
+        self._admin('root3', '')
+        self._admin('analyst', 'analyst@example.com', superuser=False)
+        self.health.notify([{'title': 'T', 'detail': 'D', 'connector': None}], [], [])
+        self.assertEqual(email.call_args[0][2], ['root1@example.com'])
+
+    def test_what_a_problem_says_is_escaped_for_each_channel(self):
+        slack, citadel, email = self._channels()
+        self._admin('root1', 'root1@example.com')
+        item = {'title': 'Job <b>x</b> & co', 'detail': 'failed (<script>)', 'connector': None}
+        self.health.notify([item], [], [])
+        self.assertIn('&lt;b&gt;x&lt;/b&gt; &amp; co', slack.call_args[0][0])
+        self.assertIn('&lt;script&gt;', citadel.call_args.kwargs['content']['formatted_body'])
+        self.assertNotIn('<script>', email.call_args[0][1])
+
+    @override_settings(WATCHER_URL='https://watcher.example.com/')
+    def test_the_message_has_the_recovered_part_and_every_link_leads_to_watcher(self):
+        slack, citadel, email = self._channels()
+        self._admin('root1', 'root1@example.com')
+        self.health.notify([], [], [{'title': 'Job is late', 'detail': '', 'connector': None}])
+        self.assertIn('1 recovered', slack.call_args[0][0])
+        hrefs = re.findall(r"href='([^']+)'", citadel.call_args.kwargs['content']['formatted_body']) + \
+            re.findall(r'href="([^"]+)"', email.call_args[0][1])
+        links = [h for h in hrefs if 'github.com' not in h]  # the footer of every e-mail
+        self.assertEqual(len(links), 2)
+        for href in links:
+            self.assertTrue(href.startswith('https://watcher.example.com'), href)
+
+    @override_settings(WATCHER_URL='https://watcher.example.com/')
+    def test_the_job_sends_nothing_when_every_channel_is_off(self):
+        from common.models import PendingAction
+        slack = self.enterContext(patch('common.utils.send_slack_messages.send_slack_message'))
+        email = self.enterContext(patch('common.utils.send_email_notifications.send_email_notifications'))
+        self._events('slack', 3)
+        with patch.object(self.job_log, 'scheduled_jobs', return_value=[]):
+            self.health.run_health_checks(self.now)
+        self.assertEqual(PendingAction.objects.filter(action_type='health_issue').count(), 1)  # still in the bell
+        slack.assert_not_called()
+        email.assert_not_called()
+
+    def test_a_check_that_breaks_does_not_stop_the_others(self):
+        broken = lambda now: 1 / 0
+        with patch.object(self.health, 'CHECKS', (('jobs', broken), ('ai', self.health.check_ai))):
+            problems, ran = self.health.collect(self.now)
+        self.assertEqual((problems, ran), ({}, {'ai'}))
+
+    def test_the_job_is_scheduled_every_ten_minutes_once_at_a_time(self):
+        from apscheduler.schedulers.background import BackgroundScheduler
+        from common import core as common_core
+        added = []
+        with patch.object(BackgroundScheduler, 'add_job', lambda self, *a, **k: added.append((a, k))), \
+                patch.object(BackgroundScheduler, 'start'):
+            common_core.start_scheduler()
+        job = next(k for a, k in added if k.get('id') == 'health_check_job')
+        self.assertEqual((job['minute'], job['max_instances']), ('*/10', 1))

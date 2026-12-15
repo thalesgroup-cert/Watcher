@@ -303,3 +303,19 @@ def site_domain_available():
 def email_site_domain_available(ctx):
     from common.mail_template.expiry_template import get_site_available_template
     return get_site_available_template(ctx)
+
+
+def watcher_health():
+    new = [{'title': 'Dangling DNS re-check is late', 'detail': 'No run for 14 h; it should run every 6 h.', 'connector': None}]
+    still = [{'title': 'Slack keeps failing', 'detail': 'Its last 3 calls failed: failed (channel_not_found)', 'connector': 'slack'}]
+    recovered = [{'title': 'No AI answers', 'detail': '', 'connector': None}]
+    return {
+        'headline': 'Watcher health: 1 new, 1 still open, 1 recovered',
+        'new': new, 'still': still, 'recovered': recovered,
+        'details_url': URL + '#/connectors?tab=jobs', 'app_name': 'common',
+    }
+
+
+def email_watcher_health(ctx):
+    from common.mail_template.health_template import get_health_template
+    return get_health_template(ctx)

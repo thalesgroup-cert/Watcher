@@ -99,6 +99,7 @@ def start_scheduler():
         - Fire Legitimate Domains RDAP every 30 minutes (the sites have theirs, in site_monitoring, every 15 minutes)
         - Fire SSL certificate check every 6 hours
         - Fire Connectors health check every Monday at 06:00
+        - Check Watcher's own health (late jobs, failing connectors, AI) every 10 minutes
     """
     scheduler = BackgroundScheduler(timezone=str(tzlocal.get_localzone()))
     # Tells the Scheduled jobs page when each job runs next
@@ -126,6 +127,11 @@ def start_scheduler():
     from connectors.core import run_weekly_health_checks
     scheduler.add_job(run_weekly_health_checks, 'cron', day_of_week='mon', hour=6, minute=0, id='connectors_health_check_job',
                       max_instances=1,
+                      replace_existing=True)
+
+    from common.utils.health import run_health_checks
+    scheduler.add_job(run_health_checks, 'cron', minute='*/10', id='health_check_job',
+                      max_instances=1, coalesce=True, misfire_grace_time=300,
                       replace_existing=True)
 
     scheduler.start()

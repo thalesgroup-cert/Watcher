@@ -131,6 +131,20 @@ def _words_block(channel, words):
     return '\n'.join(lines)
 
 
+def _health_block(channel, ctx):
+    """The problems of a health message: a heading and a line per problem, for Slack or Citadel."""
+    slack = channel == 'slack'
+    lines = []
+    for heading, key in (('New', 'new'), ('Still open', 'still'), ('Recovered', 'recovered')):
+        if not ctx.get(key):
+            continue
+        lines.append(f"*{heading}*" if slack else f"<strong>{heading}</strong>")
+        for item in ctx[key]:
+            detail = f": {_safe(channel, item['detail'])}" if item.get('detail') else ''
+            lines.append(('• ' if slack else '') + _safe(channel, item['title']) + detail)
+    return ('\n' if slack else '<br>').join(lines)
+
+
 def _channel_values(layout, channel, ctx):
     """What only Slack and Citadel need: the linked title, the list of words, the word of a breaking news."""
     if channel not in ('slack', 'citadel'):
@@ -139,6 +153,8 @@ def _channel_values(layout, channel, ctx):
     out = {}
     if layout.headline:
         out['headline_link'] = link(channel, ctx.get('object_url'), layout.headline.format(**safe))
+    if any(ctx.get(k) for k in ('new', 'still', 'recovered')):
+        out['health_text'] = _health_block(channel, ctx)
     if ctx.get('words'):
         out['words_list'] = _words_block(channel, ctx['words'])
     if ctx.get('keyword'):

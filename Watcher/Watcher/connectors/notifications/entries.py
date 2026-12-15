@@ -557,8 +557,18 @@ SITE_DOMAIN_AVAILABLE = NotificationType(
     ticket_aware=True,
 )
 
+WATCHER_HEALTH = NotificationType(
+    id='watcher_health', label='Watcher health problem', module='watcher', url_suffix='#/connectors?tab=jobs',
+    sample=samples.watcher_health,
+    layouts={
+        'slack': Layout(head="*{headline_link}*\n{health_text}\n", headline="🩺 {headline}"),
+        'citadel': Layout(head="<h4>{headline_link}</h4><p>{health_text}</p>", headline="🩺 {headline}"),
+    },
+    email=EmailSpec('[WATCHER HEALTH] {headline}', samples.email_watcher_health),
+)
+
 register(
-    SITE_DOMAIN_AVAILABLE, SITE_DOMAIN_EXPIRING,
+    WATCHER_HEALTH, SITE_DOMAIN_AVAILABLE, SITE_DOMAIN_EXPIRING,
     LEGITIMATE_DOMAIN_EXPIRING, LEGITIMATE_DOMAIN_EXPIRY_REGRESSION, LEGITIMATE_DOMAIN_EXPIRED,
     THREATS_WATCHER, THREATS_WATCHER_WEEKLY, THREATS_WATCHER_BREAKING,
     DATA_LEAK, DATA_LEAK_GROUP, WEBSITE_MONITORING,
