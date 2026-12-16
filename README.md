@@ -95,6 +95,58 @@ docker compose exec watcher python manage.py populate_db   # optional: sources a
 
 Open **http://localhost:9002** and sign in. For a server with TLS and a domain name, follow the [Installation Guide](https://thalesgroup-cert.github.io/Watcher/guide/install-watcher/launch-watcher/) (the `deployment/` folder).
 
+## Platform Architecture
+
+```mermaid
+flowchart LR
+    subgraph SRC["External sources"]
+        RSS["RSS / CERT advisories"]
+        CVE["CVE, CISA KEV, EPSS & ransomware feeds"]
+        CT["Certificate Transparency"]
+        WEB["Paste sites & code registries"]
+        RSS ~~~ CVE ~~~ CT ~~~ WEB
+    end
+
+    subgraph HOST["Host server (Docker)"]
+        TRAEFIK["Traefik<br/>TLS reverse proxy"]
+        subgraph WATCHER["Watcher (Django)"]
+            UI["React UI / Django admin"]
+            API["Django REST API"]
+            JOBS["Scheduled jobs (APScheduler)<br/>Threats · CyberWatch · DNS Threats<br/>Data Leak · Website Monitoring"]
+            LLM["AI gateway (LiteLLM)"]
+            CONN["Connectors"]
+        end
+        CERTSTREAM["CertStream"]
+        SEARX["SearXNG"]
+        SHOTS["Screenshotter<br/>isolated headless browser"]
+        DB[("MySQL")]
+    end
+
+    AI["AI providers<br/>OpenAI · Anthropic · Gemini · Ollama"]
+
+    subgraph OUT["Outputs"]
+        HIVE["TheHive"]
+        MISP["MISP"]
+        CHAT["Slack / Citadel"]
+        MAIL["Email (SMTP)"]
+    end
+
+    ANALYST(["Analyst"]) --> TRAEFIK --> UI
+    UI <--> API
+    API <--> DB
+    JOBS <--> DB
+    RSS & CVE --> JOBS
+    CT --> CERTSTREAM --> JOBS
+    WEB --> SEARX --> JOBS
+    JOBS --> SHOTS
+    JOBS --> LLM --> AI
+    JOBS --> CONN
+    API --> CONN
+    CONN --> HIVE & MISP & CHAT & MAIL
+```
+
+Watcher's modular architecture ensures scalability, reliability, and easy integration with your existing security stack. Everything runs in one Django process, scheduler included: no Celery, no Redis.
+
 ## Works with your tools
 
 - **AI**: OpenAI, Anthropic, Gemini, Ollama or any OpenAI-compatible endpoint, with a default and a fallback order; a small local model answers when none does.

@@ -71,6 +71,15 @@ describe('Activity', () => {
     cy.get('[data-testid="event-feed"]').should('not.contain', 'empty');
   });
 
+  it('shows the Watcher logo for an action of the system, and the person for the others', () => {
+    const bySystem = event(41, { username: 'system', first_name: '', last_name: '', user: null, action: 'updated', action_label: 'Updated', object_repr: 'expired.example' });
+    cy.intercept('GET', '/api/timeline/events/feed/*', { statusCode: 200, body: { next: null, previous: null, results: [bySystem, event(42, { object_repr: 'by-hand.example' })] } });
+    cy.reload();
+    cy.get('[data-testid="event-feed"]', { timeout: 20000 }).should('contain', 'Watcher').and('contain', 'Ana Lyst');
+    cy.get('[data-testid="event-feed"] img[alt="Watcher"]').should('have.length', 1).and('have.attr', 'src', '/static/img/round-logo-fav.png');
+    cy.get('[data-testid="event-feed"] [data-testid="SmartToyOutlinedIcon"]').should('not.exist');
+  });
+
   it('shows the summary counters', () => {
     cy.contains('Changes today').parent().should('contain', '6');
     cy.contains('Contributors - 7 days').parent().should('contain', '3');
