@@ -19,7 +19,7 @@ from .models import JobRun, LegitimateDomain, PendingAction, Screenshot
 from .utils import job_log, registration_actions
 from .core import capture_failure_message, screenshots_configured, take_screenshot_result
 from .serializers import LegitimateDomainSerializer, PendingActionSerializer, ScreenshotSerializer
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404
 
 logger = logging.getLogger(__name__)
@@ -657,3 +657,19 @@ class ScheduledJobsView(APIView):
             })
         jobs.sort(key=lambda j: (j['module'], j['label']))
         return Response({'jobs': jobs})
+
+
+def health(request):
+    """
+    The health check of Docker: 200 while Watcher works, 503 when its database or its jobs are gone.
+
+    Public and minimal on purpose (a status and a count, no detail): the problems themselves are in the bell.
+    """
+    try:
+        problems = PendingAction.objects.filter(action_type='health_issue', status='pending').count()
+        database = True
+    except Exception:
+        problems, database = 0, False
+    if not database or not job_log.schedulers_running():
+        return JsonResponse({'status': 'down', 'problems': problems}, status=503)
+    return JsonResponse({'status': 'degraded' if problems else 'ok', 'problems': problems})

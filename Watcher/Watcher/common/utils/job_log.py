@@ -79,6 +79,11 @@ def scheduled_jobs():
     return [job for scheduler in _schedulers for job in scheduler.get_jobs()]
 
 
+def schedulers_running():
+    """True when every scheduler that was registered is alive: the jobs of Watcher run in the web process."""
+    return bool(_schedulers) and all(scheduler.running for scheduler in _schedulers)
+
+
 def running_jobs():
     """{key: when it started} of the jobs running now."""
     with _running_lock:

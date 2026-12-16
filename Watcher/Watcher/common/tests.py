@@ -1694,6 +1694,12 @@ class HealthCheckFilterTest(SimpleTestCase):
         from common.access_log import HealthCheckFilter
         self.assertTrue(HealthCheckFilter().filter(self._record(self.HEALTH_LINE, '172.21.0.1')))
 
+    def test_the_health_point_of_watcher_is_dropped_like_the_home_page(self):
+        from common.access_log import HealthCheckFilter
+        line = '"GET /api/common/health/ HTTP/1.1" 200 33'
+        self.assertFalse(HealthCheckFilter().filter(self._record(line)))
+        self.assertTrue(HealthCheckFilter().filter(self._record(line, '172.21.0.1')))
+
     def test_another_request_from_the_container_is_kept(self):
         from common.access_log import HealthCheckFilter
         self.assertTrue(HealthCheckFilter().filter(self._record('"GET /api/auth/user HTTP/1.1" 200 214')))
@@ -4866,7 +4872,7 @@ class WatcherHealthTest(TestCase):
         slack = self.enterContext(patch('common.utils.send_slack_messages.send_slack_message'))
         email = self.enterContext(patch('common.utils.send_email_notifications.send_email_notifications'))
         self._events('slack', 3)
-        with patch.object(self.job_log, 'scheduled_jobs', return_value=[]):
+        with patch.object(self.job_log, 'scheduled_jobs', return_value=[]), patch.object(self.health, 'CHECKS', self.health.CHECKS[:3]):
             self.health.run_health_checks(self.now)
         self.assertEqual(PendingAction.objects.filter(action_type='health_issue').count(), 1)  # still in the bell
         slack.assert_not_called()
@@ -4877,6 +4883,113 @@ class WatcherHealthTest(TestCase):
         with patch.object(self.health, 'CHECKS', (('jobs', broken), ('ai', self.health.check_ai))):
             problems, ran = self.health.collect(self.now)
         self.assertEqual((problems, ran), ({}, {'ai'}))
+
+    def _certstream(self, last=None, paused=False):
+        from dns_finder import certstream_client
+        self.enterContext(patch.object(certstream_client, 'last_certificate_at', last))
+        self.enterContext(patch('connectors.core.is_paused', side_effect=lambda cid: paused and cid == 'certstream'))
+
+    def test_certstream_silent_for_fifteen_minutes_is_a_problem(self):
+        self._certstream(last=self.now - timedelta(minutes=14))
+        self.assertEqual(self.health.check_certstream(self.now), [])
+        self._certstream(last=self.now - timedelta(minutes=16))
+        problem = self.health.check_certstream(self.now)[0]
+        self.assertEqual(problem.key, 'certstream_silent')
+        self.assertIn('16 min', problem.detail)
+
+    def test_certstream_that_never_spoke_counts_from_the_start_and_a_pause_is_no_problem(self):
+        self._certstream(last=None)
+        self.assertEqual(len(self.health.check_certstream(self.now)), 1)  # started 10 days ago, nothing since
+        with patch.object(self.health, 'STARTED', self.now - timedelta(minutes=3)):
+            self.assertEqual(self.health.check_certstream(self.now), [])
+        self._certstream(last=None, paused=True)
+        self.assertEqual(self.health.check_certstream(self.now), [])
+
+    def _runs(self, key, counts_list):
+        from common.models import JobRun
+        for i, counts in enumerate(counts_list):
+            JobRun.objects.create(job=key, label=key, started_at=self.now - timedelta(hours=i), duration=1, counts=counts)
+
+    def test_rdap_that_answers_nothing_three_runs_in_a_row(self):
+        key = self.health.RDAP_JOBS[0][0]
+        self._runs(key, [{'errors': 4}, {'errors': 2}, {'errors': 9}])
+        self.assertEqual([p.key for p in self.health.check_rdap(self.now)], [f'rdap_failing:{key}'])
+
+    def test_rdap_with_one_answer_or_too_few_runs_is_fine(self):
+        key, other = self.health.RDAP_JOBS[0][0], self.health.RDAP_JOBS[1][0]
+        self._runs(key, [{'errors': 4}, {'errors': 2, 'via_rdap': 1}, {'errors': 9}])
+        self._runs(other, [{'errors': 4}, {'errors': 2}])
+        self.assertEqual(self.health.check_rdap(self.now), [])
+
+    def test_no_new_article_for_a_day_is_a_problem(self):
+        from threats_watcher.models import PostUrl, Source
+        self.assertEqual(self.health.check_rss(self.now), [])  # no source: nothing to wait for
+        Source.objects.create(url='https://feed1.example/rss')
+        Source.objects.create(url='https://feed2.example/rss', failing_since=self.now - timedelta(days=2))
+        PostUrl.objects.create(url='https://feed1.example/a', created_at=self.now - timedelta(hours=23))
+        self.assertEqual(self.health.check_rss(self.now), [])
+        PostUrl.objects.update(created_at=self.now - timedelta(hours=30))
+        problem = self.health.check_rss(self.now)[0]
+        self.assertEqual(problem.key, 'rss_stalled')
+        self.assertIn('1 of 2 sources are failing', problem.detail)
+
+    def test_a_restart_does_not_make_the_rss_silent(self):
+        from threats_watcher.models import Source
+        Source.objects.create(url='https://feed1.example/rss')
+        with patch.object(self.health, 'STARTED', self.now - timedelta(hours=2)):
+            self.assertEqual(self.health.check_rss(self.now), [])
+
+    def test_the_dangling_recheck_that_never_catches_up(self):
+        self._runs(self.health.DANGLING_JOB, [{'left_for_next_run': 40}, {'left_for_next_run': 35}, {'left_for_next_run': 30}])
+        self.assertEqual([p.key for p in self.health.check_dangling(self.now)], ['dangling_backlog'])
+
+    def test_the_dangling_recheck_that_catches_up_or_finishes_is_fine(self):
+        from common.models import JobRun
+        self._runs(self.health.DANGLING_JOB, [{'left_for_next_run': 10}, {'left_for_next_run': 20}, {'left_for_next_run': 30}])
+        self.assertEqual(self.health.check_dangling(self.now), [])
+        JobRun.objects.all().delete()
+        self._runs(self.health.DANGLING_JOB, [{'left_for_next_run': 0}, {'left_for_next_run': 20}, {'left_for_next_run': 30}])
+        self.assertEqual(self.health.check_dangling(self.now), [])
+
+    def test_every_kind_of_problem_has_the_check_that_resolves_it(self):
+        names = {name for name, _ in self.health.CHECKS}
+        self.assertEqual(set(self.health._CHECK_OF_KIND.values()), names)
+
+    def test_the_new_problems_resolve_after_two_green_checks(self):
+        from common.models import PendingAction
+        problem = self.health.Problem('certstream_silent', 'certstream_silent', 'CertStream sends nothing', 'x')
+        self._reconcile([problem])
+        self._reconcile([], minutes=10, ran=('certstream',))
+        self._reconcile([], minutes=20, ran=('certstream',))
+        self.assertEqual(PendingAction.objects.get().status, 'approved')
+
+    def test_the_test_for_the_listener_records_the_last_certificate(self):
+        from dns_finder import certstream_client
+        client = certstream_client.CertStreamClient(url='ws://127.0.0.1:1/')
+        with patch.object(certstream_client, 'last_certificate_at', None):
+            client._on_message(None, '{"message_type": "heartbeat"}')
+            self.assertIsNone(certstream_client.last_certificate_at)
+            client._on_message(None, '{"message_type": "certificate_update", "data": {}}')
+            self.assertLess(timezone.now() - certstream_client.last_certificate_at, timedelta(seconds=5))
+
+    def test_the_health_point_of_docker(self):
+        from common.models import PendingAction
+        with patch.object(self.job_log, 'schedulers_running', return_value=True):
+            response = self.client.get('/api/common/health/')
+            self.assertEqual((response.status_code, response.json()), (200, {'status': 'ok', 'problems': 0}))
+            PendingAction.objects.create(action_type='health_issue', title='T', description='D', metadata={'key': 'k'})
+            self.assertEqual(self.client.get('/api/common/health/').json(), {'status': 'degraded', 'problems': 1})
+        with patch.object(self.job_log, 'schedulers_running', return_value=False):
+            response = self.client.get('/api/common/health/')
+            self.assertEqual((response.status_code, response.json()['status']), (503, 'down'))
+
+    def test_the_health_point_gives_no_detail_and_needs_no_login(self):
+        from common.models import PendingAction
+        PendingAction.objects.create(action_type='health_issue', title='Secret job is late', description='D', metadata={'key': 'k'})
+        with patch.object(self.job_log, 'schedulers_running', return_value=True):
+            response = self.client.get('/api/common/health/')
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('Secret', response.content.decode())
 
     def test_the_job_is_scheduled_every_ten_minutes_once_at_a_time(self):
         from apscheduler.schedulers.background import BackgroundScheduler

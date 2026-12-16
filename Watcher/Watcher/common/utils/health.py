@@ -27,6 +27,11 @@ GREEN_TO_RESOLVE = 2
 REMIND_AFTER = timedelta(hours=24)
 EVENT_WINDOW = timedelta(hours=24)  # a connector whose last events are older than this is not reported
 STARTED = timezone.now()  # a restart is not a late job: the clock of a job starts here at the earliest
+CERTSTREAM_SILENCE = timedelta(minutes=15)  # the stream sends many certificates a second: this long without one is a break
+RSS_SILENCE = timedelta(hours=24)  # no new article from any source
+RDAP_JOBS = (('common.update_legitimate_domains_rdap_data', 'RDAP of the legitimate domains'),
+             ('site_monitoring.update_site_monitoring_rdap_data', 'RDAP of the monitored sites'))
+DANGLING_JOB = 'dns_finder.recheck_dangling_subdomains'
 
 Problem = namedtuple('Problem', 'key kind title detail connector', defaults=(None,))
 
@@ -117,7 +122,63 @@ def check_ai(now):
     return []
 
 
-CHECKS = (('jobs', check_jobs), ('connectors', check_connectors), ('ai', check_ai))
+def check_certstream(now):
+    """The CertStream listener has received no certificate for 15 minutes (a paused connector is not a problem)."""
+    from connectors.core import is_paused
+    from dns_finder import certstream_client
+    if is_paused('certstream'):
+        return []
+    last = certstream_client.last_certificate_at
+    reference = max(last, STARTED) if last else STARTED
+    if now - reference > CERTSTREAM_SILENCE:
+        return [Problem('certstream_silent', 'certstream_silent', "CertStream sends nothing",
+                        f"No certificate received for {_human(now - reference)}: the suspicious-domain watch by certificates is blind.")]
+    return []
+
+
+def _last_runs(key):
+    from common.models import JobRun
+    return list(JobRun.objects.filter(job=key).order_by('-started_at', '-id')[:FAIL_STREAK])
+
+
+def check_rdap(now):
+    """The last runs of a RDAP lookup job got no answer at all: every lookup ended in an error."""
+    problems = []
+    for key, label in RDAP_JOBS:
+        runs = _last_runs(key)
+        if len(runs) == FAIL_STREAK and all((r.counts or {}).get('errors', 0) > 0 and not (r.counts or {}).get('via_rdap', 0) for r in runs):
+            problems.append(Problem(f'rdap_failing:{key}', 'rdap_failing', f"{label} gets no answer",
+                                    f"In its last {FAIL_STREAK} runs every lookup failed: expiry dates and registrars are not updated."))
+    return problems
+
+
+def check_rss(now):
+    """No new article for a day while sources exist: every feed is failing, or the collection is stuck."""
+    from threats_watcher.models import PostUrl, Source
+    total = Source.objects.count()
+    if not total:
+        return []
+    newest = PostUrl.objects.order_by('-created_at').values_list('created_at', flat=True).first()
+    reference = max(newest, STARTED) if newest else STARTED
+    if now - reference <= RSS_SILENCE:
+        return []
+    failing = Source.objects.filter(failing_since__isnull=False).count()
+    return [Problem('rss_stalled', 'rss_stalled', "No new article",
+                    f"None for {_human(now - reference)}; {failing} of {total} sources are failing.")]
+
+
+def check_dangling(now):
+    """The Dangling DNS re-check stops on its time budget three runs in a row, without catching up."""
+    runs = _last_runs(DANGLING_JOB)
+    left = [(r.counts or {}).get('left_for_next_run', 0) for r in runs]
+    if len(runs) == FAIL_STREAK and all(n > 0 for n in left) and left[0] >= left[-1]:
+        return [Problem('dangling_backlog', 'dangling_backlog', "Dangling DNS re-check does not catch up",
+                        f"{left[0]} alerts are still left after its time budget, for {FAIL_STREAK} runs in a row: raise DANGLING_RECHECK_MAX_MINUTES.")]
+    return []
+
+
+CHECKS = (('jobs', check_jobs), ('connectors', check_connectors), ('ai', check_ai), ('certstream', check_certstream),
+          ('rdap', check_rdap), ('rss', check_rss), ('dangling', check_dangling))
 
 
 def collect(now):
@@ -134,7 +195,8 @@ def collect(now):
     return problems, ran
 
 
-_CHECK_OF_KIND = {'job_late': 'jobs', 'job_failing': 'jobs', 'connector_failing': 'connectors', 'ai_unavailable': 'ai'}
+_CHECK_OF_KIND = {'job_late': 'jobs', 'job_failing': 'jobs', 'connector_failing': 'connectors', 'ai_unavailable': 'ai',
+                  'certstream_silent': 'certstream', 'rdap_failing': 'rdap', 'rss_stalled': 'rss', 'dangling_backlog': 'dangling'}
 
 
 def _parse(value):
