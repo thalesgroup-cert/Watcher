@@ -192,6 +192,11 @@ export function ThreatsTab() {
     };
     const answerTheHive = (create: boolean, note: string) => {
         if (!prompt) return;
+        // Asked from the sheet, with no status change: No leaves things as they are
+        if (!create && prompt.kind === 'one' && prompt.status === prompt.threat.status) {
+            setPrompt(null);
+            return;
+        }
         setAnswering(true);
         const done = () => {
             setAnswering(false);
@@ -353,6 +358,7 @@ export function ThreatsTab() {
                 onNavigate={open}
                 pending={setStatus.isPending || checking}
                 onSetStatus={canChange ? changeStatus : undefined}
+                onSendTheHive={canChange ? (t, preview, hasTicket) => (hasTicket ? applyStatus(t, t.status, true) : setPrompt({ kind: 'one', threat: t, status: t.status, preview })) : undefined}
                 onEdit={canChange ? setEditing : undefined}
                 exports={exports}
                 onExport={(threat, target) => setExporting({ threat, target })}

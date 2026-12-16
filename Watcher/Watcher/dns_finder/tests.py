@@ -1913,6 +1913,28 @@ class ManualTheHiveAlertTest(APITestCase):
         # TheHive 5 shows an alert at /alerts/<id>/details
         self.assertEqual(body['thehive']['url'], 'https://thehive.example/alerts/~new/details')
 
+    def test_sending_from_the_sheet_creates_the_alert_without_changing_the_status(self):
+        alert = self._alert('evil-corp.example', status=Alert.STATUS_SUSPECTED)
+        body = self._patch(alert, status=Alert.STATUS_SUSPECTED).json()
+        self.assertEqual(body['thehive']['action'], 'created')
+        alert.refresh_from_db()
+        self.assertEqual(alert.status, Alert.STATUS_SUSPECTED)
+
+    def test_sending_again_from_the_sheet_comments_the_ticket(self):
+        alert = self._alert('evil-corp.example', status=Alert.STATUS_SUSPECTED)
+        self.m['by_observable'].return_value = ('alert', {'_id': '~5'})
+        body = self._patch(alert, status=Alert.STATUS_SUSPECTED).json()
+        self.assertEqual(body['thehive']['action'], 'commented')
+        self.assertFalse(self.m['create'].called)
+        self.assertIn('sent again', self.m['comment'].call_args.args[2])
+
+    def test_the_same_status_without_the_ask_or_with_a_pending_alert_sends_nothing(self):
+        alert = self._alert('evil-corp.example', status=Alert.STATUS_SUSPECTED)
+        self.assertNotIn('thehive', self._patch(alert, status=Alert.STATUS_SUSPECTED, create=False).json())
+        pending = self._alert('other.example')
+        self.assertNotIn('thehive', self._patch(pending, status=Alert.STATUS_PENDING).json())
+        self.assertFalse(self.m['create'].called)
+
     def test_a_commented_ticket_comes_with_its_link_too(self):
         alert = self._alert('evil-corp.example')
         self.m['by_observable'].return_value = ('case', {'_id': '~12'})

@@ -1,4 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { theHiveLabel } from '../../ui/TheHiveLink';
 import { queryClient } from '../../api/queryClient';
 import { notifyItemError, notifySuccess } from '../../lib/notify';
 import { toast } from '../../lib/toast';
@@ -86,7 +87,7 @@ const threatTargets = (t: Threat): [string, number][] => [
 /** What TheHive did after the status change, when the analyst asked for an alert: said once, in a few words. */
 function reportTheHive(outcome?: TheHiveOutcome) {
     if (outcome?.action === 'created') {
-        if (outcome.url && /^https?:\/\//.test(outcome.url)) toast.successLink('TheHive alert created.', 'Open in TheHive', outcome.url);
+        if (outcome.url && /^https?:\/\//.test(outcome.url)) toast.successLink('TheHive alert created.', theHiveLabel(outcome.url) ?? 'Open in TheHive', outcome.url);
         else notifySuccess('TheHive alert created.');
     }
     if (outcome?.action === 'failed') toast.error(`TheHive alert not created: ${outcome.message.replace(/\.$/, '')}. The status was saved.`);

@@ -687,7 +687,10 @@ def manual_thehive_update(alert, old_status, new_status, username, create=False,
     cfg = get_thehive_config()
     if not cfg.get('url') or not cfg.get('key') or is_paused('thehive'):
         return {'action': 'none', 'message': 'TheHive is off.'}
-    comment = f"Watcher: status set to {_status_label(new_status)} by {username} (was {_status_label(old_status)})."
+    if old_status == new_status:
+        comment = f"Watcher: sent again by {username}, status {_status_label(new_status)}."
+    else:
+        comment = f"Watcher: status set to {_status_label(new_status)} by {username} (was {_status_label(old_status)})."
     try:
         lookup = find_thehive_ticket(alert, cfg['url'], cfg['key'])
         if lookup.item:

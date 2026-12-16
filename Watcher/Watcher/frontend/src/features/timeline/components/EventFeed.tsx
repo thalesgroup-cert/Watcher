@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Box, Button, Chip, Collapse, Link, Stack, Tooltip, Typography } from '@mui/material';
 import ExpandLess from '@mui/icons-material/ExpandLess';
 import ExpandMore from '@mui/icons-material/ExpandMore';
+import { TheHiveLink } from '../../../ui/TheHiveLink';
 import { actionMeta, fieldLabel, isTheHiveCreation, moduleOf, objectNoun } from '../catalog';
 import { actorName, buildFeed, countByType, formatDateTime, relativeTime } from '../format';
 import type { TimelineEvent } from '../types';
@@ -59,14 +60,10 @@ function TheHiveDetails({ diff }: { diff: TimelineEvent['diff'] }) {
     if (!link && !note) return null;
     return (
         <Stack spacing={0.25} sx={{ mt: 0.5 }}>
-            {/^https?:\/\//.test(link) && (
-                <Link href={link} target="_blank" rel="noopener noreferrer" variant="body2">
-                    Open in TheHive
-                </Link>
-            )}
+            {/^https?:\/\//.test(link) && <TheHiveLink url={link} />}
             {note && (
-                <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }} data-testid="thehive-note">
-                    Note: {note}
+                <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere', fontStyle: 'italic', borderLeft: 2, borderColor: 'divider', pl: 1 }} data-testid="thehive-note">
+                    {note}
                 </Typography>
             )}
         </Stack>

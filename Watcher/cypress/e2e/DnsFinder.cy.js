@@ -230,7 +230,7 @@ describe('DNS threats', () => {
       cy.wait('@check');
       cy.contains('[role="dialog"]', 'Create a TheHive alert').contains('button', 'Create').click();
       cy.wait('@status');
-      cy.contains('a', 'Open in TheHive').should('have.attr', 'href', 'https://thehive.example/alerts/~42/details').and('have.attr', 'target', '_blank');
+      cy.contains('a', 'Alert #42').should('have.attr', 'href', 'https://thehive.example/alerts/~42/details').and('have.attr', 'target', '_blank');
     });
 
     it('shows what TheHive does for each alert of a selection once it is done', () => {
@@ -261,18 +261,61 @@ describe('DNS threats', () => {
       check([{ id: 1, ticket: { type: 'alert', id: '~42', url: 'https://thehive.example/alerts/~42/details' }, can_create: false, reason: 'A TheHive ticket exists' }]);
       cy.get('[data-testid="threat-row"]').first().click();
       cy.wait('@check').its('request.body').should('deep.equal', { ids: [1] });
-      cy.get('[data-testid="thehive-indicator"]').should('contain', 'TheHive: alert #42').find('a').should('have.attr', 'href', 'https://thehive.example/alerts/~42/details');
+      cy.get('[data-testid="thehive-indicator"]').should('contain', 'Alert #42').find('a').should('have.attr', 'href', 'https://thehive.example/alerts/~42/details');
     });
 
     it('says "no ticket" in the sheet, and nothing when TheHive is off', () => {
       check([NO_TICKET(1)]);
       cy.get('[data-testid="threat-row"]').first().click();
       cy.wait('@check');
-      cy.get('[data-testid="thehive-indicator"]').should('have.text', 'TheHive: no ticket');
+      // A pending alert has nothing to send yet: "Not sent", no logo and no Send link
+      cy.get('[data-testid="thehive-indicator"]').should('have.text', 'Not sent').find('img').should('not.exist');
       check([{ id: 2, ticket: null, can_create: false, reason: 'TheHive is off' }]);
       cy.get('.MuiDrawer-paper button[aria-label="Next threat"]').click();
       cy.wait('@check').its('request.body').should('deep.equal', { ids: [2] });
       cy.get('[data-testid="thehive-indicator"]').should('not.exist');
+    });
+
+    describe('TheHive entry of the Export menu', () => {
+      const openExport = () => cy.get('.MuiDrawer-paper').contains('button', 'Export').click();
+
+      it('sends a suspected alert without ticket, the status kept', () => {
+        check([NO_TICKET(2)]);
+        cy.intercept('PATCH', `${DNS}alert/2/`, { statusCode: 200, body: { thehive: { action: 'created', message: 'TheHive alert created.', url: 'https://thehive.example/alerts/~43/details' } } }).as('send');
+        cy.get('[data-testid="threat-row"]').eq(1).click();
+        cy.wait('@check');
+        cy.get('[data-testid="thehive-indicator"]').should('have.text', 'Not sent');
+        openExport();
+        cy.get('[data-testid="export-thehive"]').should('contain', 'To TheHive').and('contain', 'Create the alert').find('img').should('not.exist');
+        cy.get('[data-testid="export-thehive"]').click();
+        cy.contains('[role="dialog"]', 'Create a TheHive alert').contains('button', 'No').click();
+        cy.get('@send.all').should('have.length', 0);
+        openExport();
+        cy.get('[data-testid="export-thehive"]').click();
+        cy.contains('[role="dialog"]', 'Create a TheHive alert').contains('button', 'Create').click();
+        cy.wait('@send').its('request.body').should('deep.equal', { status: 'suspected', create_thehive_alert: true });
+      });
+
+      it('comments the existing ticket like any export, with no new alert', () => {
+        check([{ id: 2, ticket: { type: 'alert', id: '~42', url: 'https://thehive.example/alerts/~42/details' }, can_create: false, reason: 'A TheHive ticket exists', preview: null }]);
+        cy.intercept('PATCH', `${DNS}alert/2/`, { statusCode: 200, body: { thehive: { action: 'commented', message: 'Ticket commented.', url: 'https://thehive.example/alerts/~42/details' } } }).as('again');
+        cy.get('[data-testid="threat-row"]').eq(1).click();
+        cy.wait('@check');
+        openExport();
+        cy.get('[data-testid="export-thehive"]').should('contain', 'To TheHive').and('contain', 'Already in TheHive (Alert #42)').click();
+        cy.wait('@again').its('request.body').should('deep.equal', { status: 'suspected', create_thehive_alert: true });
+        cy.contains('Create a TheHive alert').should('not.exist');
+      });
+
+      it('is disabled, with a hint, for another status', () => {
+        check([NO_TICKET(1)]);
+        cy.get('[data-testid="threat-row"]').first().click();
+        cy.wait('@check');
+        openExport();
+        cy.get('[data-testid="export-thehive"]').should('have.attr', 'aria-disabled', 'true');
+        cy.get('[data-testid="export-thehive"]').parent().trigger('mouseover');
+        cy.contains('Set Suspected or Confirmed first').should('be.visible');
+      });
     });
 
     it('changes the status only when the answer is No', () => {

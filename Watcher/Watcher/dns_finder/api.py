@@ -236,9 +236,10 @@ class AlertViewSet(BulkActionMixin, viewsets.ModelViewSet):
         super().perform_update(serializer)
         alert = serializer.instance
         self.thehive_result = None
-        if alert.status == old_status:
-            return
         wanted = _as_bool(serializer.initial_data.get('create_thehive_alert'))
+        # "Send to TheHive" from the sheet keeps the status; it only counts when it asks for the alert
+        if alert.status == old_status and not (wanted and alert.status in (alert.STATUS_SUSPECTED, alert.STATUS_CONFIRMED)):
+            return
         create = wanted and self.thehive_created < self.THEHIVE_MAX
         result = manual_thehive_update(alert, old_status, alert.status, self.request.user.get_username(), create=create, note=note)
         if result['action'] == 'created':

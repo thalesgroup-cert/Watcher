@@ -6,7 +6,6 @@ import {
     Chip,
     Divider,
     IconButton,
-    Link,
     ListItemText,
     Menu,
     MenuItem,
@@ -31,8 +30,9 @@ import { parseEventUuids } from '../../misp/MispExportDialog';
 import { ObjectHistory } from '../../timeline/components/ObjectHistory';
 import { dateAgo } from '../../timeline/format';
 import { sourceMeta, STATUSES } from '../catalog';
+import { TheHiveLink } from '../../../ui/TheHiveLink';
 import { ALERT_TYPE, TWISTED_TYPE, useTheHiveTicket, useThreat } from '../hooks';
-import type { Threat, ThreatStatus } from '../types';
+import type { TheHiveCheck, Threat, ThreatStatus } from '../types';
 
 export type ExportTarget = 'misp' | 'legitimate' | 'site';
 
@@ -75,6 +75,8 @@ interface ThreatDrawerProps {
     onNavigate: (threat: Threat) => void;
     /** Omitted when the user cannot change alerts. */
     onSetStatus?: (threat: Threat, status: ThreatStatus) => void;
+    /** Opens the TheHive question for an alert that is suspected or confirmed and has no ticket. */
+    onSendTheHive?: (threat: Threat, preview: TheHiveCheck['preview'], hasTicket: boolean) => void;
     onEdit?: (threat: Threat) => void;
     /** Export targets the user may use. */
     exports: ExportTarget[];
@@ -84,7 +86,7 @@ interface ThreatDrawerProps {
 }
 
 /** One detected domain: what was found, why, what to do with it, and its history (alert + domain merged). */
-export function ThreatDrawer({ open, id, initial, onClose, previous, next, onNavigate, onSetStatus, onEdit, exports, onExport, pending, onAssetClick }: ThreatDrawerProps) {
+export function ThreatDrawer({ open, id, initial, onClose, previous, next, onNavigate, onSetStatus, onSendTheHive, onEdit, exports, onExport, pending, onAssetClick }: ThreatDrawerProps) {
     const { data: threat, error } = useThreat(id, initial);
     const [menu, setMenu] = useState<HTMLElement | null>(null);
     const d = threat?.technical_details;
@@ -96,6 +98,21 @@ export function ThreatDrawer({ open, id, initial, onClose, previous, next, onNav
         setMenu(null);
         if (threat) onExport(threat, target);
     };
+
+    // The TheHive entry of the Export menu: open the ticket, send the alert, or say what to do first
+    const sendable = threat?.status === 'suspected' || threat?.status === 'confirmed';
+    const ticketLabel = hive?.ticket ? `${hive.ticket.type === 'case' ? 'Case' : 'Alert'} ${hive.ticket.id.replace(/^~/, '#')}` : '';
+    let hiveEntry: { primary: string; secondary?: string; hint?: string; disabled?: boolean; onClick?: () => void } | null = null;
+    if (threat && !hiveOff && hive && onSendTheHive) {
+        const ticket = !!hive.ticket;
+        hiveEntry = sendable && (ticket || hive.can_create)
+            ? {
+                primary: 'To TheHive',
+                secondary: ticket ? `Already in TheHive (${ticketLabel}), comment it again` : 'Create the alert, the status stays',
+                onClick: () => { setMenu(null); onSendTheHive(threat, hive.preview, ticket); },
+            }
+            : { primary: 'To TheHive', disabled: true, hint: 'Set Suspected or Confirmed first' };
+    }
 
     return (
         <SideDrawer open={open} onClose={onClose} labelledBy="threat-drawer-title" width={600}>
@@ -165,12 +182,21 @@ export function ThreatDrawer({ open, id, initial, onClose, previous, next, onNav
                                 Edit
                             </Button>
                         )}
-                        {exports.length > 0 && (
+                        {(exports.length > 0 || hiveEntry) && (
                             <>
                                 <Button size="small" variant="outlined" startIcon={<IosShareOutlined />} onClick={(e) => setMenu(e.currentTarget)} aria-haspopup="menu">
                                     Export
                                 </Button>
                                 <Menu anchorEl={menu} open={menu !== null} onClose={() => setMenu(null)}>
+                                    {hiveEntry && (
+                                        <Tooltip title={hiveEntry.hint} disableHoverListener={!hiveEntry.hint} placement="left">
+                                            <span>
+                                                <MenuItem disabled={hiveEntry.disabled} onClick={hiveEntry.onClick} data-testid="export-thehive">
+                                                    <ListItemText primary={hiveEntry.primary} secondary={hiveEntry.secondary} />
+                                                </MenuItem>
+                                            </span>
+                                        </Tooltip>
+                                    )}
                                     {exports.includes('misp') && (
                                         <MenuItem onClick={() => pick('misp')}>
                                             <ListItemText primary="To MISP" secondary={uuids.length ? `Already in ${uuids.length} event${uuids.length === 1 ? '' : 's'}` : 'Share the indicator'} />
@@ -188,22 +214,6 @@ export function ThreatDrawer({ open, id, initial, onClose, previous, next, onNav
                                     )}
                                 </Menu>
                             </>
-                        )}
-                        {!hiveOff && hive && (
-                            <Typography variant="body2" color="text.secondary" data-testid="thehive-indicator">
-                                TheHive:{' '}
-                                {hive.ticket ? (
-                                    hive.ticket.url && /^https?:\/\//.test(hive.ticket.url) ? (
-                                        <Link href={hive.ticket.url} target="_blank" rel="noopener noreferrer">
-                                            {hive.ticket.type} {hive.ticket.id.replace(/^~/, '#')}
-                                        </Link>
-                                    ) : (
-                                        `${hive.ticket.type} ${hive.ticket.id.replace(/^~/, '#')}`
-                                    )
-                                ) : (
-                                    'no ticket'
-                                )}
-                            </Typography>
                         )}
                         {threat.monitored && <Chip size="small" variant="outlined" label="In Website Monitoring" />}
                         {threat.legitimate && <Chip size="small" variant="outlined" color="success" label="Legitimate" />}
@@ -259,6 +269,21 @@ export function ThreatDrawer({ open, id, initial, onClose, previous, next, onNav
                                     ],
                                     ['Last checked', d.last_checked_at && dateAgo(d.last_checked_at)],
                                     ['Detected', dateAgo(threat.created_at)],
+                                    [
+                                        'TheHive',
+                                        !hiveOff && hive && (
+                                            <Box component="span" data-testid="thehive-indicator" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+                                                {hive.ticket ? (
+                                                    <TheHiveLink
+                                                        url={hive.ticket.url ?? ''}
+                                                        label={hive.ticket.url ? undefined : `${hive.ticket.type === 'case' ? 'Case' : 'Alert'} ${hive.ticket.id.replace(/^~/, '#')}`}
+                                                    />
+                                                ) : (
+                                                    <Chip size="small" label="Not sent" />
+                                                )}
+                                            </Box>
+                                        ),
+                                    ],
                                     [
                                         'MISP events',
                                         uuids.length > 0 && (
