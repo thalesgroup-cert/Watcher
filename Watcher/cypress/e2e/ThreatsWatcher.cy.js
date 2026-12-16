@@ -2,7 +2,12 @@
 describe('Threats Watcher', () => {
   const USER = { id: 1, username: 'analyst', first_name: 'Ana', last_name: 'Lyst', email: '', is_superuser: true, is_staff: false, groups: [], permissions: [] };
   const API = '/api/threats_watcher/';
-  const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString().slice(0, 19);
+  // Written in the local time, with no zone: the page reads such a date as local time, so "today" is the same day for both in any time zone
+  const pad = (n) => String(n).padStart(2, '0');
+  const ago = (minutes) => {
+    const d = new Date(Date.now() - minutes * 60_000);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  };
   const day = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 
   const NAMES = ['lockbit', 'ivanti', 'cve-2026-1234', 'phishing', 'fortinet', 'akira', 'citrix', 'ransomware', 'botnet', 'apt29', 'zero-day', 'exchange'];
