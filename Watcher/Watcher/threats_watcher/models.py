@@ -7,6 +7,7 @@ from django.utils import timezone
 from datetime import timedelta
 from django.contrib.auth.models import User
 from django.contrib.contenttypes.fields import GenericRelation
+import hashlib
 import logging
 
 class Source(models.Model):
@@ -44,16 +45,51 @@ class Source(models.Model):
         return self.url
 
 
+class PostUrlQuerySet(models.QuerySet):
+    def bulk_create(self, objs, *args, **kwargs):
+        objs = list(objs)
+        for obj in objs:
+            obj.url_hash = PostUrl.hash_of(obj.url)
+        return super().bulk_create(objs, *args, **kwargs)
+
+
 class PostUrl(models.Model):
     """
     Stores Post Urls which came from the RSS Feeds.
     Related to severals :model:`threats_watcher.TrendyWord`.
     """
     url = models.URLField(max_length=1000, default="")
+    # A URL is too long for a unique index: its SHA-256 identifies it
+    url_hash = models.CharField(max_length=64, unique=True, editable=False)
     created_at = models.DateTimeField(default=timezone.now)
+
+    objects = PostUrlQuerySet.as_manager()
 
     class Meta:
         ordering = ["-created_at"]
+
+    @staticmethod
+    def hash_of(url):
+        return hashlib.sha256(url.encode('utf-8')).hexdigest()
+
+    def save(self, *args, **kwargs):
+        self.url_hash = self.hash_of(self.url)
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def for_url(cls, url, created_at=None):
+        """
+        The PostUrl of a URL, created when it is new: two jobs that meet on the same URL end up with the same row.
+
+        :param url: The article URL (Str).
+        :param created_at: The publication date, when known (datetime or None).
+        :return: The PostUrl, and whether it was created now.
+        :rtype: tuple
+        """
+        defaults = {'url': url}
+        if created_at:
+            defaults['created_at'] = created_at
+        return cls.objects.get_or_create(url_hash=cls.hash_of(url), defaults=defaults)
 
     def __str__(self):
         return self.url
@@ -64,7 +100,7 @@ class TrendyWord(models.Model):
     Stores a word which came from the results from **threats_watcher/apps.py** Algorithms.
     Related to severals :model:`threats_watcher.PostUrl`.
     """
-    name = models.CharField(max_length=100)
+    name = models.CharField(max_length=100, unique=True)
     occurrences = models.IntegerField(default=1,
                                       help_text="Incremented by one when the same word is found in another post from RSS Feeds.")
     score = models.FloatField(default=0, help_text="Average confidence score from source (1=100%, 2=50%, 3=20%)")
@@ -94,7 +130,7 @@ def cascade_delete_branch(sender, instance, **kwargs):
     for posturl in instance.posturls.all():
         # If posturl is associated to 1 or 0 trendyword, we can remove it
         if TrendyWord.objects.filter(posturls=posturl).count() <= 1:
-            PostUrl.objects.get(url=posturl).delete()
+            posturl.delete()
 
 
 class BannedWord(models.Model):
