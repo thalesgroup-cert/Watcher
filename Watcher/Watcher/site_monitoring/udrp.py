@@ -354,19 +354,15 @@ def _notify_slack(site, domain_sanitized, today, ticket, label, gate=None):
 def _notify_citadel(site, domain_sanitized, today, ticket, label, gate=None):
     from common.utils.send_citadel_messages import send_citadel_message
     from connectors.core import get_citadel_config
-    from connectors.notifications import is_enabled, render_message
+    from connectors.notifications import is_enabled
 
     if not is_enabled('udrp_decision', 'citadel') or _room_skipped('citadel', gate, domain_sanitized):
         return
 
-    formatted_body = render_message('udrp_decision', 'citadel', _udrp_context(domain_sanitized, today, ticket, label, site))
+    from common.core import citadel_content
+
     send_citadel_message(
-        content={
-            'msgtype': 'm.text',
-            'body': formatted_body,
-            'format': 'org.matrix.custom.html',
-            'formatted_body': formatted_body,
-        },
+        content=citadel_content('udrp_decision', _udrp_context(domain_sanitized, today, ticket, label, site)),
         room_id=get_citadel_config()['room_id'],
         app_name='udrp_checker',
     )

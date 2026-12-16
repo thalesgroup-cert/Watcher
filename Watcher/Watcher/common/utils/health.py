@@ -303,9 +303,9 @@ def notify(new, reminded, recovered):
                     send_slack_message(render_message(TYPE_ID, 'slack', ctx), get_slack_config()['channel'], app_name=TYPE_ID)
             elif channel == 'citadel':
                 def send():
-                    body = render_message(TYPE_ID, 'citadel', ctx)
-                    send_citadel_message(content={'msgtype': 'm.text', 'body': body, 'format': 'org.matrix.custom.html',
-                                                  'formatted_body': body}, room_id=get_citadel_config()['room_id'], app_name=TYPE_ID)
+                    from common.core import citadel_content
+                    send_citadel_message(content=citadel_content(TYPE_ID, ctx), room_id=get_citadel_config()['room_id'],
+                                         app_name=TYPE_ID)
             else:
                 def send():
                     recipients = _recipients()

@@ -13,10 +13,13 @@ logger = logging.getLogger('watcher.common')
 
 EXPIRING_DAYS = 30  # the threshold the interface uses for "expiring soon"
 EXPIRING = 'legitimate_domain_expiring'
+EXPIRING_GROUP = 'legitimate_domain_expiring_group'
 REGRESSION = 'legitimate_domain_expiry_regression'
 EXPIRED = 'legitimate_domain_expired'
 
 EXPIRED_WINDOW_DAYS = 30  # an alert is sent from the day after the expiry date to this many days after it
+GROUP_FROM = 3  # more domains than this in one pass: a single grouped message instead of one each
+GROUP_LISTED = 10  # domains named in the grouped message, the closest to expiry first
 EXPIRED_MAX_PER_PASS = 5  # alerts per run of the job: the others wait for the next run, so TheHive is not flooded
 ACTIVE_ONLY_DAYS = 7  # a date passed this long ago while the registry says only "active": renewal is not confirmed
 # Level -> (what the alert says, severity of its TheHive alert). Worse levels come last: one alert per level and date.
@@ -28,6 +31,23 @@ EXPIRED_LEVELS = {
 _RANK = {level: i for i, level in enumerate(EXPIRED_LEVELS, start=1)}
 # Letters only, so that "pending delete", "pendingDelete" and "pending-delete" are the same
 _GRACE_MARKERS = ('redemption', 'pendingdelete', 'pendingrestore', 'renewperiod', 'expired')
+
+
+MAX_REGISTRATION_YEARS = 10  # no registry sells a domain for longer: a date further away is not a real expiry date
+
+
+def implausible_expiry(expiry, today=None):
+    """
+    A stored expiry date no registration can have (a placeholder such as 2108): a registry that says "not registered" while
+    the domain has one contradicts itself, so that answer is not enough to announce that the domain is available.
+
+    :param expiry: Date or None.
+    :param today: Date.
+    :return: True when the date is further away than the longest registration.
+    :rtype: bool
+    """
+    today = today or timezone.now().date()
+    return expiry is not None and (expiry - today).days > 366 * MAX_REGISTRATION_YEARS
 
 
 def _days_text(days):
@@ -134,10 +154,9 @@ def _send(type_id, ctx, domain_name, site=None):
         send_slack_message(render_message(type_id, 'slack', escaped('slack')), get_slack_config()['channel'], app_name=type_id)
 
     def citadel():
-        body = render_message(type_id, 'citadel', escaped('citadel'))
-        send_citadel_message(
-            content={'msgtype': 'm.text', 'body': body, 'format': 'org.matrix.custom.html', 'formatted_body': body},
-            room_id=get_citadel_config()['room_id'], app_name=type_id)
+        from common.core import citadel_content
+        send_citadel_message(content=citadel_content(type_id, escaped('citadel')),
+                             room_id=get_citadel_config()['room_id'], app_name=type_id)
 
     def email():
         recipients = [s.user_rec.email for s in Subscriber.objects.filter(email=True) if s.user_rec.email]
@@ -202,6 +221,49 @@ def _send(type_id, ctx, domain_name, site=None):
     return sent or commented
 
 
+def is_expiring(domain, today):
+    """A domain to tell about: close to expiry, by a date the registry gave lately, and not told for this date yet."""
+    if domain.expiry is None or not domain.expiry_confirmed or domain.expiry_alerted == domain.expiry:
+        return False
+    return 0 <= (domain.expiry - today).days <= EXPIRING_DAYS
+
+
+def expiring_group_context(domains, today):
+    """The grouped message: the domains by days left, the closest first, ten of them named and linked to their page."""
+    ordered = sorted(domains, key=lambda d: (d.expiry, d.domain_name))
+    items = [{'label': d.domain_name.replace('.', '[.]'), 'url': _object_url(f'legitimate_domains?domain={d.pk}'),
+              'detail': f"{_days_text((d.expiry - today).days)} ({d.expiry.isoformat()})"} for d in ordered[:GROUP_LISTED]]
+    more = len(ordered) - len(items)
+    if more > 0:
+        items.append({'label': f'+{more} more', 'url': _details_url(EXPIRING)})
+    return {'domains_number': str(len(ordered)), 'items': items, 'details_url': _details_url(EXPIRING),
+            'object_url': _details_url(EXPIRING)}
+
+
+def notify_expiring_batch(domains, today=None):
+    """
+    Tell about the domains close to expiry found in one pass: one message each, or one for all of them when there are more
+    than `GROUP_FROM - 1` (the first pass after the notification is switched on finds the whole stock at once). A domain is
+    marked as told only when something went out. Returns the number of domains told.
+    """
+    from common.models import LegitimateDomain
+    today = today or timezone.now().date()
+    domains = [d for d in domains if is_expiring(d, today)]
+    if len(domains) < GROUP_FROM:
+        return sum(1 for d in domains if notify_expiring(d, today))
+    try:
+        sent = _send(EXPIRING_GROUP, expiring_group_context(domains, today), f'{len(domains)} domains')
+    except Exception as exc:
+        logger.error("Could not notify that %s legitimate domains expire soon: %s", len(domains), exc)
+        return 0
+    if not sent:
+        return 0
+    for domain in domains:
+        LegitimateDomain.objects.filter(pk=domain.pk).update(expiry_alerted=domain.expiry)
+        domain.expiry_alerted = domain.expiry
+    return len(domains)
+
+
 def notify_expiring(domain, today=None):
     """
     Tell that a domain is close to expiry, once per expiry date. Only a date the registry gave lately counts: a date typed
@@ -209,9 +271,7 @@ def notify_expiring(domain, today=None):
     """
     from common.models import LegitimateDomain
     today = today or timezone.now().date()
-    if domain.expiry is None or not domain.expiry_confirmed or domain.expiry_alerted == domain.expiry:
-        return False
-    if not 0 <= (domain.expiry - today).days <= EXPIRING_DAYS:
+    if not is_expiring(domain, today):
         return False
     try:
         sent = _send(EXPIRING, expiring_context(domain, today), domain.domain_name)
@@ -226,13 +286,24 @@ def notify_expiring(domain, today=None):
 
 
 def notify_regression(domain, old_expiry, today=None):
-    """Tell that the registry moved the expiry date of a domain earlier (twice the same answer). True when sent."""
+    """
+    Tell that the registry moved the expiry date of a domain earlier (twice the same answer). Only a date that is strictly
+    earlier is news. The message also says how close the domain is, so it stands for the "close to expiry" one of this date.
+    True when sent.
+    """
+    from common.models import LegitimateDomain
     today = today or timezone.now().date()
+    if domain.expiry is None or old_expiry is None or not domain.expiry < old_expiry:
+        return False
     try:
-        return _send(REGRESSION, regression_context(domain, old_expiry, today), domain.domain_name)
+        sent = _send(REGRESSION, regression_context(domain, old_expiry, today), domain.domain_name)
     except Exception as exc:
         logger.error("Could not notify the earlier expiry date of %s: %s", domain.domain_name, exc)
         return False
+    if sent and 0 <= (domain.expiry - today).days <= EXPIRING_DAYS:
+        LegitimateDomain.objects.filter(pk=domain.pk).update(expiry_alerted=domain.expiry)
+        domain.expiry_alerted = domain.expiry
+    return sent
 
 
 SITE_EXPIRING = 'site_domain_expiring'
@@ -352,6 +423,7 @@ def expired_context(domain, level, today, statuses=(), registrar=''):
         'expiry': domain.expiry.isoformat(), 'days_since': str(_days_since_expiry(domain, today)),
         'rdap_status': status_text, 'registrar': registrar or '', 'source': domain.expiry_source or 'manual',
         'checked': _checked_text(domain), 'created_by': AUTOMATIC_CREATOR, 'details_url': _details_url(EXPIRED),
+        'gravity_dot': {'passed': '🟡 ', 'expired': '🟠 ', 'available': '🔴 '}[level],
         'object_url': _object_url(f'legitimate_domains?domain={domain.pk}'),
     }
 

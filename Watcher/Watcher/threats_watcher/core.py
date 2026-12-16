@@ -884,13 +884,12 @@ def _send_rule_slack(hit):
 def _send_rule_citadel(hit):
     from common.utils.send_citadel_messages import send_citadel_message
     from connectors.core import get_citadel_config
-    from connectors.notifications import is_enabled, render_message
+    from connectors.notifications import is_enabled
 
     if is_enabled(RULE_NOTIFICATION, 'citadel'):
-        body = render_message(RULE_NOTIFICATION, 'citadel', _rule_context(hit, 'citadel'))
-        send_citadel_message(
-            content={'msgtype': 'm.text', 'body': body, 'format': 'org.matrix.custom.html', 'formatted_body': body},
-            room_id=get_citadel_config()['room_id'], app_name='keyword_rules')
+        from common.core import citadel_content
+        send_citadel_message(content=citadel_content(RULE_NOTIFICATION, _rule_context(hit, 'citadel')),
+                             room_id=get_citadel_config()['room_id'], app_name='keyword_rules')
 
 
 def _send_rule_email(hit):

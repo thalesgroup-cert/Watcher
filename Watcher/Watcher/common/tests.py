@@ -1313,7 +1313,7 @@ class ChatMessagesTest(TestCase):
                    new_mx_records=None, old_mx_records=None, new_ip_second=None, old_ip_second=None,
                    new_mail_A_record_ip=None, old_mail_A_record_ip=None, new_server_banner=None, old_server_banner=None,
                    new_x_powered_by=None, old_x_powered_by=None, new_registrar=None, old_registrar=None,
-                   new_expiry_date=None, old_expiry_date=None)
+                   new_expiry_date=None, old_expiry_date=None, new_ssl_expiry=None, old_ssl_expiry=None)
         message = render_text(get_type('website_monitoring'), 'slack', ctx)
         self.assertIn('• *New IP address:* 203.0.113.7', message)
         self.assertNotIn('None', message)
@@ -1327,9 +1327,9 @@ class ChatMessagesTest(TestCase):
 
     def test_a_citadel_message_is_a_headline_and_a_line_per_fact(self):
         message = render_text(get_type('data_leak'), 'citadel', get_type('data_leak').sample())
-        self.assertTrue(message.startswith("<h4><a href='https://watcher.example.com/#data_leak'>🔔 Data leak detected: example.com</a></h4>"))
+        self.assertTrue(message.startswith("<h4><a href='https://watcher.example.com/#data_leak'>🟠 🔑 Data leak detected: example.com</a></h4>"))
         self.assertNotIn('<table>', message)
-        self.assertIn('<strong>Source</strong>: https://pastebin.com/abc123<br>', message)
+        self.assertIn('<strong>Source</strong>: hxxps://pastebin[.]com/abc123<br>', message)
         self.assertNotIn('Open the leak alert', message)
 
     def test_the_link_goes_to_the_object_when_it_is_known(self):
@@ -1342,7 +1342,7 @@ class ChatMessagesTest(TestCase):
         self.assertNotIn('<table>', content['formatted_body'])
         self.assertNotIn('<', content['body'])
         self.assertIn('Keyword: example.com', content['body'])
-        self.assertIn('Source: https://pastebin.com/abc123', content['body'])
+        self.assertIn('Source: hxxps://pastebin[.]com/abc123', content['body'])
         self.assertNotIn('Incident Alert', content['body'])
 
 
@@ -1352,7 +1352,7 @@ class SendersTest(SimpleTestCase):
     def test_slack_sends_the_text_as_it_is(self, post, _config):
         post.return_value = MagicMock(status_code=200, json=lambda: {'ok': True})
         send_slack_message('hello', 'C1', 'test')
-        self.assertEqual(post.call_args.kwargs['json'], {'channel': 'C1', 'text': 'hello'})
+        self.assertEqual(post.call_args.kwargs['json'], {'channel': 'C1', 'text': 'hello', 'unfurl_links': False, 'unfurl_media': False})
 
     @patch('common.utils.send_slack_messages.get_slack_config', return_value={'token': 't', 'channel': 'C1'})
     @patch('common.utils.send_slack_messages.requests.post')
@@ -3677,6 +3677,130 @@ class ExpiryAlertsInTheJobTest(TestCase):
             self._run((today + timedelta(days=9)).isoformat())
         for name in ('one.example', 'two.example'):
             self.assertIsNotNone(LegitimateDomain.objects.get(domain_name=name).expiry)
+
+
+class ExpiryAlertsOnePerDomainTest(TestCase):
+    """One message per domain and per pass, the bursts told together, and nothing that is not news."""
+
+    def _run(self, rdap_answer, status='ok'):
+        from common.core import update_legitimate_domains_rdap_data
+        with patch('common.core.close_old_connections'), patch('common.utils.rdap.RDAPDiscovery') as rdap:
+            rdap.return_value.status = status
+            rdap.return_value.fetch_rdap_data.return_value = status == 'ok'
+            rdap.return_value.get_expiration_date.return_value = rdap_answer
+            rdap.return_value.get_registration_date.return_value = None
+            rdap.return_value.get_statuses.return_value = ['active']
+            rdap.return_value.get_registrar.return_value = 'Example Registrar'
+            update_legitimate_domains_rdap_data()
+
+    def _in(self, days):
+        from datetime import timedelta
+        return timezone.now().date() + timedelta(days=days)
+
+    def test_an_earlier_date_and_close_to_expiry_in_one_pass_make_one_message(self):
+        domain = LegitimateDomain.objects.create(domain_name='both.example', expiry=self._in(300))
+        earlier = self._in(5).isoformat()
+        with patch('common.utils.expiry_alerts._send', return_value=True) as send:
+            self._run(earlier)
+            self._run(earlier)  # the second answer writes the date: it is both "earlier" and "close to expiry"
+        self.assertEqual([c.args[0] for c in send.call_args_list], ['legitimate_domain_expiry_regression'])
+        # The message stands for the "close to expiry" one of this date: it does not follow on the next pass
+        self.assertEqual(LegitimateDomain.objects.get(pk=domain.pk).expiry_alerted, self._in(5))
+        with patch('common.utils.expiry_alerts._send', return_value=True) as send:
+            self._run(earlier)
+        send.assert_not_called()
+
+    def test_more_than_two_domains_in_one_pass_go_out_as_one_grouped_message(self):
+        for name in ('a', 'b', 'c', 'd'):
+            LegitimateDomain.objects.create(domain_name=f'{name}.example')
+        with patch('common.utils.expiry_alerts._send', return_value=True) as send:
+            self._run(self._in(9).isoformat())
+        self.assertEqual([c.args[0] for c in send.call_args_list], ['legitimate_domain_expiring_group'])
+        ctx = send.call_args.args[1]
+        self.assertEqual(ctx['domains_number'], '4')
+        self.assertEqual(len(ctx['items']), 4)
+        self.assertEqual(LegitimateDomain.objects.filter(expiry_alerted=self._in(9)).count(), 4)
+
+    def test_one_or_two_domains_keep_their_own_message(self):
+        for name in ('a', 'b'):
+            LegitimateDomain.objects.create(domain_name=f'{name}.example')
+        with patch('common.utils.expiry_alerts._send', return_value=True) as send:
+            self._run(self._in(9).isoformat())
+        self.assertEqual([c.args[0] for c in send.call_args_list], ['legitimate_domain_expiring'] * 2)
+
+    def test_a_grouped_message_that_does_not_go_out_leaves_the_domains_to_tell_next_time(self):
+        for name in ('a', 'b', 'c'):
+            LegitimateDomain.objects.create(domain_name=f'{name}.example')
+        with patch('common.utils.expiry_alerts._send', return_value=False):
+            self._run(self._in(9).isoformat())
+        self.assertEqual(LegitimateDomain.objects.filter(expiry_alerted__isnull=False).count(), 0)
+
+    def test_the_group_names_the_ten_closest_and_counts_the_others(self):
+        from common.utils import expiry_alerts
+        domains = [LegitimateDomain.objects.create(domain_name=f'd{n:02d}.example', expiry=self._in(29 - n)) for n in range(13)]
+        ctx = expiry_alerts.expiring_group_context(domains, timezone.now().date())
+        self.assertEqual(ctx['domains_number'], '13')
+        self.assertEqual([item['label'] for item in ctx['items'][:2]], ['d12[.]example', 'd11[.]example'])  # closest first
+        self.assertEqual(len(ctx['items']), 11)
+        self.assertEqual(ctx['items'][-1]['label'], '+3 more')
+        self.assertIn(f'legitimate_domains?domain={domains[12].pk}', ctx['items'][0]['url'])
+
+    def test_a_date_that_is_not_strictly_earlier_is_not_news(self):
+        from common.utils import expiry_alerts
+        domain = LegitimateDomain.objects.create(domain_name='same.example', expiry=self._in(40))
+        for old in (self._in(40), self._in(10)):
+            with patch('common.utils.expiry_alerts._send', return_value=True) as send:
+                self.assertFalse(expiry_alerts.notify_regression(domain, old))
+            send.assert_not_called()
+        with patch('common.utils.expiry_alerts._send', return_value=True):
+            self.assertTrue(expiry_alerts.notify_regression(domain, self._in(100)))
+
+    def test_nothing_is_told_about_a_domain_expired_for_more_than_the_window(self):
+        from common.utils import expiry_alerts
+        today = timezone.now().date()
+        for days in (0, 31, 70):
+            domain = LegitimateDomain(domain_name='late.example', expiry=self._in(-days), expiry_check='ok', expiry_source='RDAP')
+            self.assertIsNone(expiry_alerts.registry_level(domain, ['redemption period'], today), days)
+        domain = LegitimateDomain(domain_name='late.example', expiry=self._in(-3), expiry_check='ok', expiry_source='RDAP')
+        self.assertEqual(expiry_alerts.registry_level(domain, ['redemption period'], today), 'expired')
+
+    def test_not_registered_with_an_expiry_no_registration_can_have_is_not_announced(self):
+        from datetime import date
+        from common.models import PendingAction
+        LegitimateDomain.objects.create(domain_name='gone.example', expiry=date(2108, 6, 25))
+        for _ in range(3):
+            self._run(None, status='not_found')
+        self.assertFalse(PendingAction.objects.filter(action_type='legitimate_domain_lost').exists())
+        self.assertEqual(LegitimateDomain.objects.get(domain_name='gone.example').expiry_check, 'vanished')
+
+    def test_the_longest_registration_sets_what_a_possible_date_is(self):
+        from common.utils import expiry_alerts
+        today = timezone.now().date()
+        self.assertFalse(expiry_alerts.implausible_expiry(None))
+        self.assertFalse(expiry_alerts.implausible_expiry(self._in(365 * 10)))
+        self.assertTrue(expiry_alerts.implausible_expiry(self._in(366 * 10 + 1), today))
+
+
+class ShortenAndDefangTest(SimpleTestCase):
+    def test_a_long_text_is_cut_on_a_whole_word_with_an_ellipsis(self):
+        from common.utils.text import shorten
+        text = 'Remote code execution in the example product allows an attacker to run commands as the service account'
+        cut = shorten(text, 40)
+        self.assertEqual(cut, 'Remote code execution in the example…')
+        self.assertLessEqual(len(cut), 40)
+        self.assertEqual(shorten('Short text', 40), 'Short text')
+        self.assertEqual(shorten('line one\n\nline   two', 40), 'line one line two')
+        self.assertEqual(shorten(None), '')
+
+    def test_a_word_longer_than_the_limit_is_cut_where_it_stands(self):
+        from common.utils.text import shorten
+        self.assertEqual(shorten('x' * 100, 10), 'x' * 9 + '…')
+
+    def test_an_address_is_written_so_that_no_client_follows_it(self):
+        from common.utils.text import defang_url
+        self.assertEqual(defang_url('https://pastebin.example/abc.txt'), 'hxxps://pastebin[.]example/abc[.]txt')
+        self.assertEqual(defang_url('http://a.example'), 'hxxp://a[.]example')
+        self.assertEqual(defang_url(None), '')
 
 
 class RegistrationActionsTest(APITestCase):

@@ -18,6 +18,17 @@ def get_expiring_template(ctx, link_url=None):
     )
 
 
+def get_expiring_group_template(ctx, link_url=None):
+    """Email of several legitimate domains close to expiry, told together."""
+    rows = [(item['label'], item.get('detail')) for item in ctx['items'] if item.get('detail')]
+    return render_email(
+        title="Domains close to expiry",
+        intro=f"{ctx['domains_number']} legitimate domains are about to expire, the closest first. Their dates were confirmed by the registry.",
+        rows=rows,
+        link=link_url or link_to('legitimate_domains'),
+    )
+
+
 def get_expired_template(ctx, link_url=None):
     """Email of a legitimate domain whose expiry date has passed."""
     rows = [

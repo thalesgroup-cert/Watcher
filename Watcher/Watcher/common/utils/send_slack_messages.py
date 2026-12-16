@@ -32,7 +32,8 @@ def send_slack_message(content, channel, app_name, attachments=None):
     }
 
     # Slack shows the time of every message: the text is sent as it is
-    payload = {'channel': channel, 'text': content}
+    # No preview: Slack would fetch the addresses of the message (and show their pictures)
+    payload = {'channel': channel, 'text': content, 'unfurl_links': False, 'unfurl_media': False}
     if attachments:
         payload['attachments'] = attachments
 

@@ -6,7 +6,9 @@ from .utils.send_email_notifications import send_email_notifications
 from django.conf import settings
 from django.utils import timezone
 import re
+from collections import Counter
 from html import unescape
+from urllib.parse import urlsplit
 from site_monitoring.models import Site
 from common.models import LegitimateDomain
 from datetime import datetime  
@@ -24,6 +26,7 @@ from .mail_template.dns_finder_dangling_template import get_dns_finder_dangling_
 from .mail_template.cyber_watch_template import get_cyber_watch_template
 from .utils.send_thehive_alerts import send_thehive_alert
 from .utils import job_log
+from .utils.text import defang_url, shorten
 from .mail_template.base import dns_source
 from .utils.job_log import job_count, logged_job, note_channel, report_channel, reported_notification, run_channel
 from .utils import expiry_alerts, expiry_check, registration_actions
@@ -33,7 +36,7 @@ from .utils.update_thehive import (
 )
 from connectors.core import get_thehive_config, get_slack_config, get_citadel_config
 from connectors.core import record_event
-from connectors.notifications import digest, email_subject, find_type, is_enabled, render_message, render_per_alert, render_thehive_title, thehive_meta
+from connectors.notifications import citadel_html, digest, email_subject, find_type, is_enabled, render_message, render_per_alert, render_thehive_title, thehive_meta
 import tldextract
 from apscheduler.schedulers.background import BackgroundScheduler
 import tzlocal
@@ -254,6 +257,26 @@ def watcher_object_url(app_name, context_data):
     return None
 
 
+def _status_breakdown(alerts):
+    """How many alerts of a group are in each status, the most first: "Pending 70 · Suspected 8". Empty without alerts."""
+    counts = Counter(a.get_status_display() for a in alerts)
+    return ' · '.join(f"{label} {n}" for label, n in counts.most_common())
+
+
+def _source_breakdown(alerts, shown=3):
+    """Where the alerts of a data leak group were found, the most first: "pastebin[.]com 40 · github[.]com 20 · +2 more"."""
+    counts = Counter((urlsplit(a.url).hostname or 'other') for a in alerts)
+    parts = [f"{defang_url(host)} {n}" for host, n in counts.most_common(shown)]
+    rest = len(counts) - shown
+    return ' · '.join(parts + ([f"+{rest} more"] if rest > 0 else []))
+
+
+def _group_items(alerts, label, path, detail, limit=3):
+    """The first alerts of a group as lines of the message: their label, linking to their page in Watcher, and a detail."""
+    base = settings.WATCHER_URL.rstrip('/') + '/#/'
+    return [{'label': label(a), 'url': base + path(a), 'detail': detail(a)} for a in list(alerts)[:limit]]
+
+
 def watcher_word_url(word_id):
     """Link to a trendy word in Watcher (the id, not the text: a word can come back on other days). None without an id."""
     return f"{settings.WATCHER_URL.rstrip('/')}/#/threats_watcher?word={int(word_id)}" if word_id else None
@@ -296,9 +319,10 @@ _SEVERITY_DOT = {'CRITICAL': '🔴', 'HIGH': '🟠', 'MEDIUM': '🟡', 'LOW': '�
 def _cve_title_parts(severity, cvss_score=None):
     """The pieces of a CVE title that exist: a severity or a score the source does not give is left out."""
     severity, cvss_score = _clean(severity), _clean(cvss_score)
-    dot = _SEVERITY_DOT.get(str(severity or '').upper())
+    # A severity the source does not give is shown as information: every title starts with a colour
+    dot = _SEVERITY_DOT.get(str(severity or '').upper(), '🔵')
     return {
-        'severity_dot': f"{dot} " if dot else '',
+        'severity_dot': f"{dot} ",
         'severity_suffix': f" ({severity})" if severity else '',
         'severity_bracket': f" [{severity}]" if severity else '',
         'severity_part': f" | Severity: {severity}" if severity else '',
@@ -826,9 +850,7 @@ def citadel_content(type_id, ctx):
     A Citadel (Matrix) message: the HTML of the notification, and the same text without markup in `body`, which is what
     a client or a notification preview shows when it does not display HTML.
     """
-    # Keep the line breaks of a code block
-    parts = re.split(r'(<pre>.*?</pre>)', render_message(type_id, 'citadel', ctx), flags=re.DOTALL)
-    html = ''.join(p if p.startswith('<pre>') else p.replace('\n', '<br>') for p in parts)
+    html = citadel_html(render_message(type_id, 'citadel', ctx))
     text = re.sub(r'<pre><code[^>]*>', '\n```\n', html)
     text = (text.replace('</code></pre>', '\n```\n').replace('</td><td>', ': ').replace('</tr>', '\n')
             .replace('</h4>', '\n').replace('</p>', '\n').replace('<br>', '\n'))
@@ -1020,6 +1042,7 @@ def dangling_common_data(alert, ntype, created_by=AUTOMATIC_CREATOR, note=None):
         'provider': dns_twisted.provider or 'Unknown',
         'certificate_summary': _certificate_summary(dns_twisted),
         'takeover_status': takeover_status,
+        'gravity_dot': '🔴 ' if takeover_status == 'Confirmed' else '🟠 ',
         'takeover_status_detail': dangling_status_detail(takeover_status, dns_twisted.provider),
         'created_by': created_by,
         'analyst_note': escape_note(note),
@@ -1232,6 +1255,8 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                 'old_registrar': alert_data.get('old_registrar', None),
                 'new_expiry_date': str(alert_data['new_expiry_date']) if alert_data.get('new_expiry_date') else None,
                 'old_expiry_date': str(alert_data['old_expiry_date']) if alert_data.get('old_expiry_date') else None,
+                'new_ssl_expiry': str(alert_data['new_ssl_expiry']) if alert_data.get('new_ssl_expiry') else None,
+                'old_ssl_expiry': str(alert_data['old_ssl_expiry']) if alert_data.get('old_ssl_expiry') else None,
                 'details_url': settings.WATCHER_URL + ntype.url_suffix,
                 'app_name': 'website_monitoring'
             }
@@ -1350,7 +1375,7 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                 cve_id = context_data.get('cve_id', 'N/A')
                 severity = context_data.get('severity', 'N/A')
                 cvss_score = context_data.get('cvss_score', 'N/A')
-                description = context_data.get('description', '')[:300]
+                description = shorten(context_data.get('description'))
                 event_summary = f"CVE {cve_id} - {severity}"
                 common_data = {
                     'cve_id': cve_id,
@@ -1373,6 +1398,7 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                     'cve_id': cve_id,
                     'rule_name': rule_name,
                     'keyword': keyword,
+                    'found_in': context_data.get('found_in', ''),
                     'severity': severity,
                     'notification_type': notification_type,
                     'event_summary': event_summary,
@@ -1392,7 +1418,7 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                     'epss': context_data.get('epss', 'N/A'),
                     'fix_by': context_data.get('fix_by', 'N/A'),
                     'ransomware': context_data.get('ransomware', 'N/A'),
-                    'description': context_data.get('description', '')[:300],
+                    'description': shorten(context_data.get('description')),
                     'notification_type': notification_type,
                     'event_summary': event_summary,
                     'details_url': details_url,
@@ -1428,6 +1454,7 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                     'group_name': group_name,
                     'rule_name': rule_name,
                     'keyword': keyword,
+                    'found_in': context_data.get('found_in', ''),
                     'sector': sector,
                     'country': country,
                     'notification_type': notification_type,
@@ -1555,9 +1582,13 @@ def send_app_specific_notifications_group(app_name, context_data, subscribers):
             if not keyword:
                 return
 
+            alerts = context_data.get('alerts') or []
             common_data = {
                 'alerts_number': alerts_number,
                 'keyword': keyword,
+                'breakdown': _source_breakdown(alerts),
+                'items': _group_items(alerts, lambda a: f"#{a.pk}", lambda a: f"data_leak?alert={a.pk}",
+                                      lambda a: shorten(defang_url(a.url), 60)),
                 'details_url': settings.WATCHER_URL + ntype.url_suffix,
                 'object_url': watcher_object_url(app_name, context_data) or settings.WATCHER_URL + ntype.url_suffix,
                 'app_name': 'data_leak_group'
@@ -1570,9 +1601,13 @@ def send_app_specific_notifications_group(app_name, context_data, subscribers):
             if not dns_monitored or not alerts_number or not dns_monitored.domain_name:
                 return
 
+            alerts = context_data.get('alerts') or []
             common_data = {
                 'alerts_number': alerts_number,
                 'dns_domain_name_sanitized_group': dns_monitored.domain_name.replace('.', '[.]'),
+                'breakdown': _status_breakdown(alerts),
+                'items': _group_items(alerts, lambda a: _defang(a.dns_twisted.domain_name),
+                                      lambda a: f"dns_finder?tab=threats&threat={a.pk}", lambda a: a.get_status_display()),
                 'details_url': settings.WATCHER_URL + ntype.url_suffix,
                 'object_url': watcher_object_url(app_name, context_data) or settings.WATCHER_URL + ntype.url_suffix,
                 'app_name': 'dns_finder_group',
@@ -1705,6 +1740,10 @@ def _record_domain_not_registered(domain):
     if has_subdomain(domain.domain_name):
         job_count('subdomains')
         _record_expiry_check(domain, 'subdomain', answered=False)
+    elif before == 'vanished' and expiry_alerts.implausible_expiry(domain.expiry):
+        # "Not registered" with an expiry date no registration can have: the registry contradicts itself, ask again next pass
+        job_count('contradicted')
+        logger.warning(f"The registry says {domain.domain_name} is not registered, but its expiry date is {domain.expiry}: not announced")
     elif before == 'vanished':
         _record_expiry_check(domain, 'not_registered')
         job_count('lost')
@@ -1727,6 +1766,7 @@ def update_legitimate_domains_rdap_data():
 
     domains = LegitimateDomain.objects.all()
     expired_budget = [expiry_alerts.EXPIRED_MAX_PER_PASS]  # "expired" alerts this run may still send
+    expiring = []  # the domains close to expiry found by this run, told together at its end
 
     for domain in domains:
         try:
@@ -1844,19 +1884,29 @@ def update_legitimate_domains_rdap_data():
                 job_count('updated')
                 logger.info(f"Successfully updated {domain.domain_name}: {', '.join(updated_fields)}")
 
-            # Notifications (off until switched on in Connectors > Notifications): they never stop the job
-            if moved_earlier_from is not None and expiry_alerts.notify_regression(domain, moved_earlier_from):
-                job_count('alerts_regression')
-            if expiry_alerts.notify_expiring(domain):
-                job_count('alerts_expiring')
+            # Notifications (off until switched on in Connectors > Notifications): they never stop the job. One message
+            # per domain and per pass, the most useful: expired, else an earlier date, else close to expiry (grouped
+            # with the other domains of the pass).
             statuses = rdap.get_statuses()
-            if expiry_alerts.notify_expired(domain, expiry_alerts.registry_level(domain, statuses, timezone.now().date()),
-                                            statuses=statuses, registrar=rdap.get_registrar(), budget=expired_budget):
+            told = expiry_alerts.notify_expired(
+                domain, expiry_alerts.registry_level(domain, statuses, timezone.now().date()),
+                statuses=statuses, registrar=rdap.get_registrar(), budget=expired_budget)
+            if told:
                 job_count('alerts_expired')
+            elif moved_earlier_from is not None and expiry_alerts.notify_regression(domain, moved_earlier_from):
+                told = True
+                job_count('alerts_regression')
+            if not told:
+                expiring.append(domain)
 
         except Exception as e:
             job_count('errors')
             logger.error(f"Error processing {domain.domain_name}: {str(e)}")
+
+    try:
+        job_count('alerts_expiring', expiry_alerts.notify_expiring_batch(expiring))
+    except Exception as e:
+        logger.error(f"Could not tell about the legitimate domains close to expiry: {e}")
 
 
 @logged_job("SSL certificate check for monitored sites", logger)

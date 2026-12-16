@@ -520,7 +520,11 @@ def check_dangling_status(dns_twisted):
 
     update = {'last_checked_at': timezone.now()}
     if verdict != 'inconclusive' or candidates:
-        update.update(cname_target=cname_target, provider=provider, http_status_code=http_status_code)
+        update.update(http_status_code=http_status_code)
+        # A later pass that finds no CNAME at all must not erase what an alert was raised on: the target and the provider
+        # stay as the evidence, until a pass finds another target
+        if cname_target or provider:
+            update.update(cname_target=cname_target, provider=provider)
     DnsTwisted.objects.filter(pk=dns_twisted.pk).update(**update)
 
     return verdict
@@ -1104,6 +1108,7 @@ def send_dns_finder_notifications_group(dns_monitored, alerts_number, alerts):
     context_data_group = {
         'dns_monitored': dns_monitored,
         'alerts_number': alerts_number,
+        'alerts': alerts,
     }
 
     send_app_specific_notifications_group('dns_finder_group', context_data_group, subscribers)

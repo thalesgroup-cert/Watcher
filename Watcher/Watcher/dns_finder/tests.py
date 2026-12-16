@@ -651,6 +651,21 @@ class DanglingDnsDetectionTest(TestCase):
         self.assertIsNone(dns_twisted.provider)
 
 
+class DanglingEvidenceKeptTest(TestCase):
+    """A later pass that finds no CNAME does not wipe what the alert showed when it was raised."""
+
+    @patch('dns_finder.core._dns_resolve')
+    def test_cname_and_provider_are_kept_when_a_later_pass_finds_none(self, mock_resolve):
+        from dns_finder.core import check_dangling_status
+        monitored = DnsMonitored.objects.create(domain_name='detect-test.example')
+        twisted = DnsTwisted.objects.create(domain_name='old.detect-test.example', dns_monitored=monitored,
+                                            cname_target='bucket.s3.amazonaws.example', provider='Amazon S3')
+        mock_resolve.side_effect = dns.resolver.NoAnswer()
+        check_dangling_status(twisted)
+        twisted.refresh_from_db()
+        self.assertEqual((twisted.cname_target, twisted.provider), ('bucket.s3.amazonaws.example', 'Amazon S3'))
+
+
 class _FakeCname:
     def __init__(self, target):
         self.target = target

@@ -6,6 +6,8 @@ from typing import Callable
 
 from django.utils import timezone
 
+from common.utils.text import defang_url
+
 from .template import has_value, resolve
 
 CHANNELS = ('slack', 'citadel', 'thehive', 'email')
@@ -63,6 +65,10 @@ class NotificationType:
     thehive_per_alert: Layout | None = None
     # About a monitored website that may have a TheHive case: Slack/Citadel can be kept out of the room once it exists.
     ticket_aware: bool = False
+    # A notification that only exists as the grouped form of another one: until someone sets it, it is on or off like that one.
+    follows: str | None = None
+    # Values from a source nobody vetted (a leak, a feed): defanged on Slack and Citadel, so that no preview visits them.
+    defang: tuple = ()
 
     @property
     def channels(self):
@@ -105,7 +111,9 @@ _ENTITY = re.compile(r'&(?!(?:amp|lt|gt|quot|#\d+|#x[0-9a-fA-F]+);)')
 
 def _safe(channel, text):
     """A label for a link: markup escaped, and what a sender already escaped left as it is."""
-    text = ' '.join(text.split())
+    # A trailing space is kept: it is what separates an emoji from the text that follows it
+    trail = ' ' if text[-1:].isspace() else ''
+    text = ' '.join(text.split()) + trail
     text = _ENTITY.sub('&amp;', text).replace('<', '&lt;').replace('>', '&gt;')
     return text.replace("'", '&#x27;').replace('"', '&quot;') if channel == 'citadel' else text
 
@@ -127,6 +135,17 @@ def _words_block(channel, words):
         count = str(word.get('occurrences') or '')
         if count:
             label += ' : ' + (count if channel == 'slack' else '<strong>' + count + '</strong>')
+        lines.append(('• ' if channel == 'slack' else '') + label)
+    return '\n'.join(lines)
+
+
+def _items_block(channel, items):
+    """One line per item of a grouped message: its label linking to its page in Watcher, then what it adds."""
+    lines = []
+    for item in items:
+        label = link(channel, item.get('url'), _safe(channel, str(item['label'])))
+        if item.get('detail'):
+            label += ' · ' + _safe(channel, str(item['detail']))
         lines.append(('• ' if channel == 'slack' else '') + label)
     return '\n'.join(lines)
 
@@ -157,6 +176,8 @@ def _channel_values(layout, channel, ctx):
         out['health_text'] = _health_block(channel, ctx)
     if ctx.get('words'):
         out['words_list'] = _words_block(channel, ctx['words'])
+    if ctx.get('items'):
+        out['items_list'] = _items_block(channel, ctx['items'])
     if ctx.get('keyword'):
         out['word_part'] = ' · ' + link(channel, ctx.get('word_url'), _safe(channel, str(ctx['keyword'])))
     return out
@@ -166,7 +187,9 @@ def render_text(ntype, channel, ctx, selected=None):
     """Message of a type on a text channel. `selected` are the field ids to show (None: every field)."""
     layout = ntype.layouts[channel]
     # Without a link to the object itself, a message links to the page of its module
-    ctx = {'object_url': ctx.get('details_url'), 'sent_at': stamp(), 'word_part': '', **ctx}
+    ctx = {'object_url': ctx.get('details_url'), 'sent_at': stamp(), 'word_part': '', 'items_list': '', **ctx}
+    if channel in ('slack', 'citadel'):
+        ctx.update({key: defang_url(ctx[key]) for key in ntype.defang if ctx.get(key)})
     ctx.update(_channel_values(layout, channel, ctx))
     ids = ntype.default_fields(channel) if selected is None else selected
     lines = ''.join(f.line(channel) for f in ntype.fields_for(channel)
