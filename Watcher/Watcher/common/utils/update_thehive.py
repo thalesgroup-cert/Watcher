@@ -280,6 +280,19 @@ def update_existing_alert_case(item_type, existing_item, observables, comment, t
         add_comment_to_item(item_type, item_id, comment, thehive_url, api_key)
 
 
+def valid_external_link(link):
+    """
+    The link to Watcher that an alert carries: an absolute http(s) address within the 4096 characters TheHive accepts.
+
+    :param link: The address built from WATCHER_URL, possibly empty or relative (Str or None).
+    :return: The address, or None when TheHive would refuse it.
+    :rtype: str or None
+    """
+    if isinstance(link, str) and link.startswith(('http://', 'https://')) and len(link) <= 4096 and len(link.split('/', 3)) > 2 and link.split('/', 3)[2]:
+        return link
+    return None
+
+
 def create_new_alert(ticket_id, title, description, severity, tlp, pap, tags, app_name, observables, customFields, comment, thehive_url, api_key, parent_domain=None, subdomain=None, external_link=None):
     from common.core import generate_ref
     """
@@ -352,16 +365,23 @@ def create_new_alert(ticket_id, title, description, severity, tlp, pap, tags, ap
             "email-sender": {"string": get_thehive_config()['email_sender']}
         }
     }
-    if external_link:
+    link = valid_external_link(external_link)
+    if link:
         # The way back from the alert to the object in Watcher
-        alert_data["externalLink"] = external_link
+        alert_data["externalLink"] = link
 
     headers = {'Content-Type': 'application/json', 'Authorization': f'Bearer {api_key}'}
     proxies = {"http": None, "https": None}
     url = f"{thehive_url}/api/v1/alert"
 
     try:
-        response = requests.post(url, headers=headers, json=alert_data, verify=get_thehive_config()['verify_ssl'], proxies=proxies)
+        verify = get_thehive_config()['verify_ssl']
+        response = requests.post(url, headers=headers, json=alert_data, verify=verify, proxies=proxies)
+        if link and response.status_code == 400 and "externalLink" in (response.text or ""):
+            # A TheHive that refuses the link must not lose the alert: it is sent again without it
+            logger.warning("TheHive refused the link to Watcher, the alert is sent without it.")
+            alert_data.pop("externalLink")
+            response = requests.post(url, headers=headers, json=alert_data, verify=verify, proxies=proxies)
         response.raise_for_status()
         alert = response.json()
         alert_id = alert.get('_id')

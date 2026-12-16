@@ -2302,6 +2302,55 @@ class NewAlertTest(TestCase):
         self.assertEqual(body['externalLink'], 'https://w.example/#data_leak')
         self.assertEqual(body['sourceRef'], 'REF-1')
 
+    @patch('common.utils.update_thehive.requests.post')
+    def test_an_empty_or_relative_link_is_left_out_and_the_alert_is_sent(self, post):
+        post.return_value.json.return_value = {'_id': '~1'}
+        for link in ('', None, '/#/data_leak', 'ftp://w.example/', 'https://', 'https://w.example/' + 'a' * 4100):
+            post.reset_mock()
+            alert = create_new_alert('REF-1', 'title', 'description', 2, 2, 2, ['Watcher'], 'data_leak', [], None, None,
+                                     'http://thehive', 'key', external_link=link)
+            self.assertIsNotNone(alert)
+            self.assertNotIn('externalLink', post.call_args.kwargs['json'])
+
+    @patch('common.utils.update_thehive.requests.post')
+    def test_a_link_that_thehive_refuses_does_not_lose_the_alert(self, post):
+        refused = MagicMock(status_code=400, text='{"type":"InvalidFormatAttributeError","message":"Invalid format for externalLink"}')
+        accepted = MagicMock(status_code=201)
+        accepted.json.return_value = {'_id': '~1'}
+        bodies = []
+
+        def fake_post(*args, **kwargs):
+            bodies.append(dict(kwargs['json']))
+            return (refused, accepted)[len(bodies) - 1]
+
+        post.side_effect = fake_post
+        alert = create_new_alert('REF-1', 'title', 'description', 2, 2, 2, ['Watcher'], 'data_leak', [], None, None,
+                                 'http://thehive', 'key', external_link='https://w.example/#/data_leak')
+        self.assertEqual(alert, {'_id': '~1'})
+        self.assertEqual(len(bodies), 2)
+        self.assertIn('externalLink', bodies[0])
+        self.assertNotIn('externalLink', bodies[1])
+
+    @patch('common.utils.update_thehive.requests.post')
+    def test_another_400_is_logged_and_not_sent_again(self, post):
+        import requests
+        refused = MagicMock(status_code=400, text='{"message":"Invalid tlp"}')
+        refused.raise_for_status.side_effect = requests.exceptions.HTTPError('400')
+        post.return_value = refused
+        alert = create_new_alert('REF-1', 'title', 'description', 2, 2, 2, ['Watcher'], 'data_leak', [], None, None,
+                                 'http://thehive', 'key', external_link='https://w.example/#/data_leak')
+        self.assertIsNone(alert)
+        self.assertEqual(post.call_count, 1)
+
+    def test_the_link_follows_watcher_url_and_is_dropped_when_it_is_not_set(self):
+        from common.utils.update_thehive import valid_external_link
+        with override_settings(WATCHER_URL='https://watcher.example'):
+            link = watcher_object_url('data_leak', {'alert': SimpleNamespace(pk=7)})
+            self.assertEqual(valid_external_link(link), link)
+            self.assertTrue(link.startswith('https://watcher.example/'))
+        with override_settings(WATCHER_URL=''):
+            self.assertIsNone(valid_external_link(watcher_object_url('data_leak', {'alert': SimpleNamespace(pk=7)})))
+
 
 @override_settings(WATCHER_URL='http://localhost:9002/')
 class ObjectLinkTest(SimpleTestCase):
