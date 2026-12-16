@@ -48,6 +48,7 @@ def serialize_alert(alert, misp_uuid_map=None):
             'corporate_keyword': corporate_keyword,
             'issuer': dns_twisted.issuer,
             'san_list': dns_twisted.san_list,
+            'cert_info': dns_twisted.cert_info,
             'provider': dns_twisted.provider,
             'cname_target': dns_twisted.cname_target,
             'http_status_code': dns_twisted.http_status_code,

@@ -97,6 +97,67 @@ describe('DNS threats', () => {
       });
     });
 
+    describe('certificate', () => {
+      const FP = Array.from({ length: 32 }, () => 'AB').join(':');
+      const day = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 19) + 'Z';
+      const cert = (extra = {}) => ({
+        issuer: 'Example CA', not_before: day(-3), not_after: day(87), validity_days: 90, serial_number: '0A1B2C3D', fingerprint: FP,
+        wildcard: true, san_list: ['old.acme.com', 'www.old.acme.com', 'a.acme.com', 'b.acme.com', 'c.acme.com', 'd.acme.com', 'e.acme.com', 'f.acme.com'],
+        san_count: 8, ct_log: 'Example Log 2026', seen: day(-3), ...extra,
+      });
+      const open = (info) => {
+        cy.intercept('GET', `${DNS}threats_monitored/3/`, { statusCode: 200, body: { ...THREATS[2], technical_details: { ...THREATS[2].technical_details, cert_info: info } } });
+        cy.get('[data-testid="threat-row"]').eq(2).click();
+        cy.get('.MuiDrawer-paper').contains('#threat-drawer-title', 'old.acme.com');
+      };
+
+      it('shows the certificate of a takeover alert, and the issuer it replaced', () => {
+        open({ current: cert(), previous: cert({ issuer: 'Old CA', not_before: day(-95), serial_number: '01' }) });
+        cy.get('.MuiDrawer-paper').within(() => {
+          cy.contains('dt', 'Certificate');
+          cy.contains('dt', 'Issuer').next().should('have.text', 'Example CA · wildcard');
+          cy.contains('dt', 'Issued').next().should('contain', '3 days ago').and('contain', 'valid 90 days');
+          cy.get('[data-testid="cert-issuer-change"]').should('contain', 'Old CA').and('contain', 'until');
+          // The other names, without the domain itself: three, then how many more
+          cy.contains('dt', 'Also on it').next().should('contain', 'www.old.acme.com').and('contain', '+4 more').and('not.contain', 'e.acme.com');
+          // What an analyst rarely needs stays out of the page: it stays in the alert
+          for (const label of ['Serial', 'Fingerprint', 'Seen in', 'Expires', 'Validity', 'Wildcard', 'Details']) cy.contains('dt', label).should('not.exist');
+        });
+      });
+
+      it('does not call a renewal by the same issuer a change', () => {
+        open({ current: cert(), previous: cert({ not_before: day(-95), serial_number: '01' }) });
+        cy.get('.MuiDrawer-paper').contains('dt', 'Issuer');
+        cy.get('[data-testid="cert-issuer-change"]').should('not.exist');
+        cy.contains('dt', 'Previous issuer').should('not.exist');
+      });
+
+      it('hides the lines it knows nothing about', () => {
+        open({ current: { issuer: 'Example CA', san_list: ['old.acme.com'], san_count: 1 }, previous: null });
+        cy.get('.MuiDrawer-paper').within(() => {
+          cy.contains('dt', 'Issuer');
+          for (const label of ['Issued', 'Previous issuer', 'Also on it']) {
+            cy.contains('dt', label).should('not.exist');
+          }
+        });
+      });
+
+      it('shows nothing for an alert with no certificate', () => {
+        cy.get('[data-testid="threat-row"]').eq(0).click();
+        cy.get('.MuiDrawer-paper').contains('#threat-drawer-title', 'acrne-1.com');
+        cy.contains('dt', 'Certificate').should('not.exist');
+      });
+
+      it('shows the issuer and the names of an older keyword alert', () => {
+        cy.get('[data-testid="threat-row"]').eq(1).click();
+        cy.get('.MuiDrawer-paper').within(() => {
+          cy.contains('#threat-drawer-title', 'acme-login.net');
+          cy.contains('dt', 'Issuer').next().should('have.text', "Let's Encrypt");
+          cy.contains('dt', 'Also on it').next().should('contain', 'www.acme-login.net');
+        });
+      });
+    });
+
     it('says nothing about Suspicious for a domain it does not know', () => {
       cy.get('[data-testid="threat-row"]').eq(0).click();
       cy.get('.MuiDrawer-paper').contains('#threat-drawer-title', 'acrne-1.com');

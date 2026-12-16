@@ -3469,3 +3469,172 @@ class PhishingOverviewTest(APITestCase):
         from common.suspicious import SuspiciousUnavailable
         with patch('common.suspicious.is_enabled', return_value=True), patch('common.suspicious.phishing_summary', side_effect=SuspiciousUnavailable('down')):
             self.assertEqual(self.client.get('/api/overview/phishing/').json(), {'enabled': True, 'available': False})
+
+SHA256_A = ':'.join(['AB'] * 32)
+SHA256_B = ':'.join(['CD'] * 32)
+
+
+def cert_message(domain, issuer='Example CA', not_before=1797379200, not_after=1805155200, serial='0A1B2C', sha256=SHA256_A,
+                 names=None, source='Example Log 2026', with_chain=False):
+    """A certificate_update message shaped like the ones of the CertStream server (fictional data)."""
+    leaf = {
+        'subject': {'CN': domain, 'O': 'Example Org'},
+        'issuer': {'O': issuer, 'CN': f'{issuer} Issuing CA'},
+        'all_domains': names if names is not None else [domain],
+        'not_before': not_before, 'not_after': not_after, 'serial_number': serial,
+        'fingerprint': 'AA:' * 19 + 'AA', 'sha1': 'AA:' * 19 + 'AA', 'sha256': sha256,
+    }
+    data = {'leaf_cert': leaf, 'source': {'name': source, 'url': 'https://log.example/2026'}, 'seen': 1797433665.5,
+            'cert_index': 7, 'update_type': 'PrecertLogEntry'}
+    if with_chain:
+        data['chain'] = [{'subject': {'O': 'Chain CA'}}]
+    return {'message_type': 'certificate_update', 'data': data}
+
+
+class CertificateExtractionTest(SimpleTestCase):
+    def test_a_full_message_gives_every_detail(self):
+        from dns_finder.core import extract_certificate_metadata
+        meta = extract_certificate_metadata(cert_message('www.corp.example', names=['www.corp.example', '*.corp.example']))
+        self.assertEqual(meta['issuer'], 'Example CA')
+        self.assertEqual(meta['not_before'], '2026-12-16T00:00:00Z')
+        self.assertEqual(meta['not_after'], '2027-03-16T00:00:00Z')
+        self.assertEqual(meta['validity_days'], 90)
+        self.assertEqual(meta['serial_number'], '0A1B2C')
+        self.assertEqual(meta['fingerprint'], SHA256_A)
+        self.assertTrue(meta['wildcard'])
+        self.assertEqual(meta['san_list'], ['www.corp.example', '*.corp.example'])
+        self.assertEqual(meta['ct_log'], 'Example Log 2026')
+        self.assertTrue(meta['seen'].startswith('2026-12-'))
+
+    def test_the_issuer_of_the_leaf_wins_over_the_chain(self):
+        from dns_finder.core import extract_certificate_metadata
+        self.assertEqual(extract_certificate_metadata(cert_message('a.corp.example', with_chain=True))['issuer'], 'Example CA')
+
+    def test_a_partial_message_leaves_the_rest_empty(self):
+        from dns_finder.core import extract_certificate_metadata
+        meta = extract_certificate_metadata({'data': {'leaf_cert': {'subject': {'CN': 'x.corp.example'}, 'not_before': 'soon'}}})
+        for key in ('issuer', 'not_before', 'not_after', 'validity_days', 'serial_number', 'fingerprint', 'ct_log', 'seen', 'san_list'):
+            self.assertIsNone(meta[key], key)
+        self.assertFalse(meta['wildcard'])
+
+    def test_an_empty_or_odd_message_never_raises(self):
+        from dns_finder.core import extract_certificate_metadata
+        for message in ({}, {'data': None}, {'data': {'leaf_cert': None, 'chain': [None], 'source': 'x'}},
+                        {'data': {'leaf_cert': {'issuer': 'not a dict', 'not_after': None}}}):
+            self.assertIsNone(extract_certificate_metadata(message)['issuer'])
+
+
+class CertificateHelpersTest(SimpleTestCase):
+    def test_the_summary_tells_the_certificate_in_one_line(self):
+        from dns_finder.certificate import summary
+        from dns_finder.core import extract_certificate_metadata, certificate
+        meta = extract_certificate_metadata(cert_message('a.corp.example', names=['a.corp.example'] + [f'n{i}.corp.example' for i in range(7)]))
+        info = {'current': certificate.snapshot(meta), 'previous': {'issuer': 'Old CA'}}
+        line = summary(info, 'a.corp.example')
+        self.assertIn('Issuer Example CA', line)
+        self.assertIn('issued 2026-12-16', line)
+        self.assertIn('expires 2027-03-16 (90 days)', line)
+        self.assertIn('previous issuer Old CA', line)
+        self.assertIn('n0.corp.example', line)
+        self.assertNotIn('other names a.corp.example', line)
+        self.assertIn('(+2)', line)
+        self.assertNotIn('crt.sh', line)
+        self.assertEqual(summary(None), '')
+
+
+class CertificateStorageTest(TestCase):
+    def setUp(self):
+        from dns_finder import core
+        self.core = core
+        DnsMonitored.objects.create(domain_name='corp.example')
+        KeywordMonitored.objects.create(name='corpkw')
+        core.invalidate_monitored_cache()
+
+    def test_a_takeover_candidate_keeps_its_certificate(self):
+        self.core.print_callback(cert_message('old.corp.example'), None)
+        twisted = DnsTwisted.objects.get(domain_name='old.corp.example')
+        self.assertTrue(Alert.objects.filter(dns_twisted=twisted, source=Alert.SOURCE_SUBDOMAIN_TAKEOVER).exists())
+        current = twisted.cert_info['current']
+        self.assertEqual(current['issuer'], 'Example CA')
+        self.assertEqual(current['validity_days'], 90)
+        self.assertEqual(current['ct_log'], 'Example Log 2026')
+        self.assertIsNone(twisted.cert_info['previous'])
+        # The Insights read the issuer of the certificate rows only
+        self.assertIsNone(twisted.issuer)
+
+    def test_a_keyword_domain_keeps_its_certificate_and_its_issuer(self):
+        self.core.print_callback(cert_message('login-corpkw.other.example'), None)
+        twisted = DnsTwisted.objects.get(domain_name='login-corpkw.other.example')
+        self.assertEqual(twisted.issuer, 'Example CA')
+        self.assertEqual(twisted.cert_info['current']['serial_number'], '0A1B2C')
+
+    def test_a_more_recent_certificate_pushes_the_current_one_to_the_previous(self):
+        self.core.print_callback(cert_message('old.corp.example'), None)
+        self.core.print_callback(cert_message('old.corp.example', issuer='Other CA', not_before=1799971200, not_after=1807747200,
+                                              serial='FF01', sha256=SHA256_B), None)
+        info = DnsTwisted.objects.get(domain_name='old.corp.example').cert_info
+        self.assertEqual(info['current']['issuer'], 'Other CA')
+        self.assertEqual(info['previous']['issuer'], 'Example CA')
+        self.assertEqual(info['previous']['serial_number'], '0A1B2C')
+
+    def test_a_keyword_domain_follows_a_new_certificate_too(self):
+        self.core.print_callback(cert_message('login-corpkw.other.example'), None)
+        self.core.print_callback(cert_message('login-corpkw.other.example', issuer='Other CA', not_before=1799971200,
+                                              not_after=1807747200, serial='FF01'), None)
+        twisted = DnsTwisted.objects.get(domain_name='login-corpkw.other.example')
+        self.assertEqual(twisted.issuer, 'Other CA')
+        self.assertEqual(twisted.cert_info['previous']['issuer'], 'Example CA')
+        self.assertEqual(Alert.objects.filter(dns_twisted=twisted).count(), 1)
+
+    def test_nothing_is_written_when_nothing_changes(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        self.core.print_callback(cert_message('old.corp.example'), None)
+        again = cert_message('old.corp.example', sha256=SHA256_B)  # the final certificate of the same serial
+        older = cert_message('old.corp.example', issuer='Older CA', not_before=1700000000, not_after=1707776000, serial='01')
+        for message in (again, older):
+            with CaptureQueriesContext(connection) as queries:
+                self.core.print_callback(message, None)
+            self.assertEqual([q for q in queries.captured_queries if q['sql'].lstrip().upper().startswith(('UPDATE', 'INSERT'))], [])
+        info = DnsTwisted.objects.get(domain_name='old.corp.example').cert_info
+        self.assertEqual(info['current']['issuer'], 'Example CA')
+        self.assertIsNone(info['previous'])
+
+    def test_a_message_without_certificate_details_stores_nothing(self):
+        self.core.print_callback({'data': {'leaf_cert': {'subject': {'CN': 'bare.corp.example'}}}}, None)
+        self.assertIsNone(DnsTwisted.objects.get(domain_name='bare.corp.example').cert_info)
+
+    def test_a_long_san_list_is_cut_but_counted(self):
+        names = ['big.corp.example'] + [f'tenant{i}.example' for i in range(300)]
+        self.core.print_callback(cert_message('big.corp.example', names=names), None)
+        current = DnsTwisted.objects.get(domain_name='big.corp.example').cert_info['current']
+        self.assertEqual(len(current['san_list']), 100)
+        self.assertEqual(current['san_count'], 301)
+
+    def test_the_feed_and_the_notifications_carry_the_certificate(self):
+        from dns_finder.threats import serialize_alert
+        from common.core import dangling_common_data
+        from connectors.notifications import find_type
+        self.core.print_callback(cert_message('old.corp.example', names=['old.corp.example', 'other.corp.example']), None)
+        alert = Alert.objects.select_related('dns_twisted__dns_monitored', 'dns_twisted__keyword_monitored').get(dns_twisted__domain_name='old.corp.example')
+        self.assertEqual(serialize_alert(alert)['technical_details']['cert_info']['current']['issuer'], 'Example CA')
+        alert.status = Alert.STATUS_SUSPECTED
+        data = dangling_common_data(alert, find_type('dns_finder_dangling'))
+        self.assertIn('Issuer Example CA', data['certificate_summary'])
+        self.assertIn('other[.]corp[.]example', data['certificate_summary'])
+
+    def test_the_thehive_description_has_a_certificate_row_only_when_there_is_one(self):
+        from common.core import render_message
+        from connectors.notifications import samples
+        for type_id, ctx in (('dns_finder', samples.dns_finder()), ('dns_finder_dangling', samples.dns_finder_dangling())):
+            with self.subTest(type_id):
+                self.assertNotIn('Certificate', render_message(type_id, 'thehive', ctx))
+                text = render_message(type_id, 'thehive', {**ctx, 'certificate_summary': 'Issuer Example CA · issued 2026-12-16'})
+                self.assertIn('| **Certificate** | Issuer Example CA · issued 2026-12-16 |', text)
+
+    def test_the_misp_export_carries_the_certificate(self):
+        from common.misp import create_takeover_objects
+        self.core.print_callback(cert_message('old.corp.example'), None)
+        objects = create_takeover_objects(DnsTwisted.objects.get(domain_name='old.corp.example'))
+        values = [attribute.value for attribute in objects[0].attributes]
+        self.assertTrue(any(value.startswith('Issuer Example CA') and 'expires 2027-03-16' in value for value in values), values)

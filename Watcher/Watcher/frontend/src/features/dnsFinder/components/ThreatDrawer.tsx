@@ -30,6 +30,7 @@ import { parseEventUuids } from '../../misp/MispExportDialog';
 import { ObjectHistory } from '../../timeline/components/ObjectHistory';
 import { dateAgo } from '../../timeline/format';
 import { sourceMeta, STATUSES } from '../catalog';
+import { certificateRows } from './certificateRows';
 import { TheHiveLink } from '../../../ui/TheHiveLink';
 import { ALERT_TYPE, TWISTED_TYPE, useTheHiveTicket, useThreat } from '../hooks';
 import type { TheHiveCheck, Threat, ThreatStatus } from '../types';
@@ -47,20 +48,32 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
     );
 }
 
-function Details({ rows }: { rows: [string, ReactNode][] }) {
-    const shown = rows.filter(([, value]) => value !== null && value !== undefined && value !== '' && value !== false);
+/** Rows of a label and a value, the empty ones hidden; a string is the heading of a group, hidden when its rows are. */
+function Details({ rows }: { rows: ([string, ReactNode] | string)[] }) {
+    const filled = rows.filter((row) => typeof row === 'string' || (row[1] !== null && row[1] !== undefined && row[1] !== '' && row[1] !== false));
+    const shown = filled.filter((row, i) => typeof row !== 'string' || (i + 1 < filled.length && typeof filled[i + 1] !== 'string'));
     return (
         <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', columnGap: 2, rowGap: 1, m: 0 }}>
-            {shown.map(([label, value]) => (
-                <Box key={label} sx={{ display: 'contents' }}>
-                    <Typography component="dt" variant="body2" color="text.secondary">
-                        {label}
-                    </Typography>
-                    <Typography component="dd" variant="body2" sx={{ m: 0, minWidth: 0, overflowWrap: 'anywhere' }}>
-                        {value}
-                    </Typography>
-                </Box>
-            ))}
+            {shown.map((row) => {
+                if (typeof row === 'string') {
+                    return (
+                        <Typography key={row} component="dt" variant="caption" color="text.secondary" sx={{ gridColumn: '1 / -1', mt: 1, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4 }}>
+                            {row}
+                        </Typography>
+                    );
+                }
+                const [label, value] = row;
+                return (
+                    <Box key={label} sx={{ display: 'contents' }}>
+                        <Typography component="dt" variant="body2" color="text.secondary">
+                            {label}
+                        </Typography>
+                        <Typography component="dd" variant="body2" sx={{ m: 0, minWidth: 0, overflowWrap: 'anywhere' }}>
+                            {value}
+                        </Typography>
+                    </Box>
+                );
+            })}
         </Box>
     );
 }
@@ -244,17 +257,6 @@ export function ThreatDrawer({ open, id, initial, onClose, previous, next, onNav
                                         ),
                                     ],
                                     ['Technique', d.fuzzer],
-                                    ['Certificate issuer', d.issuer],
-                                    [
-                                        'Names on the certificate',
-                                        d.san_list && d.san_list.length > 0 && (
-                                            <CopyValue value={d.san_list.join('\n')} label="Certificate names">
-                                                <Box component="span" sx={{ fontFamily: fonts.mono, fontSize: 12, whiteSpace: 'pre-line' }}>
-                                                    {d.san_list.join('\n')}
-                                                </Box>
-                                            </CopyValue>
-                                        ),
-                                    ],
                                     ['Provider', d.provider],
                                     ['CNAME target', d.cname_target && <CopyValue value={d.cname_target} label="CNAME target"><Box component="span" sx={{ fontFamily: fonts.mono, fontSize: 12 }}>{d.cname_target}</Box></CopyValue>],
                                     ['HTTP status', d.http_status_code],
@@ -292,6 +294,7 @@ export function ThreatDrawer({ open, id, initial, onClose, previous, next, onNav
                                             </Box>
                                         ),
                                     ],
+                                    ...certificateRows(threat),
                                 ]}
                             />
                         </Section>

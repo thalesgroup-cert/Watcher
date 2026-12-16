@@ -283,6 +283,12 @@ def _defang(value):
     return text.replace('.', '[.]') if text else None
 
 
+def _certificate_summary(dns_twisted):
+    """The certificate of a detected domain in one line for the TheHive alert (empty without one)."""
+    from dns_finder.certificate import summary
+    return summary(dns_twisted.cert_info, dns_twisted.domain_name, _defang)
+
+
 # The severity at a glance, in front of the title of a CVE message
 _SEVERITY_DOT = {'CRITICAL': '🔴', 'HIGH': '🟠', 'MEDIUM': '🟡', 'LOW': '🟢'}
 
@@ -961,6 +967,7 @@ def dns_finder_thehive_content(alert, context_data, ticket_id, parent_domain, ob
         'keyword': twisted.keyword_monitored.name if twisted.keyword_monitored else None,
         'corporate_dns_sanitized': _defang(getattr(twisted.dns_monitored, 'domain_name', None)),
         'fuzzer': twisted.fuzzer or None,
+        'certificate_summary': _certificate_summary(twisted),
         'source_label': dns_source(alert),
         'created_by': created_by,
         'analyst_note': escape_note(note),
@@ -1011,6 +1018,7 @@ def dangling_common_data(alert, ntype, created_by=AUTOMATIC_CREATOR, note=None):
         'cname_target': dns_twisted.cname_target or 'N/A',
         'cname_target_sanitized': _defang(dns_twisted.cname_target),
         'provider': dns_twisted.provider or 'Unknown',
+        'certificate_summary': _certificate_summary(dns_twisted),
         'takeover_status': takeover_status,
         'takeover_status_detail': dangling_status_detail(takeover_status, dns_twisted.provider),
         'created_by': created_by,

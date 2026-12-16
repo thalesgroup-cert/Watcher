@@ -1,4 +1,5 @@
 # coding=utf-8
+import functools
 import io
 import os
 import shutil
@@ -8,7 +9,7 @@ import json
 import logging
 import re
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as dt_timezone
 import dns.resolver
 import dns.exception
 import requests
@@ -25,7 +26,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 import tzlocal
 from .models import Alert, DnsMonitored, DnsTwisted, Subscriber, KeywordMonitored
 from common.models import LegitimateDomain
-from . import certstream_client
+from . import certstream_client, certificate
 from common.core import send_app_specific_notifications
 from common.core import send_app_specific_notifications_group
 from common.core import send_only_thehive_notifications
@@ -132,25 +133,75 @@ def clean_wildcard_domain(domain):
     return domain
 
 
+def _iso(timestamp):
+    """A CertStream epoch as an ISO date in UTC, or None."""
+    try:
+        return datetime.fromtimestamp(float(timestamp), tz=dt_timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def _organisation(name):
+    """The organisation of a certificate name (issuer or subject), else its common name."""
+    return (name.get('O') or name.get('CN')) if isinstance(name, dict) else None
+
+
 def extract_certificate_metadata(message):
     """
-    Issuer and SAN of a CertStream certificate_update message. Every field is read defensively: a different payload omits data, never raises.
+    What a CertStream certificate_update message says about its certificate. Every field is read defensively: a different
+    payload omits data, never raises, and nothing here touches the network.
 
     :param message: CertStream event (Dict).
+    :return: issuer, san_list, not_before, not_after (ISO, UTC), validity_days, serial_number, fingerprint (SHA-256, else SHA-1),
+        wildcard, ct_log (name of the log) and seen (ISO, UTC); None for what is missing.
     :rtype: dict
     """
-    leaf_cert = (message.get('data') or {}).get('leaf_cert') or {}
-    chain = (message.get('data') or {}).get('chain') or []
+    data = message.get('data') or {}
+    leaf_cert = data.get('leaf_cert') or {}
+    chain = data.get('chain') or []
 
-    issuer = None
-    if chain:
-        issuer_subject = chain[0].get('subject') or {}
-        issuer = issuer_subject.get('O') or issuer_subject.get('CN')
+    # The leaf names its issuer; the chain is what older servers sent
+    issuer = _organisation(leaf_cert.get('issuer')) or (_organisation(chain[0].get('subject')) if chain and isinstance(chain[0], dict) else None)
+    names = leaf_cert.get('all_domains') or None
+    not_before, not_after = leaf_cert.get('not_before'), leaf_cert.get('not_after')
+    try:
+        validity_days = round((float(not_after) - float(not_before)) / 86400)
+    except (TypeError, ValueError):
+        validity_days = None
+    common_name = (leaf_cert.get('subject') or {}).get('CN') if isinstance(leaf_cert.get('subject'), dict) else None
 
     return {
         'issuer': issuer,
-        'san_list': leaf_cert.get('all_domains') or None,
+        'san_list': names,
+        'not_before': _iso(not_before),
+        'not_after': _iso(not_after),
+        'validity_days': validity_days,
+        'serial_number': leaf_cert.get('serial_number') or None,
+        'fingerprint': leaf_cert.get('sha256') or leaf_cert.get('fingerprint') or leaf_cert.get('sha1') or None,
+        'wildcard': any(str(name).startswith('*.') for name in [common_name, *(names or [])] if name),
+        'ct_log': (data.get('source') or {}).get('name') if isinstance(data.get('source'), dict) else None,
+        'seen': _iso(data.get('seen')),
     }
+
+
+def store_certificate(dns_twisted, cert_metadata):
+    """
+    Keep the certificate seen for a known domain: the first one, or a more recent one that pushes the current one to
+    the previous. Nothing is written when nothing changes. No network, and a single UPDATE: it runs in the CertStream callback.
+
+    :param dns_twisted: The detected domain (DnsTwisted).
+    :param cert_metadata: The result of extract_certificate_metadata, or a function that returns it, or None.
+    """
+    meta = cert_metadata() if callable(cert_metadata) else cert_metadata
+    merged = certificate.merge(dns_twisted.cert_info, meta) if meta else None
+    if merged is None:
+        return
+    fields = {'cert_info': merged}
+    if dns_twisted.keyword_monitored_id:
+        # What the Insights read: the issuer of the certificate seen last
+        fields.update(issuer=merged['current']['issuer'], san_list=meta['san_list'])
+    DnsTwisted.objects.filter(pk=dns_twisted.pk).update(**fields)
+    dns_twisted.cert_info = merged
 
 
 _FINGERPRINTS_PATH = "./dns_finder/data/dangling_fingerprints.json"
@@ -706,13 +757,14 @@ def manual_thehive_update(alert, old_status, new_status, username, create=False,
         _drop_thehive_checks(alert)
 
 
-def track_dangling_subdomain(domain):
+def track_dangling_subdomain(domain, cert_metadata=None):
     """
     Catalog a subdomain of a monitored domain for the re-check, without probing it.
 
     The CertStream callback has no queue, so a probe here would drop certificates.
 
     :param domain: Domain from a CertStream event (Str).
+    :param cert_metadata: The certificate details of the event, or a function that returns them (Dict, callable or None).
     """
     if not _HOSTNAME_REGEX.match(domain):
         logger.warning(f"Skipping invalid hostname from CertStream: {domain}")
@@ -728,6 +780,7 @@ def track_dangling_subdomain(domain):
                 dns_twisted=dns_twisted, source=Alert.SOURCE_SUBDOMAIN_TAKEOVER,
                 defaults={'status': Alert.STATUS_PENDING, 'trigger': 'certstream'},
             )
+            store_certificate(dns_twisted, cert_metadata)
             break
 
 
@@ -873,14 +926,21 @@ def scan_certificate_domain(message, domain, keywords):
     :param domain: Domain to check (Str).
     :param keywords: Monitored keywords, as (id, name) tuples (see get_monitored).
     """
+    # Read once, and only for a domain that matters: the feed is hundreds of certificates a second
+    cert = functools.cache(lambda: extract_certificate_metadata(message))
     try:
-        track_dangling_subdomain(domain)
+        track_dangling_subdomain(domain, cert)
     except Exception as e:
         logger.error(f"Dangling DNS tracking failed for {domain}: {str(e)}")
 
     for keyword_id, keyword_name in keywords:
-        if keyword_name.lower() in domain and not DnsTwisted.objects.filter(domain_name=domain) and \
-                not in_dns_monitored(domain):
+        if keyword_name.lower() not in domain:
+            continue
+        known = DnsTwisted.objects.filter(domain_name=domain).first()
+        if known:
+            store_certificate(known, cert)
+            break
+        if not in_dns_monitored(domain):
 
             # Check if domain is legitimate before creating alert
             if is_legitimate_domain(domain):
@@ -888,9 +948,10 @@ def scan_certificate_domain(message, domain, keywords):
                 continue
 
             logger.info(f"Keyword {keyword_name} detected in: {domain}")
-            cert_metadata = extract_certificate_metadata(message)
+            cert_metadata = cert()
             dns_twisted = DnsTwisted.objects.create(
-                domain_name=domain, keyword_monitored_id=keyword_id, **cert_metadata
+                domain_name=domain, keyword_monitored_id=keyword_id, issuer=cert_metadata['issuer'],
+                san_list=cert_metadata['san_list'], cert_info=certificate.merge(None, cert_metadata),
             )
             alert = Alert.objects.create(dns_twisted=dns_twisted, source=Alert.SOURCE_CERTSTREAM_KEYWORD)
             send_dns_finder_notifications(alert)
