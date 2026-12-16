@@ -1,7 +1,10 @@
 # --- Makefile ---
+# The proxy of deployment/.env is used by every make command (docker compose, and the docker run of make docs
+# and make front-*): it wins over the one of your shell. Leave HTTP_PROXY empty there to go without a proxy.
 -include .env
+export HTTP_PROXY HTTPS_PROXY NO_PROXY
 
-.PHONY: help netcheck up dev down build pull deploy migrate test docs docs-serve backup populate-db superuser create-certs init
+.PHONY: help netcheck up dev down build pull deploy migrate test front-build front-lint front-test docs docs-serve backup populate-db superuser create-certs init
 
 NETCHECK_CMD = ./scripts/check-network.sh
 REPLACE_TLS_CMD = ./scripts/replace-tls.sh
@@ -16,6 +19,9 @@ help:
 	@echo "  deploy        - Deploy application"
 	@echo "  migrate       - Run database migrations"
 	@echo "  test          - Run the Django unit tests in the running stack (one app: make test APP=dns_finder)"
+	@echo "  front-build   - Type check and build the frontend (npm run build), as the CI"
+	@echo "  front-lint    - Lint the frontend (npm run lint)"
+	@echo "  front-test    - Run the Cypress e2e tests in the running stack (SPEC=cypress/e2e/Overview.cy.js, TIMEOUT=15000)"
 	@echo "  docs          - Build the documentation site into ../Watcher/docs/site"
 	@echo "  docs-serve    - Serve the documentation on http://localhost:8000 (DOCS_PORT)"
 	@echo "  backup        - Backup the database"
@@ -61,6 +67,15 @@ migrate:
 
 test:
 	@./scripts/test.sh $(APP)
+
+front-build:
+	@./scripts/frontend.sh build
+
+front-lint:
+	@./scripts/frontend.sh lint
+
+front-test:
+	@TIMEOUT=$(TIMEOUT) ./scripts/frontend.sh test $(SPEC)
 
 docs:
 	@./scripts/docs.sh

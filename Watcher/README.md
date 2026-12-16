@@ -69,10 +69,14 @@ What Watcher needs, and who sets it:
 | `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` | `.env` | Remote access only: see [Access Watcher remotely](#access-watcher-remotely-within-your-server-instance) | No |
 | `DOMAIN_CORP` | `deployment/.env` | Remote access only: same section | No |
 | `TZ` | `deployment/.env` | Optional (`Europe/Paris`) | No |
+| `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | `deployment/.env`, or exported in your shell | Behind a proxy | No |
+| `WATCHER_PORT`, `DB_WATCHER_PORT` | `deployment/.env` | Optional: the ports of the host (`9020`, `3306`) | No |
 
 - **The two keys:** left empty, they fall back on keys built into the code, the same for every Watcher. Watcher then starts with no error, but its sessions and the saved credentials of the connectors are protected by a key that anyone can read on GitHub.
 - **`CONNECTORS_ENCRYPTION_KEY`** encrypts the credentials of the connectors saved in the database: keep a copy of it, and never change it once credentials are saved (they would have to be entered again). See [Encryption Key of the Connectors](#encryption-key-of-the-connectors).
 - **The database passwords** are only applied when the database is created, at its first start. Changed afterwards, the database refuses them: see [The database is unhealthy after a password change](#the-database-is-unhealthy-after-a-password-change).
+- **Behind a proxy:** set `HTTP_PROXY` and `HTTPS_PROXY` in `deployment/.env` (they reach every container and the builds of `make dev`), or export them in your shell, which wins over the file. Keep the services of the stack in `NO_PROXY`, so that they reach each other directly: `localhost,127.0.0.1,watcher,db_watcher,searxng,llm,screenshotter,certstream,traefik`. The builds of `make dev` also fetch their base images through Docker itself: give it the proxy too, in `~/.docker/config.json` (`"proxies": {"default": {"httpProxy": ..., "httpsProxy": ..., "noProxy": ...}}`).
+- **A port already used** on the host (a MySQL of your own on `3306`, for instance): choose another one with `DB_WATCHER_PORT` or `WATCHER_PORT` (see [A port is already in use](#a-port-is-already-in-use)). Inside the stack, the services keep their own ports.
 
 Without `make`, create the two files (see [Without make](#without-make)), then generate each value and paste it after the `=` of its variable, in the file of the table (`DJANGO_SECRET_KEY=...`):
 
@@ -102,6 +106,8 @@ Every `make` target is a script of `deployment/scripts/` or a `docker compose` c
 | `make dev` | `DEV_UID=$(id -u) DEV_GID=$(id -g) docker compose --env-file .env -f docker-compose.yml -f compose.dev.yaml up --build --watch` |
 | `make test` | `docker compose exec watcher python manage.py test --noinput` (the MySQL user must be allowed to create the `test_db_watcher` database: `./scripts/test.sh` does it) |
 | `make docs` | `./scripts/docs.sh` (a `python:3.12-slim` container) |
+| `make front-build`, `make front-lint` | `./scripts/frontend.sh build`, `./scripts/frontend.sh lint` (a `node:22-bookworm-slim` container) |
+| `make front-test` | `./scripts/frontend.sh test` (the `cypress/included` image, in the network of the `watcher` container) |
 
 With a domain name for remote access, also write `DOMAIN_CORP` into the `Host(...)` rule of `traefik/dynamic/tls.yaml` (`./scripts/replace-tls.sh`, run by `make up`).
 
@@ -446,6 +452,13 @@ The database is created again with the credentials of `deployment/.env`. Don't f
 ### The database is unhealthy after a password change
 
 `make up` stops with `dependency failed to start: container db_watcher is unhealthy`, and the health check of the database (`docker inspect db_watcher`) shows `Access denied for user 'watcher'`: `DB_USER`, `DB_PASSWORD` or `DB_ROOT_PASSWORD` changed in `deployment/.env` after the database was created, and MySQL keeps the credentials of its first start. Put the former values back in `deployment/.env`, or start from an empty database as described in [Remove the database](#remove-the-database) (**this deletes all your data**).
+
+### A port is already in use
+`make up` or `make dev` stops with `failed to bind host port 127.0.0.1:3306/tcp: address already in use` (or `9020`): another program of the host uses that port, often a MySQL installed for the manual setup. Stop it (`sudo service mysql stop`), or give the stack another port in `deployment/.env` (`DB_WATCHER_PORT=3307`, `WATCHER_PORT=9021`), then `make down` and start again: a container that failed to bind its port can stay without its network until it is created again.
+
+### Unknown server host 'db_watcher'
+- **With Docker:** the `db_watcher` container is not on the network of the stack (after a failed start, see above). `make down`, then `make up` or `make dev`, creates the containers again.
+- **Without Docker:** `settings.py` looks for the database on `db_watcher` by default. Export `DB_HOST=localhost` (and `DB_PASSWORD`) in the terminal that runs Watcher, see [Without Docker](#without-docker-manual-installation).
 
 ### Useful commands
 
@@ -1798,7 +1811,7 @@ The test suite covers all 6 main modules of Watcher:
   - Module-specific test files for each component
 
 - **Front-End Tests**:
-  - Cypress specs for every page (`cypress/e2e/`), with the API mocked
+  - Cypress specs for every page (`cypress/e2e/`), most of them with the API mocked (see [The test account](#the-test-account))
 
 ### Automated CI/CD Testing
 
@@ -1812,13 +1825,16 @@ The CI/CD workflow ensures that:
 - No broken code reaches the main branch
 - All new features are properly tested
 
-You can view the workflow file at `.github/workflows/docker-image-latest.yml` and monitor test results in the **Actions** tab of the GitHub repository.
+You can view the workflow of the Pull Requests at `.github/workflows/pull-request-tests.yml` and monitor test results in the **Actions** tab of the GitHub repository.
 
 
 ### The commands
 
-#### With Docker (make test)
-With Watcher started (`make up` or `make dev`), from the `deployment/` directory:
+`make test` runs the back-end tests only; the front-end tests have their own commands, `make front-test` with Docker.
+
+#### Back-end tests (Django)
+
+**With Docker**, Watcher started (`make up` or `make dev`), from the `deployment/` directory:
 
 ```bash
 make test                     # all the Django unit tests
@@ -1827,48 +1843,55 @@ make test APP=dns_finder      # one module (any argument of manage.py test)
 
 The tests run in the `watcher` container, against the MySQL of the stack (Django creates and removes its own `test_` database; `make test` allows the Watcher MySQL user to do it). With `make dev`, they test your local code.
 
-#### Without Docker
-
-**IMPORTANT**: All test commands must be executed from the `Watcher/Watcher` directory:
+**Without Docker**, from the Django project (`Watcher/Watcher/`), with the settings of [Without Docker](#without-docker-manual-installation) exported (`DB_HOST=localhost`...):
 
 ```bash
-cd Watcher/Watcher
+python manage.py test                     # all the tests
+python manage.py test <module_name>       # one module
+python manage.py test --verbosity=2       # verbose output
 ```
 
-##### Back-End Tests
-To run all Django unit tests:
+#### Front-end tests (Cypress)
+
+The specs are in `Watcher/cypress/e2e/`. Most of them mock the API; three of them (`Connectors`, `Errors`, `Profile`) sign in for real with the test account (see [The test account](#the-test-account)).
+
+**With Docker**, Watcher started (`make dev` tests your local frontend, `make up` the one of the image), from the `deployment/` directory:
 
 ```bash
-python manage.py test
+make front-test                                   # all the specs
+make front-test SPEC=cypress/e2e/Overview.cy.js   # one spec file (path from Watcher/)
+make front-test TIMEOUT=15000                     # a slow machine: wait up to 15 s instead of 4 s
 ```
 
-To run tests for a specific module:
+Cypress runs in its own image (`cypress/included`, at the version of `package-lock.json`: about 2 GB the first time), in the network of the `watcher` container: nothing to install. The screenshots of the failures are in `Watcher/cypress/screenshots/`.
+
+**Without Docker**, from the `Watcher/` directory (the one of `package.json`), with Node.js 22:
 
 ```bash
-python manage.py test <module_name>
+npm install
+npx cypress install           # the Cypress binary (on Linux, it also needs the system libraries listed by Cypress)
+npm run test:e2e              # headless, as the CI
+npm run cypress:open          # the interactive runner
 ```
 
-To run with verbose output:
+The specs reach Watcher on `baseUrl` of `cypress.config.js`, `http://127.0.0.1:8000` (`manage.py runserver`). Against the Docker stack instead, add `--config baseUrl=http://localhost:9020` (`npm run test:e2e -- --config baseUrl=http://localhost:9020`).
+
+#### The test account
+
+The specs that sign in use `expose.testCredentials` of `cypress.config.js`: the user `Watcher`, password `Watcher`, read with `Cypress.expose()` (`Cypress.env()` is deprecated, and `allowCypressEnv` is `false`). The CI creates it before running Cypress; on your machine, create it as the CI does, **on a development instance only**: it is a superuser whose password is public.
 
 ```bash
-python manage.py test --verbosity=2
+# With Docker (from deployment/)
+docker compose exec watcher python manage.py shell -c "from django.contrib.auth.models import User; User.objects.filter(username='Watcher').exists() or User.objects.create_superuser('Watcher', 'cypress@watcher.com', 'Watcher')"
+# Without Docker (from Watcher/Watcher/)
+python manage.py shell -c "from django.contrib.auth.models import User; User.objects.filter(username='Watcher').exists() or User.objects.create_superuser('Watcher', 'cypress@watcher.com', 'Watcher')"
 ```
 
-#### Front-End Tests
+`make front-test` warns when this account is missing.
 
-The Cypress specs are **fully mocked**: they only need Watcher to answer on `baseUrl` (set in `cypress.config.js`, or pass `--config baseUrl=http://localhost:9002`), they read nothing from your database and need no account. The account they sign in with is not a secret: it is `expose.testCredentials` of `cypress.config.js`, read in the specs with `Cypress.expose()` (`Cypress.env()` is deprecated, and `allowCypressEnv` is `false`).
+#### Build and lint
 
-To run with an interactive Cypress Test Runner:
-
-```bash
-npm run cypress:open
-```
-
-To run in headless mode (CI/CD):
-
-```bash
-npm run test:e2e
-```
+Before a commit that changes the frontend, check the types and the production build, then the lint: `make front-build` and `make front-lint` with Docker, `npm run build` and `npm run lint` without (see [Modify the frontend](#modify-the-frontend)).
 
 ### Development Guidelines
 
@@ -1914,7 +1937,7 @@ The code is organised by page: `features/<module>/` holds the API calls, the Tan
     npm run build
     npm run lint
 
-With Docker, run them in the `frontend` container while `make dev` runs: `docker exec watcher-frontend npm run build` and `docker exec watcher-frontend npm run lint`.
+With Docker, from `deployment/`: `make front-build` and `make front-lint`, with or without `make dev` running (Node.js runs in a container). During `make dev`, the production bundle that `make front-build` writes is served until your next change of the frontend.
 
 ## Migrations: Change the database schema
 Migrations are Django’s way of propagating changes you make to your models 
@@ -1967,7 +1990,7 @@ Without Docker, from `/Watcher/`:
 It opens on http://localhost:8000. The site is built and published to GitHub Pages by the `github-pages` workflow at each push on `master` that touches the documentation, the README or the code: there is nothing to commit but the sources.
 
 ## Commit, push and open a Pull Request
-- **Check your work** first: [the tests](#unit-testing) and, for the frontend, the build and the lint (see [Modify the frontend](#modify-the-frontend)).
+- **Check your work** first: [the tests](#the-commands) (`make test`, and `make front-test` for the frontend) and, for the frontend, the build and the lint (`make front-build`, `make front-lint`).
 - **Commit** the files you changed, with a [Conventional Commits](https://www.conventionalcommits.org/) message (`feat:`, `fix:`, `docs:`...):
 
     ```bash
