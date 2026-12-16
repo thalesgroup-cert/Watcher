@@ -4630,6 +4630,7 @@ class WatcherHealthTest(TestCase):
         job_log.reset_breakers()
         self.now = timezone.now()
         self.enterContext(patch.object(health, 'STARTED', self.now - timedelta(days=10)))
+        self.enterContext(patch.dict(health._red, clear=True))
 
     def _job(self, name, period):
         from apscheduler.triggers.interval import IntervalTrigger
@@ -4641,7 +4642,7 @@ class WatcherHealthTest(TestCase):
 
     def _run(self, key, ago_minutes, failed=False, error=''):
         from common.models import JobRun
-        return JobRun.objects.create(job=key, label=key, started_at=self.now - timedelta(minutes=ago_minutes), duration=1,
+        return JobRun.objects.create(job=key, label=key, started_at=self.now - timedelta(minutes=ago_minutes), duration=0,
                                      failed=failed, error=error)
 
     def _problems(self, jobs):
@@ -4730,13 +4731,18 @@ class WatcherHealthTest(TestCase):
     def _problem(self, key='job_late:common.x', connector=None):
         return self.health.Problem(key, 'job_late', 'X is late', 'No run for 3 h', connector)
 
+    def _open(self, problems, ran=('jobs', 'connectors', 'ai')):
+        """Two red checks in a row, ten minutes apart: the second one opens the problem."""
+        self._reconcile(problems, minutes=-10, ran=ran)
+        return self._reconcile(problems, ran=ran)
+
     def _reconcile(self, problems, minutes=0, ran=('jobs', 'connectors', 'ai')):
         now = self.now + timedelta(minutes=minutes)
         return self.health.reconcile({p.key: p for p in problems}, set(ran), now)
 
     def test_a_problem_opens_once_in_the_bell_then_is_only_refreshed(self):
         from common.models import PendingAction
-        new, reminded, recovered = self._reconcile([self._problem()])
+        new, reminded, recovered = self._open([self._problem()])
         self.assertEqual((len(new), reminded, recovered), (1, [], []))
         action = PendingAction.objects.get()
         self.assertEqual((action.action_type, action.status, action.metadata['key']), ('health_issue', 'pending', 'job_late:common.x'))
@@ -4744,8 +4750,39 @@ class WatcherHealthTest(TestCase):
         self.assertEqual((new, reminded), ([], []))
         self.assertEqual(PendingAction.objects.count(), 1)
 
-    def test_it_is_repeated_after_twenty_four_hours_while_it_lasts(self):
+    def test_a_single_red_check_opens_nothing(self):
+        from common.models import PendingAction
+        new, reminded, recovered = self._reconcile([self._problem()])
+        self.assertEqual((new, reminded, recovered), ([], [], []))
+        self.assertFalse(PendingAction.objects.exists())
+
+    def test_the_second_red_check_in_a_row_opens_it(self):
+        from common.models import PendingAction
         self._reconcile([self._problem()])
+        new = self._reconcile([self._problem()], minutes=10)[0]
+        self.assertEqual([n['title'] for n in new], ['X is late'])
+        self.assertEqual(PendingAction.objects.count(), 1)
+
+    def test_a_green_check_between_two_red_ones_starts_the_count_again(self):
+        from common.models import PendingAction
+        self._reconcile([self._problem()])
+        self._reconcile([], minutes=10)
+        self.assertEqual(self._reconcile([self._problem()], minutes=20)[0], [])
+        self.assertFalse(PendingAction.objects.exists())
+
+    def test_a_check_that_did_not_run_keeps_the_count(self):
+        self._reconcile([self._problem()])
+        self._reconcile([], minutes=10, ran=('connectors', 'ai'))
+        self.assertEqual(len(self._reconcile([self._problem()], minutes=20)[0]), 1)
+
+    def test_every_kind_of_problem_waits_for_two_red_checks(self):
+        for kind, check in self.health._CHECK_OF_KIND.items():
+            with self.subTest(kind=kind):
+                problem = self.health.Problem(f'{kind}:x', kind, 'T', 'D')
+                self.assertEqual(self._reconcile([problem], ran=(check,))[0], [])
+
+    def test_it_is_repeated_after_twenty_four_hours_while_it_lasts(self):
+        self._open([self._problem()])
         self.assertEqual(self._reconcile([self._problem()], minutes=23 * 60)[1], [])
         reminded = self._reconcile([self._problem()], minutes=25 * 60)[1]
         self.assertEqual([r['title'] for r in reminded], ['X is late'])
@@ -4753,7 +4790,7 @@ class WatcherHealthTest(TestCase):
 
     def test_it_is_resolved_after_two_green_checks_and_says_so(self):
         from common.models import PendingAction
-        self._reconcile([self._problem()])
+        self._open([self._problem()])
         self.assertEqual(self._reconcile([], minutes=10)[2], [])
         self.assertEqual(PendingAction.objects.get().status, 'pending')
         recovered = self._reconcile([], minutes=20)[2]
@@ -4763,22 +4800,23 @@ class WatcherHealthTest(TestCase):
         self.assertIsNotNone(action.resolved_at)
 
     def test_a_green_check_in_between_starts_the_count_again(self):
-        self._reconcile([self._problem()])
+        self._open([self._problem()])
         self._reconcile([], minutes=10)
         self._reconcile([self._problem()], minutes=20)
         self.assertEqual(self._reconcile([], minutes=30)[2], [])
 
     def test_a_check_that_did_not_run_resolves_nothing(self):
-        self._reconcile([self._problem()])
+        self._open([self._problem()])
         for minutes in (10, 20, 30):
             self.assertEqual(self._reconcile([], minutes=minutes, ran=('connectors', 'ai'))[2], [])
 
     def test_a_problem_acknowledged_in_the_bell_stays_quiet_for_a_day(self):
         from common.models import PendingAction
-        self._reconcile([self._problem()])
+        self._open([self._problem()])
         PendingAction.objects.update(status='approved', resolved_at=self.now,
                                      resolved_by=User.objects.create_user('admin1', password='x'))
         self.assertEqual(self._reconcile([self._problem()], minutes=60)[0], [])
+        self._reconcile([self._problem()], minutes=25 * 60 - 10)
         self.assertEqual(len(self._reconcile([self._problem()], minutes=25 * 60)[0]), 1)
 
     def _channels(self, enabled=('slack', 'citadel', 'email'), paused=()):
@@ -4874,6 +4912,7 @@ class WatcherHealthTest(TestCase):
         self._events('slack', 3)
         with patch.object(self.job_log, 'scheduled_jobs', return_value=[]), patch.object(self.health, 'CHECKS', self.health.CHECKS[:3]):
             self.health.run_health_checks(self.now)
+            self.health.run_health_checks(self.now)
         self.assertEqual(PendingAction.objects.filter(action_type='health_issue').count(), 1)  # still in the bell
         slack.assert_not_called()
         email.assert_not_called()
@@ -4896,6 +4935,27 @@ class WatcherHealthTest(TestCase):
         problem = self.health.check_certstream(self.now)[0]
         self.assertEqual(problem.key, 'certstream_silent')
         self.assertIn('16 min', problem.detail)
+
+    def test_certstream_gets_a_grace_after_a_restart_for_the_listener_to_start(self):
+        self._certstream(last=None)
+        with patch.object(self.health, 'STARTED', self.now - timedelta(minutes=60)):
+            self.assertEqual(self.health.check_certstream(self.now), [])
+        with patch.object(self.health, 'STARTED', self.now - timedelta(minutes=85)):
+            self.assertEqual(len(self.health.check_certstream(self.now)), 1)
+
+    def test_a_certificate_from_before_the_restart_does_not_count(self):
+        self._certstream(last=self.now - timedelta(days=11))
+        with patch.object(self.health, 'STARTED', self.now - timedelta(minutes=3)):
+            self.assertEqual(self.health.check_certstream(self.now), [])
+
+    def test_a_job_slower_than_its_interval_is_not_late(self):
+        job = self._job('slow', 15)
+        self._run('common.slow', 85)  # started 85 min ago and ran for 80 min: it ended 5 min ago
+        from common.models import JobRun
+        JobRun.objects.update(duration=80 * 60)
+        self.assertEqual(self._problems([job]), {})
+        JobRun.objects.update(duration=10 * 60)  # ended 75 min ago: now it is late
+        self.assertIn('job_late:common.slow', self._problems([job]))
 
     def test_certstream_that_never_spoke_counts_from_the_start_and_a_pause_is_no_problem(self):
         self._certstream(last=None)
@@ -4958,7 +5018,7 @@ class WatcherHealthTest(TestCase):
     def test_the_new_problems_resolve_after_two_green_checks(self):
         from common.models import PendingAction
         problem = self.health.Problem('certstream_silent', 'certstream_silent', 'CertStream sends nothing', 'x')
-        self._reconcile([problem])
+        self._open([problem], ran=('certstream',))
         self._reconcile([], minutes=10, ran=('certstream',))
         self._reconcile([], minutes=20, ran=('certstream',))
         self.assertEqual(PendingAction.objects.get().status, 'approved')

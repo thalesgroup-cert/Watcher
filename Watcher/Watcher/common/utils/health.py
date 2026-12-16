@@ -24,14 +24,18 @@ LATE_FACTOR = 2  # a job is late after this many of its periods, plus the margin
 LATE_MARGIN = timedelta(minutes=10)
 FAIL_STREAK = 3  # failed runs or failed deliveries in a row
 GREEN_TO_RESOLVE = 2
+RED_TO_OPEN = 2  # red checks in a row before a problem is opened: a blip is not a problem
 REMIND_AFTER = timedelta(hours=24)
 EVENT_WINDOW = timedelta(hours=24)  # a connector whose last events are older than this is not reported
 STARTED = timezone.now()  # a restart is not a late job: the clock of a job starts here at the earliest
+CERTSTREAM_START_GRACE = timedelta(minutes=65)  # the listener starts at the next full hour after a restart
 CERTSTREAM_SILENCE = timedelta(minutes=15)  # the stream sends many certificates a second: this long without one is a break
 RSS_SILENCE = timedelta(hours=24)  # no new article from any source
 RDAP_JOBS = (('common.update_legitimate_domains_rdap_data', 'RDAP of the legitimate domains'),
              ('site_monitoring.update_site_monitoring_rdap_data', 'RDAP of the monitored sites'))
 DANGLING_JOB = 'dns_finder.recheck_dangling_subdomains'
+
+_red = {}  # {key: red checks in a row} of the problems not open yet; one web process, so kept in memory
 
 Problem = namedtuple('Problem', 'key kind title detail connector', defaults=(None,))
 
@@ -75,7 +79,8 @@ def check_jobs(now):
         period = _period(job.trigger, now)
         if period is None or key in running:
             continue
-        reference = max(runs[0].started_at, STARTED) if runs else STARTED
+        # A run is kept when it ends: a long run must count from its end, or a job slower than its interval looks late
+        reference = max(runs[0].started_at + timedelta(seconds=runs[0].duration or 0), STARTED) if runs else STARTED
         if now - reference > LATE_FACTOR * period + LATE_MARGIN:
             problems.append(Problem(f'job_late:{key}', 'job_late', f"{label} is late",
                                     f"No run for {_human(now - reference)}; it should run every {_human(period)}."))
@@ -129,7 +134,7 @@ def check_certstream(now):
     if is_paused('certstream'):
         return []
     last = certstream_client.last_certificate_at
-    reference = max(last, STARTED) if last else STARTED
+    reference = last if last and last >= STARTED else STARTED + CERTSTREAM_START_GRACE
     if now - reference > CERTSTREAM_SILENCE:
         return [Problem('certstream_silent', 'certstream_silent', "CertStream sends nothing",
                         f"No certificate received for {_human(now - reference)}: the suspicious-domain watch by certificates is blind.")]
@@ -223,6 +228,10 @@ def reconcile(problems, ran, now):
         if pa is None:
             if _acknowledged(key, now):
                 continue
+            _red[key] = _red.get(key, 0) + 1
+            if _red[key] < RED_TO_OPEN:
+                continue
+            _red.pop(key)
             PendingAction.objects.create(
                 action_type=ACTION, title=problem.title, description=problem.detail,
                 metadata={'key': key, 'kind': problem.kind, 'connector': problem.connector, 'detail': problem.detail,
@@ -236,6 +245,8 @@ def reconcile(problems, ran, now):
             reminded.append(item)
         pa.title, pa.description, pa.metadata = problem.title, problem.detail, meta
         pa.save(update_fields=['title', 'description', 'metadata'])
+    for key in [k for k in _red if k not in problems and _CHECK_OF_KIND.get(k.split(':')[0]) in ran]:
+        del _red[key]
     for key, pa in pending.items():
         if _CHECK_OF_KIND.get(pa.metadata.get('kind')) not in ran:
             continue
