@@ -20,8 +20,8 @@ make pull             # Pull Docker images
 make deploy           # netcheck + TLS refresh, then ./scripts/deploy.sh
 make migrate          # Run Django DB migrations (./scripts/migrate.sh)
 make test             # Django tests in the running watcher container (./scripts/test.sh; one app: make test APP=dns_finder); grants the MySQL user the test_ database
-make docs             # Build the Zensical site in a python:3.12-slim container (./scripts/docs.sh) -> Watcher/docs/site; make docs-serve on :8000
-make front-build      # Frontend tsc + production build in a node:22-bookworm-slim container (./scripts/frontend.sh); front-lint: eslint
+make docs             # Build the Zensical site in a python:3.12-slim-bookworm container (./scripts/docs.sh, compose_tools.yaml) -> Watcher/docs/site; make docs-serve on :8000
+make front-build      # Frontend tsc + production build in a node:22-bookworm-slim container (./scripts/frontend.sh, compose_tools.yaml); front-lint: eslint
 make front-test       # Cypress e2e in cypress/included (package-lock version), in the network of the watcher container; SPEC=, TIMEOUT=
 make populate-db      # Seed sample data (./scripts/populate-db.sh)
 make superuser        # Create Django admin user (./scripts/create-superuser.sh)
@@ -141,7 +141,7 @@ Every page follows the same conventions: a `PageHeader` with tabs, a server-sort
 | `certstream-config.yaml` | Config for the bundled certstream-server-go instance |
 | `Searx/searx/` | SearxNG instance config, mounted read-write into the `searxng` container |
 | `deployment/Makefile` | All operational tasks (see Commands above) |
-| `deployment/scripts/` | `init.sh`, `deploy.sh`, `migrate.sh`, `test.sh`, `docs.sh`, `populate-db.sh`, `create-superuser.sh`, `backup-db.sh`, `check-network.sh`, `replace-tls.sh` |
+| `deployment/scripts/` | `init.sh`, `deploy.sh`, `migrate.sh`, `test.sh`, `docs.sh`, `frontend.sh`, `populate-db.sh`, `create-superuser.sh`, `backup-db.sh`, `check-network.sh`, `replace-tls.sh` |
 
 The root `.env` is **not versioned** (it is gitignored): copy `.env.example` to `.env` and fill it in locally. `.env.example` lists every Django variable the code reads, with empty or dummy values; keep it in sync when a variable is added, and put Compose-only variables in `deployment/.env.example` instead (never in both).
 
@@ -157,8 +157,9 @@ Watcher reads config from **two different `.env` files at once**. `compose_apps.
 
 - **`Watcher/.env`** (repo root, sibling to this file) — the actual Django-level config read in `watcher/settings.py` and each app's `core.py`: `DJANGO_SECRET_KEY`, LDAP/OIDC, SMTP, Slack/Citadel/TheHive/MISP keys, CyberWatch feed URLs, etc. Its template is `.env.example` at the repo root.
 - **`deployment/.env`** (from `deployment/.env.example`) — everything Compose also needs: ports, image versions, network, container names, `TZ`, `DB_*`, `SEARX_HOSTNAME`, `SEARX_COMMAND`, `CA_PATH` (host certs dir; `compose_apps.yaml` gives the container the CA bundle path instead), `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`. Never a Django setting.
+- **The one shared key family: the proxy.** The root `.env` also holds `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY`, used only by a manual install (no Docker: nothing reads the file, its variables are exported by hand); with Docker, `deployment/.env` overrides them. Its last section (commented `TZ`, `DB_*`, `CA_PATH`) is for the manual install too.
 
-Because `deployment/.env` loads *last*, it silently wins on any key defined in both — no error, no warning. An older `deployment/.env` may still contain `DJANGO_SECRET_KEY` and an empty `DATA_LEAK_SEARX_URL` (which used to switch Data Leak off; an empty value now falls back to `http://searxng:8080/`): move the key to the root `.env` and remove both. Check for overlaps with `comm -12 <(grep -oE '^[A-Za-z_][A-Za-z0-9_]*' ../.env | sort -u) <(grep -oE '^[A-Za-z_][A-Za-z0-9_]*' .env | sort -u)`.
+Because `deployment/.env` loads *last*, it silently wins on any key defined in both — no error, no warning. An older `deployment/.env` may still contain `DJANGO_SECRET_KEY` and an empty `DATA_LEAK_SEARX_URL` (which used to switch Data Leak off; an empty value now falls back to `http://searxng:8080/`): move the key to the root `.env` and remove both. Check for overlaps with `comm -12 <(grep -oE '^[A-Za-z_][A-Za-z0-9_]*' ../.env | sort -u) <(grep -oE '^[A-Za-z_][A-Za-z0-9_]*' .env | sort -u)`. It prints only the proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`), expected.
 
 ### 2. `init.sh` (`make init`)
 

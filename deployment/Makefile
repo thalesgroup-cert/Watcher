@@ -1,8 +1,6 @@
 # --- Makefile ---
-# The proxy of deployment/.env is used by every make command (docker compose, and the docker run of make docs
-# and make front-*): it wins over the one of your shell. Leave HTTP_PROXY empty there to go without a proxy.
+# With make, the values of deployment/.env win over the variables of your shell (an empty HTTP_PROXY= too).
 -include .env
-export HTTP_PROXY HTTPS_PROXY NO_PROXY
 
 .PHONY: help netcheck up dev down build pull deploy migrate test front-build front-lint front-test docs docs-serve backup populate-db superuser create-certs init
 

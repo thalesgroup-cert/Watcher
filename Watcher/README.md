@@ -69,13 +69,13 @@ What Watcher needs, and who sets it:
 | `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` | `.env` | Remote access only: see [Access Watcher remotely](#access-watcher-remotely-within-your-server-instance) | No |
 | `DOMAIN_CORP` | `deployment/.env` | Remote access only: same section | No |
 | `TZ` | `deployment/.env` | Optional (`Europe/Paris`) | No |
-| `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | `deployment/.env`, or exported in your shell | Behind a proxy | No |
+| `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` | `deployment/.env` (`.env` without Docker) | Behind a proxy | No |
 | `WATCHER_PORT`, `DB_WATCHER_PORT` | `deployment/.env` | Optional: the ports of the host (`9020`, `3306`) | No |
 
 - **The two keys:** left empty, they fall back on keys built into the code, the same for every Watcher. Watcher then starts with no error, but its sessions and the saved credentials of the connectors are protected by a key that anyone can read on GitHub.
 - **`CONNECTORS_ENCRYPTION_KEY`** encrypts the credentials of the connectors saved in the database: keep a copy of it, and never change it once credentials are saved (they would have to be entered again). See [Encryption Key of the Connectors](#encryption-key-of-the-connectors).
 - **The database passwords** are only applied when the database is created, at its first start. Changed afterwards, the database refuses them: see [The database is unhealthy after a password change](#the-database-is-unhealthy-after-a-password-change).
-- **Behind a proxy:** set `HTTP_PROXY` and `HTTPS_PROXY` in `deployment/.env` (they reach every container and the builds of `make dev`), or export them in your shell, which wins over the file. Keep the services of the stack in `NO_PROXY`, so that they reach each other directly: `localhost,127.0.0.1,watcher,db_watcher,searxng,llm,screenshotter,certstream,traefik`. The builds of `make dev` also fetch their base images through Docker itself: give it the proxy too, in `~/.docker/config.json` (`"proxies": {"default": {"httpProxy": ..., "httpsProxy": ..., "noProxy": ...}}`).
+- **Behind a proxy:** set `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` in `deployment/.env`. Docker Compose gives them to every container of the stack, to the builds of `make dev`, and to the containers of `make docs` and `make front-*` (`deployment/compose_tools.yaml`). With `make`, the values of `deployment/.env` are used even when your shell exports a proxy (an empty value too: fill it); with `docker compose` run by hand, a variable exported in your shell wins over the file. Keep the services of the stack in `NO_PROXY`, so that they reach each other directly, and add your internal instances (MISP, TheHive...): `localhost,127.0.0.1,watcher,db_watcher,searxng,llm,screenshotter,certstream,traefik`. The builds of `make dev` also fetch their base images through Docker itself: give it the proxy too, in `~/.docker/config.json` (`"proxies": {"default": {"httpProxy": ..., "httpsProxy": ..., "noProxy": ...}}`). The proxy lines of the root `.env` are only used [without Docker](#without-docker-manual-installation).
 - **A port already used** on the host (a MySQL of your own on `3306`, for instance): choose another one with `DB_WATCHER_PORT` or `WATCHER_PORT` (see [A port is already in use](#a-port-is-already-in-use)). Inside the stack, the services keep their own ports.
 
 Without `make`, create the two files (see [Without make](#without-make)), then generate each value and paste it after the `=` of its variable, in the file of the table (`DJANGO_SECRET_KEY=...`):
@@ -88,7 +88,7 @@ openssl rand -hex 16                     # DB_PASSWORD, then once more for DB_RO
 
 ### Without make
 
-Every `make` target is a script of `deployment/scripts/` or a `docker compose` command (see [deployment/Makefile](https://github.com/thalesgroup-cert/Watcher/blob/master/deployment/Makefile)). From the `deployment/` directory:
+Every `make` target is a script of `deployment/scripts/` or a `docker compose` command (see [deployment/Makefile](https://github.com/thalesgroup-cert/Watcher/blob/master/deployment/Makefile)). The containers of `make docs` and `make front-*` are described in `deployment/compose_tools.yaml`, run with `docker compose -f compose_tools.yaml run --rm <service>`: a project of its own, never started by `make up`. From the `deployment/` directory:
 
 <details markdown="1">
 <summary>The Docker Compose commands of each <code>make</code> target</summary>
@@ -105,9 +105,9 @@ Every `make` target is a script of `deployment/scripts/` or a `docker compose` c
 | `make backup` | `docker exec db_watcher mysqldump --no-tablespaces --single-transaction -uwatcher -p<DB_PASSWORD> db_watcher > backup.sql` |
 | `make dev` | `DEV_UID=$(id -u) DEV_GID=$(id -g) docker compose --env-file .env -f docker-compose.yml -f compose.dev.yaml up --build --watch` |
 | `make test` | `docker compose exec watcher python manage.py test --noinput` (the MySQL user must be allowed to create the `test_db_watcher` database: `./scripts/test.sh` does it) |
-| `make docs` | `./scripts/docs.sh` (a `python:3.12-slim` container) |
-| `make front-build`, `make front-lint` | `./scripts/frontend.sh build`, `./scripts/frontend.sh lint` (a `node:22-bookworm-slim` container) |
-| `make front-test` | `./scripts/frontend.sh test` (the `cypress/included` image, in the network of the `watcher` container) |
+| `make docs`, `make docs-serve` | `./scripts/docs.sh`, `./scripts/docs.sh serve`, or `docker compose -f compose_tools.yaml run --rm docs` (a `python:3.12-slim-bookworm` container) |
+| `make front-build`, `make front-lint` | `./scripts/frontend.sh build`, `./scripts/frontend.sh lint`, or `docker compose -f compose_tools.yaml run --rm node npm run build` (`npm run lint`) (a `node:22-bookworm-slim` container) |
+| `make front-test` | `./scripts/frontend.sh test` (the `cypress/included` image, in the network of the `watcher` container: it reads the version of Cypress in `package-lock.json`) |
 
 With a domain name for remote access, also write `DOMAIN_CORP` into the `Host(...)` rule of `traefik/dynamic/tls.yaml` (`./scripts/replace-tls.sh`, run by `make up`).
 
@@ -115,14 +115,14 @@ With a domain name for remote access, also write `DOMAIN_CORP` into the `Host(..
 
 ### The two configuration files
 
-Watcher is configured by **two** `.env` files, both created from a committed `.env.example` template and never committed themselves. **Each variable belongs to exactly one of them:**
+Watcher is configured by **two** `.env` files, both created from a committed `.env.example` template and never committed themselves. **Each variable belongs to exactly one of them**, except the proxy:
 
 | File | Contains | Examples |
 |---|---|---|
 | `deployment/.env` | Everything Docker Compose needs (also passed to the Watcher container) | `WATCHER_VERSION`, `WATCHER_PORT`, `DOMAIN_CORP`, network, `TZ`, `DB_USER`, `DB_PASSWORD`, `DB_ROOT_PASSWORD`, `SEARX_*`, `CA_PATH`, `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `LOCAL_LLM_HF_REPO` |
 | `.env` (repository root) | Django application settings | `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, SMTP, LDAP, OIDC, MISP, TheHive, Slack, Citadel, LLM providers, CyberWatch feeds, `DATA_LEAK_SEARX_URL` |
 
-> **Warning:** do not define a variable in both files. `deployment/.env` is loaded last and silently overrides the root `.env`. See [deployment/README.md](https://github.com/thalesgroup-cert/Watcher/blob/master/deployment/README.md#configuration).
+> **Warning:** do not define a variable in both files. `deployment/.env` is loaded last and silently overrides the root `.env`. The one exception is the proxy (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`): the root `.env` holds it too, for a [manual installation](#without-docker-manual-installation) only; with Docker, the values of `deployment/.env` are used. See [deployment/README.md](https://github.com/thalesgroup-cert/Watcher/blob/master/deployment/README.md#configuration).
 
 ### Migrate
 Updates the state of the database in accordance with all current models and migrations.
@@ -152,7 +152,7 @@ You just have to wait for Watcher to crawl the Internet. This will happen every 
 ## Static configuration
 Most of the settings can be modified from the `/admin` page.
 
-There are other settings located in the `.env` file at the repository root (the Django settings) that you can configure. Unless stated otherwise, the variables of this section belong to that file; the ones Docker Compose needs (time zone, database credentials, proxy...) belong to `deployment/.env` (see [The two configuration files](#the-two-configuration-files)).
+There are other settings located in the `.env` file at the repository root (the Django settings) that you can configure. Unless stated otherwise, the variables of this section belong to that file; the ones Docker Compose needs (time zone, database credentials, proxy...) belong to `deployment/.env`, the proxy being also in the root `.env` for a manual installation (see [The two configuration files](#the-two-configuration-files)).
 
 Many of the external-integration settings below (SMTP, Slack, MISP, TheHive, Citadel, CyberWatch feeds, LLM providers) can also be viewed, overridden, and tested live from the [Connectors](#connectors) page, without editing the `.env` file.
 
@@ -458,7 +458,7 @@ The database is created again with the credentials of `deployment/.env`. Don't f
 
 ### Unknown server host 'db_watcher'
 - **With Docker:** the `db_watcher` container is not on the network of the stack (after a failed start, see above). `make down`, then `make up` or `make dev`, creates the containers again.
-- **Without Docker:** `settings.py` looks for the database on `db_watcher` by default. Export `DB_HOST=localhost` (and `DB_PASSWORD`) in the terminal that runs Watcher, see [Without Docker](#without-docker-manual-installation).
+- **Without Docker:** `settings.py` looks for the database on `db_watcher` by default. Uncomment `DB_HOST=localhost` (and `DB_PASSWORD`) in the last section of the root `.env`, then export its variables again in the terminal that runs Watcher, see [Without Docker](#without-docker-manual-installation).
 
 ### Useful commands
 
@@ -1088,7 +1088,7 @@ Below, you will find our 6 modules with their API functions:
 
 To obtain detailed information about a specific item, such as an alert, a monitored site, or any other entity in the system, you can access its details by appending `/(?P<pk>[^/.]+)/$` to the end of the corresponding API URL.
 
-For instance, let's say you want to retrieve information about an alert with the ID "1". You would construct the URL as follows: `http://0.0.0.0:9002/api/site_monitoring/alert/1`
+For instance, let's say you want to retrieve information about an alert with the ID "1". You would construct the URL as follows: `http://localhost:9020/api/site_monitoring/alert/1`
 
 By making a GET request to this URL using your web browser, CURL, or any HTTP client, you will receive comprehensive details about the alert with the ID "1".
 
@@ -1297,7 +1297,7 @@ Watcher can keep screenshots of web pages, taken by a headless browser that runs
 - **Data leaks** and **legitimate domains**: a *Take a screenshot* button in the drawer (it needs the right to change the object). A leaked page is often deleted afterwards: the screenshot keeps what it looked like. Every capture is written in the application log with who asked for it, because it is a visit from Watcher.
 - Up to `SCREENSHOT_KEEP` (10) screenshots are kept per object. Some sites answer a robot with a "confirm you are human" page: Watcher does not try to get around it, and the screenshot then shows that page.
 
-The browser leaves from the address of the server, with an ordinary Chrome user agent. To make it leave through a dedicated proxy, set `SCREENSHOT_PROXY` (`http://user:password@host:port` is accepted; the password is then visible in `docker inspect` and in the Helm manifest). A proxy that inspects TLS, or a page with an expired or self-signed certificate, makes the capture fail with a certificate error: `SCREENSHOT_IGNORE_HTTPS_ERRORS=1` accepts them, at the risk of storing the screenshot of a forged page, so it is off by default. `SCREENSHOT_SERVICE_URL` points Watcher to the service; set it to an empty value to switch the screenshots off. The service is in the root `docker-compose.yml`, in the `deployment/` stack (with its own network, shared with Watcher only) and in the Helm chart (off by default: build and push the image from `screenshotter/`, then set `screenshotter.enabled`; a network policy only lets Watcher in and keeps the browser away from private addresses).
+The browser leaves from the address of the server, with an ordinary Chrome user agent. To make it leave through a dedicated proxy, set `SCREENSHOT_PROXY` (`http://user:password@host:port` is accepted; the password is then visible in `docker inspect` and in the Helm manifest). A proxy that inspects TLS, or a page with an expired or self-signed certificate, makes the capture fail with a certificate error: `SCREENSHOT_IGNORE_HTTPS_ERRORS=1` accepts them, at the risk of storing the screenshot of a forged page, so it is off by default. `SCREENSHOT_SERVICE_URL` points Watcher to the service; set it to an empty value to switch the screenshots off. The service is in the `deployment/` stack (with its own network, shared with Watcher only) and in the Helm chart (off by default: build and push the image from `screenshotter/`, then set `screenshotter.enabled`; a network policy only lets Watcher in and keeps the browser away from private addresses).
 
 ## UDRP Tracking
 
@@ -1542,7 +1542,7 @@ The Compose files changed (new `screenshotter` and `llm` services) and `.env` is
 
 1. `make backup`: saves the database in `deployment/backups/`.
 2. `cp ../.env ../.env.backup`: makes a safety copy of your settings file.
-3. `git checkout -- ../.env`: drops your changes in the old `.env` of the repository (your copy is safe), so that the next step is not refused.
+3. `git checkout -- ../.env`, **only if** `git status` lists `.env` (an older version kept it in the repository): drops your changes in it (your copy is safe), so that the next step is not refused.
 4. `git pull`: downloads the new version of Watcher, with the new [docker-compose.yml](https://github.com/thalesgroup-cert/Watcher/blob/master/deployment/docker-compose.yml).
 5. `cp ../.env.backup ../.env`: puts your settings back.
 6. `diff ../.env.example ../.env`: shows the settings that differ: add by hand the ones your `.env` misses (none is required, each has a default).
@@ -1591,7 +1591,7 @@ Older versions could be started with a `docker-compose.yml` file at the reposito
         make init     # creates deployment/.env from deployment/.env.example
 
     - Copy into `deployment/.env` the values of `TZ`, `DB_USER`, `DB_PASSWORD`, `DB_ROOT_PASSWORD`, `HTTP_PROXY` and `HTTPS_PROXY` of your root `.env` (keeping the same database credentials is the simplest: Watcher connects with them).
-    - Then **remove** these variables from the root `.env`, as well as `DB_HOST`, `DB_NAME`, `CA_PATH`, `SEARX_HOSTNAME`, `SEARX_COMMAND`, `CERTSTREAM_VERSION` and `NO_PROXY` (the `10.10.10.x` addresses are no longer used). This command lists the variables still defined in both files, and must print nothing:
+    - Then **remove** from the root `.env` the variables `TZ`, `DB_USER`, `DB_PASSWORD`, `DB_ROOT_PASSWORD`, `DB_HOST`, `DB_NAME`, `CA_PATH`, `SEARX_HOSTNAME`, `SEARX_COMMAND` and `CERTSTREAM_VERSION`. Keep its proxy lines (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`), used without Docker only, and remove the `10.10.10.x` addresses from its `NO_PROXY`: they are no longer used. This command lists the variables still defined in both files, and must print only `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`:
 
             comm -12 <(grep -oE '^[A-Za-z_][A-Za-z0-9_]*' ../.env | sort -u) <(grep -oE '^[A-Za-z_][A-Za-z0-9_]*' .env | sort -u)
 
@@ -1761,16 +1761,19 @@ Then, follow the steps below:
 
     Check that MySQL runs: `systemctl status mysql.service`.
 
-- **Give Watcher its settings** in the terminal that runs it. Without Docker, the `.env` files are not read: `settings.py` reads the environment variables. Generate the two secret keys once (see [Configure](#configure)) and keep them: the saved credentials of the connectors need the same `CONNECTORS_ENCRYPTION_KEY` at each start.
+- **Give Watcher its settings** in the terminal that runs it. Without Docker, no `.env` file is read: `settings.py` only reads the environment variables. From the `Watcher/` folder where you are, create the root `.env`, one level up (`cp ../.env.example ../.env`), then in it:
+
+    - fill the two secret keys (see [Configure](#configure)), and keep them: the saved credentials of the connectors need the same `CONNECTORS_ENCRYPTION_KEY` at each start;
+    - uncomment the lines of its last section, **Without Docker only**: `DB_HOST=localhost`, and `DB_PASSWORD` with the password of the MySQL user above;
+    - behind a proxy, fill `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` (add your internal instances reached directly).
+
+    Then export its variables, in each terminal that runs Watcher. `source .env` does not work: some values hold spaces or parentheses.
 
     ```bash
     openssl rand -base64 33                  # value of DJANGO_SECRET_KEY
     openssl rand -base64 32 | tr '+/' '-_'   # value of CONNECTORS_ENCRYPTION_KEY
-    export DB_HOST=localhost DB_PASSWORD='Ee5kZm4fWWAmE9hs!'
-    export DJANGO_SECRET_KEY='<the first value>' CONNECTORS_ENCRYPTION_KEY='<the second value>'
+    while IFS= read -r l; do case "$l" in ''|'#'*) ;; *) export "$l";; esac; done < ../.env
     ```
-
-    The other settings of the root `.env` (SMTP, Slack, MISP...) are exported the same way, when you need them.
 
 - **[Migrate](#migrate) the database,** from the Django project (`Watcher/Watcher/`):
 
@@ -1792,7 +1795,7 @@ If you are working on a test environment and willing to have email alerts, here 
 - Grab the docker-compose file: [here](https://github.com/rnwood/smtp4dev/blob/master/docker-compose.yml).
 - Run the command: `docker compose up`
 - The mails will be available here by default: `localhost:5000`
-- Modify the mail settings, in the root `.env` file with Docker, or as environment variables without Docker:
+- Modify the mail settings in the root `.env` file (without Docker, export its variables again afterwards, see [Without Docker](#without-docker-manual-installation)):
     - `SMTP_SERVER=<address of the machine running smtp4dev>` (reachable from the `watcher` container: not `localhost`, which is the container itself)
     - `EMAIL_FROM=from@from.com`
 - Launch Watcher: `make dev` (from `deployment/`), or `python Watcher/Watcher/manage.py runserver` without Docker (then `SMTP_SERVER=localhost` works)
@@ -1863,7 +1866,7 @@ make front-test SPEC=cypress/e2e/Overview.cy.js   # one spec file (path from Wat
 make front-test TIMEOUT=15000                     # a slow machine: wait up to 15 s instead of 4 s
 ```
 
-Cypress runs in its own image (`cypress/included`, at the version of `package-lock.json`: about 2 GB the first time), in the network of the `watcher` container: nothing to install. The screenshots of the failures are in `Watcher/cypress/screenshots/`.
+Cypress runs in its own image (`cypress/included`, at the version of `package-lock.json`: about 2 GB the first time), in the network of the `watcher` container: nothing to install. The containers come from `deployment/compose_tools.yaml`. The screenshots of the failures are in `Watcher/cypress/screenshots/`.
 
 **Without Docker**, from the `Watcher/` directory (the one of `package.json`), with Node.js 22:
 
@@ -1975,10 +1978,12 @@ The documentation site is built from this `README.md` (cut into pages), and from
 
 To see the site while you write, with Docker, from the `deployment/` directory (nothing to install):
 
-    make docs-serve    # http://localhost:8000, rebuilt when a page changes
-    make docs          # or build it once, into Watcher/docs/site/
+    make docs-serve    # to write and review: http://localhost:8000, rebuilt when a page changes (Ctrl+C to stop)
+    make docs          # to check: builds the site once, into Watcher/docs/site/, then gives the hand back
 
 After a change of this `README.md`, run the command again: the pages are cut from it when it starts.
+
+Before a commit that changes the documentation, run `make docs`: it reports the problems of the site (a broken link, a missing page) and ends with `No issues found` when there are none. The `github-pages` workflow builds the site the same way.
 
 Without Docker, from `/Watcher/`:
 
@@ -1990,7 +1995,7 @@ Without Docker, from `/Watcher/`:
 It opens on http://localhost:8000. The site is built and published to GitHub Pages by the `github-pages` workflow at each push on `master` that touches the documentation, the README or the code: there is nothing to commit but the sources.
 
 ## Commit, push and open a Pull Request
-- **Check your work** first: [the tests](#the-commands) (`make test`, and `make front-test` for the frontend) and, for the frontend, the build and the lint (`make front-build`, `make front-lint`).
+- **Check your work** first: [the tests](#the-commands) (`make test`, and `make front-test` for the frontend) and, for the frontend, the build and the lint (`make front-build`, `make front-lint`); for the documentation, [`make docs`](#build-the-documentation).
 - **Commit** the files you changed, with a [Conventional Commits](https://www.conventionalcommits.org/) message (`feat:`, `fix:`, `docs:`...):
 
     ```bash

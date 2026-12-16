@@ -1,0 +1,89 @@
+# The tools of make docs and make front-*, run on demand and removed when they end:
+#
+#   docker compose -f compose_tools.yaml run --rm <service> [command]
+#
+# A project of its own (never started by make up, ignored by make pull), in deployment/: Docker Compose reads
+# deployment/.env, so the tools get its proxy like the rest of the stack (a variable exported in your shell wins).
+# The sources are mounted from the host, and the files written there belong to DEV_UID:DEV_GID (the scripts set them).
+name: watcher-tools
+
+services:
+
+  # The documentation site (Zensical): docs [zensical build | zensical serve --dev-addr 0.0.0.0:8000]
+  # make docs-serve adds --service-ports to publish it on 127.0.0.1:DOCS_PORT
+  docs:
+    image: python:3.12-slim-bookworm
+    init: true
+    network_mode: bridge
+    user: "${DEV_UID:-1000}:${DEV_GID:-1000}"
+    working_dir: /src/docs
+    volumes:
+      - ${ROOT_PATH:-../}Watcher:/src
+    ports:
+      - "127.0.0.1:${DOCS_PORT:-8000}:8000"
+    environment:
+      HOME: /tmp
+      PATH: /tmp/.local/bin:/usr/local/bin:/usr/bin:/bin
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-}
+    # Installs Zensical, cuts the README into pages, then runs the command
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        pip install --quiet --user --no-warn-script-location --disable-pip-version-check -r ../requirements-docs.txt
+        && python build_pages.py && exec "$$@"
+      - docs
+    command: ["zensical", "build"]
+
+  # Node.js for the frontend: node [npm run build | npm run lint | ...]
+  # The npm dependencies are shared with make dev (same node_modules, same stamp as the frontend service of
+  # compose.dev.yaml): installed again only when package-lock.json changed
+  node:
+    image: node:22-bookworm-slim
+    init: true
+    network_mode: bridge
+    user: "${DEV_UID:-1000}:${DEV_GID:-1000}"
+    working_dir: /src
+    volumes:
+      - ${ROOT_PATH:-../}Watcher:/src
+    environment:
+      HOME: /tmp
+      # Cypress downloads its test browser (250 MB) when it installs: the cypress service has its own
+      CYPRESS_INSTALL_BINARY: "0"
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-}
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        { cmp -s package-lock.json node_modules/.watcher-dev-install
+        || { npm ci --no-audit --no-fund && cp package-lock.json node_modules/.watcher-dev-install; }; }
+        && exec "$$@"
+      - node
+    command: ["npm", "run", "build"]
+
+  # Cypress, in the network of the running watcher container: it reaches Gunicorn on localhost:9002, a host Django
+  # always allows. CYPRESS_VERSION: the version of package-lock.json (make front-test reads it there).
+  # Needs the npm dependencies (cypress.config.js): run the node service once before.
+  # Cypress runs as root in its image: the screenshots it writes are given back to DEV_UID:DEV_GID.
+  cypress:
+    image: cypress/included:${CYPRESS_VERSION:-15.21.2}
+    init: true
+    network_mode: "container:${WEB_CONTAINER:-watcher}"
+    working_dir: /e2e
+    volumes:
+      - ${ROOT_PATH:-../}Watcher:/e2e
+    environment:
+      OWNER: "${DEV_UID:-1000}:${DEV_GID:-1000}"
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        cypress run --e2e "$$@"; status=$$?;
+        chown -R "$$OWNER" cypress/screenshots cypress/videos cypress/downloads 2>/dev/null;
+        exit $$status
+      - cypress
+    command: ["--config", "baseUrl=http://localhost:9002"]

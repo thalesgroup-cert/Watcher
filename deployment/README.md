@@ -161,6 +161,7 @@ Your instance still runs with the `docker-compose.yml` file at the repository ro
 ├── compose_apps.yaml
 ├── compose_databases.yaml
 ├── compose_reverse_proxy.yaml
+├── compose_tools.yaml      # make docs, make front-*: run on demand (docker compose -f compose_tools.yaml run --rm ...)
 ├── .env.example
 ├── scripts/
 │   ├── init.sh
@@ -169,6 +170,7 @@ Your instance still runs with the `docker-compose.yml` file at the repository ro
 │   ├── migrate.sh
 │   ├── test.sh
 │   ├── docs.sh
+│   ├── frontend.sh
 │   ├── backup-db.sh
 │   ├── populate-db.sh
 │   ├── create-superuser.sh

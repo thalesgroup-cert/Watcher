@@ -10,40 +10,25 @@
 set -Eeuo pipefail
 
 cd "$(dirname "$0")/.."
-if [ -f .env ]; then
-    # shellcheck source=/dev/null
-    source .env
-fi
-WEB_CONTAINER="${WEB_CONTAINER:-watcher}"
+# The containers come from compose_tools.yaml: Docker Compose gives them the proxy of deployment/.env
+TOOLS=(docker compose -f compose_tools.yaml)
+# The files written in the sources belong to you
+export DEV_UID DEV_GID
+DEV_UID="$(id -u)"
+DEV_GID="$(id -g)"
+WEB_CONTAINER="$(sed -n 's/^WEB_CONTAINER=//p' .env 2>/dev/null | tail -n 1)"
+export WEB_CONTAINER="${WEB_CONTAINER:-watcher}"
 WATCHER_SRC="$(cd ../Watcher && pwd)"
 # The account some specs sign in with (expose.testCredentials of cypress.config.js); the CI creates it
 TEST_USER="Watcher"
 
-# From a terminal: -it, so that Ctrl+C reaches the container; --init passes the signal on
-TTY_FLAGS=()
-[ -t 0 ] && TTY_FLAGS=(-it)
-
-# Runs a command in a Node.js container as the host user, after installing the npm dependencies if needed
-node_run() {
-    docker run --rm --init "${TTY_FLAGS[@]}" \
-        --user "$(id -u):$(id -g)" \
-        -e HOME=/tmp \
-        -e CYPRESS_INSTALL_BINARY=0 \
-        -e HTTP_PROXY="${HTTP_PROXY:-}" -e HTTPS_PROXY="${HTTPS_PROXY:-}" -e NO_PROXY="${NO_PROXY:-}" \
-        -v "${WATCHER_SRC}:/src" -w /src \
-        node:22-bookworm-slim \
-        sh -c "{ cmp -s package-lock.json node_modules/.watcher-dev-install \
-                 || { npm ci --no-audit --no-fund && cp package-lock.json node_modules/.watcher-dev-install; }; } \
-               && $1"
-}
-
 case "${1:-}" in
     build)
-        node_run "npm run build"
+        "${TOOLS[@]}" run --rm node npm run build
         echo "✅ Frontend built: type check and production bundle (Watcher/Watcher/frontend/static/frontend)"
         ;;
     lint)
-        node_run "npm run lint"
+        "${TOOLS[@]}" run --rm node npm run lint
         echo "✅ Frontend lint passed"
         ;;
     test)
@@ -61,8 +46,9 @@ case "${1:-}" in
             echo "           see 'The test account' in the Unit Testing guide."
         fi
         # cypress.config.js needs the npm dependencies (its esbuild preprocessor); Cypress itself comes with its image
-        node_run "true"
+        "${TOOLS[@]}" run --rm node true
         CYPRESS_VERSION="$(sed -n '/"node_modules\/cypress": {/,/"version"/s/.*"version": "\(.*\)".*/\1/p' "${WATCHER_SRC}/package-lock.json")"
+        export CYPRESS_VERSION
         CONFIG="baseUrl=http://localhost:9002"
         if [ -n "${TIMEOUT:-}" ]; then
             CONFIG="${CONFIG},defaultCommandTimeout=${TIMEOUT}"
@@ -72,18 +58,7 @@ case "${1:-}" in
             SPEC_ARGS=(--spec "$2")
         fi
         echo "🧪 Cypress ${CYPRESS_VERSION} against the '${WEB_CONTAINER}' container..."
-        # In the network of the watcher container: Cypress reaches Gunicorn on localhost:9002, a host Django always
-        # allows. Cypress runs as root in its image: the screenshots it writes are given back to you.
-        docker run --rm --init "${TTY_FLAGS[@]}" \
-            --network "container:${WEB_CONTAINER}" \
-            -v "${WATCHER_SRC}:/e2e" -w /e2e \
-            -e OWNER="$(id -u):$(id -g)" \
-            --entrypoint sh \
-            "cypress/included:${CYPRESS_VERSION}" \
-            -c 'cypress run --e2e --config "$0" "$@"; status=$?
-                chown -R "$OWNER" cypress/screenshots cypress/videos cypress/downloads 2>/dev/null
-                exit $status' \
-            "$CONFIG" "${SPEC_ARGS[@]}"
+        "${TOOLS[@]}" run --rm cypress --config "$CONFIG" "${SPEC_ARGS[@]}"
         ;;
     *)
         echo "Usage: $0 build | lint | test [SPEC]"
