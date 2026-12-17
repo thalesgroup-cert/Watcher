@@ -31,8 +31,8 @@ from .mail_template.base import dns_source
 from .utils.job_log import job_count, logged_job, note_channel, report_channel, reported_notification, run_channel
 from .utils import expiry_alerts, expiry_check, registration_actions
 from .utils.update_thehive import (
-    CASE_SKIPPED, CaseGate, search_thehive_for_ticket_id, update_existing_alert_case, create_new_alert,
-    search_thehive_for_observable, find_thehive_ticket, registrable_domain,
+    CASE_SKIPPED, CaseGate, update_existing_alert_case, create_new_alert,
+    find_thehive_ticket, registrable_domain,
 )
 from connectors.core import get_thehive_config, get_slack_config, get_citadel_config
 from connectors.core import record_event
@@ -1877,9 +1877,8 @@ def update_legitimate_domains_rdap_data():
                 job_count('updated')
                 logger.info(f"Successfully updated {domain.domain_name}: {', '.join(updated_fields)}")
 
-            # Notifications (off until switched on in Connectors > Notifications): they never stop the job. One message
-            # per domain and per pass, the most useful: expired, else an earlier date, else close to expiry (grouped
-            # with the other domains of the pass).
+            # Off until switched on, and never stop the job. One message per domain and pass: expired, else an earlier
+            # date, else close to expiry (grouped).
             statuses = rdap.get_statuses()
             told = expiry_alerts.notify_expired(
                 domain, expiry_alerts.registry_level(domain, statuses, timezone.now().date()),

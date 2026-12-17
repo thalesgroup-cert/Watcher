@@ -8,9 +8,8 @@ import type { CertificateDetails, Threat } from '../types';
 const SHOWN_NAMES = 3;
 
 /**
- * The certificate that revealed a domain, as rows of the Detection details: only what helps to judge the alert. The
- * serial, the fingerprint and the log are kept in the alert but not shown. Empty rows are hidden.
- * A row detected before the certificate was kept has only the issuer and the names.
+ * The certificate that revealed a domain, as rows of the Detection details (what helps to judge the alert; empty rows
+ * are hidden).
  *
  * @param threat The alert.
  * @return A heading and its rows, or nothing when no certificate is known.

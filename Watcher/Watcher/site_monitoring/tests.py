@@ -1,3 +1,4 @@
+import time
 from unittest.mock import patch, MagicMock
 from django.test import TestCase, TransactionTestCase, SimpleTestCase, override_settings
 from django.contrib.auth.models import User, Permission
@@ -1165,6 +1166,19 @@ class ExtractTextTest(SimpleTestCase):
     def test_ordinary_patterns_are_kept(self):
         patterns = core.compile_ignore_patterns('ABC-\\d+\nvisits: \\d{1,6}\n(?:cookies|tracking)\n\\d+ (views|likes)\n(ab){1,5}')
         self.assertEqual(len(patterns), 5)
+
+    def test_a_pattern_only_reads_the_start_of_a_very_long_line(self):
+        limit = core.PAGE_PATTERN_LINE_LIMIT
+        line = 'visits 12 ' + 'x' * (limit * 3) + ' visits 99'
+        text = core.extract_page_text(_html(line), ignore_patterns='visits \\d+')
+        self.assertEqual(text, 'x' * (limit * 3) + ' visits 99')
+
+    def test_a_slow_pattern_on_a_huge_line_is_fast_and_keeps_the_end_of_the_line(self):
+        line = 'a' * 300000 + ' the end'
+        started = time.monotonic()
+        text = core.extract_page_text(_html(line), ignore_patterns='a.*b')
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertEqual(text, line)
 
     def test_an_old_slow_pattern_does_not_stop_the_check(self):
         self.assertEqual(core.extract_page_text(_html('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!'), ignore_patterns='(a+)+b'),

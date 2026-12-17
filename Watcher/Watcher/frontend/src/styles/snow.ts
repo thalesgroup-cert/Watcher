@@ -1,8 +1,7 @@
 import { keyframes } from '@mui/material';
 
-// The snow of the Christmas theme: flakes drawn as radial gradients on a tile, and a tile that falls by exactly its own
-// height, so the loop has no seam. Only `transform` moves (compositor, no repaint), nothing is created or removed at
-// run time, and the still version (Calm, reduced motion) is the same picture without the animation.
+// Snow of the Christmas theme: flakes as radial gradients on a tile that falls by exactly its own height (no seam).
+// Only `transform` moves, so there is no repaint; the still version is the same picture without the animation.
 
 type Flake = readonly [x: number, y: number, radius: number, alpha: number];
 

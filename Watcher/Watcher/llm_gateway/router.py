@@ -217,5 +217,3 @@ class LLMRouter:
         """Summarizes text, automatically switching to fallback if the main provider fails."""
         prompt = f"Please summarize the following text comprehensively:\n\n{text}"
         return self.generate_text(prompt, provider_name, **kwargs)
-
-llm_router = LLMRouter()

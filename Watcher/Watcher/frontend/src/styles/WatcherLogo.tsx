@@ -16,10 +16,7 @@ function SantaHat() {
     );
 }
 
-/**
- * The round Watcher logo. In the Christmas theme it wears a Santa hat that jolts when the snow globe is shaken; in every
- * other theme it is the plain image.
- */
+/** The round Watcher logo; in the Christmas theme it wears a Santa hat that jolts when the snow globe is shaken. */
 export function WatcherLogo({ size }: { size: number }) {
     const { themeName } = useThemeMode();
     const hat = !!THEMES[themeName].snow;

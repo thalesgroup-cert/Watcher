@@ -16,9 +16,8 @@ export const SNOW_SHAKE_EVENT = 'watcher:snow-shake';
 const toPx = (level: number) => `${(SNOW_MIN + level * (SNOW_MAX - SNOW_MIN)).toFixed(2)}px`;
 
 /**
- * The snow globe of the Christmas theme. `--snow-h` (on the page) is the height of the snow lying on the cards and on
- * the ground: it grows a little every two seconds, then the page is shaken, the snow falls, and it starts again.
- * Without motion (Calm, or a system that asks for less) the snow stays at half height and nothing is shaken.
+ * The snow globe of the Christmas theme: `--snow-h` is the height of the snow on the cards and the ground; it grows,
+ * then the page is shaken and it starts again. Without motion it stays at half height.
  */
 export function useSnowGlobe(backdrop: RefObject<HTMLElement | null>, enabled: boolean, moving: boolean) {
     useEffect(() => {
