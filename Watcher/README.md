@@ -1924,19 +1924,19 @@ You can view the workflow of the Pull Requests at `.github/workflows/pull-reques
 
 ### The commands
 
-`make test` runs the back-end tests only; the front-end tests have their own commands, `make front-test` with Docker.
+`make back-test` runs the back-end tests only; the front-end tests have their own commands, `make front-test` with Docker.
 
 #### Back-end tests (Django)
 
 **With Docker**, Watcher started (`make up` or `make dev`), from the `deployment/` directory:
 
 ```bash
-make test                     # all the Django unit tests
-make test APP=dns_finder      # one module (any argument of manage.py test)
-make test APP=common.tests.SchedulersEnabledTest.test_the_web_server_runs_the_jobs   # one class, or one test
+make back-test                     # all the Django unit tests
+make back-test APP=dns_finder      # one module (any argument of manage.py test)
+make back-test APP=common.tests.SchedulersEnabledTest.test_the_web_server_runs_the_jobs   # one class, or one test
 ```
 
-The tests run in the `watcher` container, against the MySQL of the stack (Django creates and removes its own `test_` database; `make test` allows the Watcher MySQL user to do it). With `make dev`, they test your local code.
+The tests run in the `watcher` container, against the MySQL of the stack (Django creates and removes its own `test_` database; `make back-test` allows the Watcher MySQL user to do it). With `make dev`, they test your local code.
 
 **Without Docker**, from the Django project (`Watcher/Watcher/`), with the settings of [Without Docker](#without-docker-manual-installation) exported (`DB_HOST=localhost`...):
 
@@ -2087,7 +2087,7 @@ Without Docker, from `/Watcher/`:
 It opens on http://localhost:8000. The site is built and published to GitHub Pages by the `github-pages` workflow at each push on `master` that touches the documentation, the README or the code: there is nothing to commit but the sources.
 
 ## Commit, push and open a Pull Request
-- **Check your work** first: [the tests](#the-commands) (`make test`, and `make front-test` for the frontend) and, for the frontend, the build and the lint (`make front-build`, `make front-lint`); for the documentation, [`make docs`](#build-the-documentation).
+- **Check your work** first: [the tests](#the-commands) (`make back-test`, and `make front-test` for the frontend) and, for the frontend, the build and the lint (`make front-build`, `make front-lint`); for the documentation, [`make docs`](#build-the-documentation).
 - **Commit** the files you changed, with a [Conventional Commits](https://www.conventionalcommits.org/) message (`feat:`, `fix:`, `docs:`...):
 
     ```bash

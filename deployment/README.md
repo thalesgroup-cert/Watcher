@@ -83,7 +83,7 @@ make build
 make pull
 make deploy
 make migrate
-make test      # Django unit tests in the running stack (one app: make test APP=dns_finder)
+make back-test      # Django unit tests in the running stack (one app: make back-test APP=dns_finder)
 make front-build  # frontend: type check + production build (npm run build), as the CI
 make front-lint   # frontend: ESLint (npm run lint)
 make front-test   # frontend: Cypress e2e tests in the running stack (SPEC=cypress/e2e/Overview.cy.js, TIMEOUT=15000)

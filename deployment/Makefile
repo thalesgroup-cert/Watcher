@@ -2,7 +2,7 @@
 # With make, the values of deployment/.env win over the variables of your shell (an empty HTTP_PROXY= too).
 -include .env
 
-.PHONY: help netcheck up dev down build pull deploy migrate test front-build front-lint front-test docs docs-serve backup populate-db superuser create-certs init
+.PHONY: help netcheck up dev down build pull deploy migrate back-test front-build front-lint front-test docs docs-serve backup populate-db superuser create-certs init
 
 NETCHECK_CMD = ./scripts/check-network.sh
 REPLACE_TLS_CMD = ./scripts/replace-tls.sh
@@ -16,7 +16,7 @@ help:
 	@echo "  pull          - Pull Docker images"
 	@echo "  deploy        - Deploy application"
 	@echo "  migrate       - Run database migrations"
-	@echo "  test          - Run the Django unit tests in the running stack (one app: make test APP=dns_finder)"
+	@echo "  back-test     - Run the Django unit tests in the running stack (one app: make back-test APP=dns_finder)"
 	@echo "  front-build   - Type check and build the frontend (npm run build), as the CI"
 	@echo "  front-lint    - Lint the frontend (npm run lint)"
 	@echo "  front-test    - Run the Cypress e2e tests in the running stack (SPEC=cypress/e2e/Overview.cy.js, TIMEOUT=15000)"
@@ -63,7 +63,7 @@ migrate:
 	@echo "Running migrations..."
 	@./scripts/migrate.sh
 
-test:
+back-test:
 	@./scripts/test.sh $(APP)
 
 front-build:

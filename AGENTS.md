@@ -19,7 +19,7 @@ make build            # Build Docker images
 make pull             # Pull Docker images
 make deploy           # netcheck + TLS refresh, then ./scripts/deploy.sh
 make migrate          # Run Django DB migrations (./scripts/migrate.sh)
-make test             # Django tests in the running watcher container (./scripts/test.sh; one app: make test APP=dns_finder); grants the MySQL user the test_ database
+make back-test             # Django tests in the running watcher container (./scripts/test.sh; one app: make back-test APP=dns_finder); grants the MySQL user the test_ database
 make docs             # Build the Zensical site in a python:3.12-slim-bookworm container (./scripts/docs.sh, compose_tools.yaml) -> Watcher/docs/site; make docs-serve on :8000
 make front-build      # Frontend tsc + production build in a node:22-bookworm-slim container (./scripts/frontend.sh, compose_tools.yaml); front-lint: eslint
 make front-test       # Cypress e2e in cypress/included (package-lock version), in the network of the watcher container; SPEC=, TIMEOUT=
@@ -44,7 +44,7 @@ There is no separate frontend dev server — Vite builds one IIFE bundle (`main.
 
 Behaviour checks are the Cypress specs in `Watcher/cypress/e2e/*.cy.js` (fully mocked).
 
-### Backend (from `Watcher/Watcher/`; with Docker, `make test` from `deployment/`)
+### Backend (from `Watcher/Watcher/`; with Docker, `make back-test` from `deployment/`)
 
 ```bash
 python manage.py migrate
