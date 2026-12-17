@@ -79,22 +79,21 @@ Malicious domains are followed for changes of hosting, mail servers, content and
 
 ## Quick start
 
-You need Docker with Compose v2, and `make`:
+To try Watcher on your machine, you need Docker with Compose v2. The secret keys to set, and the settings behind a proxy, are in the [quick trial](https://thalesgroup-cert.github.io/Watcher/guide/install-watcher/launch-watcher/#quick-trial-on-your-machine) of the guide. From the repository root:
 
 ```bash
 git clone https://github.com/thalesgroup-cert/Watcher.git
-cd Watcher/deployment
+cd Watcher
+cp .env.example .env          # then set the two secret keys and the DB_* passwords in it (see the Installation Guide)
+docker compose pull           # the latest published images
+docker compose up -d          # no build
 
-make init          # the two .env files, their secrets and the TLS certificates
-make pull          # the published images, no build
-make up
-
-make migrate
-make superuser
-make populate-db   # optional: sources and banned words to start with
+docker compose exec watcher python manage.py migrate
+docker compose exec watcher python manage.py createsuperuser
+docker compose exec watcher python manage.py populate_db   # optional: sources and banned words to start with
 ```
 
-Open **http://localhost:9020** and sign in. For a server with TLS and a domain name, or without `make`, follow the [Installation Guide](https://thalesgroup-cert.github.io/Watcher/guide/install-watcher/launch-watcher/) (the `deployment/` folder).
+Open **http://localhost:9002** and sign in. This quick trial is for your own machine only: it serves Watcher in HTTP on every network interface. On a server, with TLS and a domain name, follow the [Installation Guide](https://thalesgroup-cert.github.io/Watcher/guide/install-watcher/launch-watcher/#install) (the `deployment/` folder, with `make`).
 
 ## Platform Architecture
 

@@ -94,16 +94,7 @@ make superuser
 make create-certs
 ```
 
-Equivalent manual start (the network once, with the values of `deployment/.env`):
-
-```bash
-docker network create --subnet=172.20.0.0/16 --gateway=172.20.0.1 --ip-range=172.20.0.0/24 watcher_net
-docker compose --env-file .env up -d
-```
-
-Every target is a script of `scripts/` or a `docker compose` command: see the
-[Makefile](Makefile), and the table of the commands without `make` in the
-[Install guide](https://thalesgroup-cert.github.io/Watcher/guide/install-watcher/launch-watcher/#without-make).
+Every target is a script of `scripts/` or a `docker compose` command: see the [Makefile](Makefile).
 
 ## Development mode
 
@@ -146,9 +137,7 @@ The Compose files changed (new `screenshotter` and `llm` services) and `.env` is
 
 The local AI container downloads a model of about 500 MB at its first start (a few minutes). Until then the summaries use a template and are written again afterwards. Nothing downloads? Set `HTTPS_PROXY` in `deployment/.env`, then `make up`. Stalled? `docker compose restart llm` resumes it.
 
-No `make`? Use `docker compose down`, `docker compose pull`, `docker compose run --rm watcher python manage.py migrate`, `docker compose run --rm watcher python manage.py populate_db` and `docker compose up -d`, from this folder.
-
-Your instance still runs with the `docker-compose.yml` file at the repository root? It has been removed, and it stored the database elsewhere (a Docker volume): follow [Migrating from the root docker-compose.yml](https://thalesgroup-cert.github.io/Watcher/guide/update-watcher/migrating-from-the-root-docker-composeyml-breaking-change/) **before** `git pull`.
+Moving a quick trial (the `docker-compose.yml` of the repository root, database in a Docker volume) to this stack: follow [Moving from the quick trial to deployment/](https://thalesgroup-cert.github.io/Watcher/guide/update-watcher/moving-from-the-quick-trial-to-deployment/).
 
 `make deploy` pulls, builds, stops, migrates and starts in one go, once your files and `.env` are in place.
 

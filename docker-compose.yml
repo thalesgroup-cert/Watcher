@@ -1,0 +1,163 @@
+services:
+
+  certstream:
+    container_name: certstream
+    image: 0rickyy0/certstream-server-go:${CERTSTREAM_VERSION:-v1.8.2}
+    restart: always
+    networks:
+      default:
+        ipv4_address: 10.10.10.7
+    volumes:
+      - ./certstream-config.yaml:/app/config.yaml:ro
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "pgrep", "certstream"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    environment:
+      - TZ=${TZ}
+
+  searxng:
+    container_name: searxng
+    image: searxng/searxng:latest
+    hostname: searxng
+    restart: always
+    networks:
+      default:
+        ipv4_address: 10.10.10.3
+    volumes:
+      - ./Searx/searx:/etc/searxng:rw
+    environment:
+      - TZ=${TZ}
+      - BASE_URL=https://${SEARX_HOSTNAME}/
+      - BIND_ADDRESS=10.10.10.3:8080
+      - HTTP_PROXY=${HTTP_PROXY}
+      - HTTPS_PROXY=${HTTPS_PROXY}
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+      - DAC_OVERRIDE
+
+  db_watcher:
+    container_name: db_watcher
+    image: mysql:8.0.40
+    command: mysqld --default-authentication-plugin=mysql_native_password
+    volumes:
+      - db_data:/var/lib/mysql
+      - db_log:/var/log/mysql
+    restart: always
+    networks:
+      default:
+        ipv4_address: 10.10.10.5
+    environment:
+      TZ: ${TZ}
+      MYSQL_DATABASE: 'db_watcher'
+      MYSQL_USER: ${DB_USER}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+    healthcheck:
+      test: mysqladmin --user=${DB_USER} --password=${DB_PASSWORD} status
+      interval: 2s
+      timeout: 1s
+      retries: 10
+      start_period: 30s
+
+  # Takes the screenshots of the monitored pages (Website monitoring > Pages). It runs the code of the pages it visits:
+  # it has its own network, shared with Watcher only (no database, no other service), a read-only filesystem, no
+  # capability, no privilege escalation and limited memory. Set SCREENSHOT_SERVICE_URL to "" on `watcher` to switch it off.
+  screenshotter:
+    container_name: screenshotter
+    build:
+      context: ./screenshotter
+    image: ghcr.io/thalesgroup-cert/watcher-screenshotter:latest
+    restart: unless-stopped
+    networks:
+      - screenshots
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    pids_limit: 256
+    environment:
+      TZ: ${TZ}
+      # To leave from another address, e.g. a dedicated proxy: SCREENSHOT_PROXY=http://proxy.example:3128
+      SCREENSHOT_PROXY: "${SCREENSHOT_PROXY:-}"
+      SCREENSHOT_IGNORE_HTTPS_ERRORS: "${SCREENSHOT_IGNORE_HTTPS_ERRORS:-}"
+      SCREENSHOT_USER_AGENT: "${SCREENSHOT_USER_AGENT:-}"
+      SCREENSHOT_MAX_HEIGHT: "${SCREENSHOT_MAX_HEIGHT:-6000}"
+      SCREENSHOT_LOAD_TIMEOUT: "${SCREENSHOT_LOAD_TIMEOUT:-30}"
+
+  # Local AI (llama.cpp): downloads its model (about 500 MB) at the first start
+  llm:
+    container_name: llm
+    image: ghcr.io/ggml-org/llama.cpp:server
+    restart: unless-stopped
+    command: ["-hf", "${LOCAL_LLM_HF_REPO:-Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q4_K_M}", "--alias", "local-model", "--host", "0.0.0.0", "--port", "8080", "-c", "4096", "-np", "1"]
+    volumes:
+      - llm_models:/models
+    environment:
+      TZ: ${TZ}
+      LLAMA_CACHE: /models
+      http_proxy: "${HTTP_PROXY:-}"
+      https_proxy: "${HTTPS_PROXY:-}"
+      no_proxy: "localhost,127.0.0.1"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${LOCAL_LLM_MEMORY:-2g}
+
+  watcher:
+    container_name: watcher
+    image: ghcr.io/thalesgroup-cert/watcher:latest
+    depends_on:
+      db_watcher:
+        condition: service_healthy
+      searxng:
+        condition: service_started
+      certstream:
+        condition: service_healthy
+    restart: always
+    networks:
+      default:
+        ipv4_address: 10.10.10.6
+      screenshots: {}
+    tty: true
+    env_file:
+      - .env
+    environment:
+      http_proxy: "${HTTP_PROXY:-}"
+      https_proxy: "${HTTPS_PROXY:-}"
+      no_proxy: "10.10.10.3,10.10.10.5,10.10.10.6,10.10.10.7,certstream,screenshotter,llm"
+      SCREENSHOT_SERVICE_URL: "${SCREENSHOT_SERVICE_URL-http://screenshotter:8080}"
+    ports:
+      - "9002:9002"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' http:/localhost:9002/#/login | grep -q 200 || exit 1"]
+      interval: 30s
+      timeout: 30s
+      retries: 12
+      start_period: 60s
+
+networks:
+  default:
+    ipam:
+      driver: default
+      config:
+        - subnet: 10.10.10.0/24
+  # Watcher and the screenshot service only
+  screenshots: {}
+
+volumes:
+  db_data: {}
+  db_log: {}
+  llm_models: {}

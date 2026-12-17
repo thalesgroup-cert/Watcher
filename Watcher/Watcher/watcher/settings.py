@@ -7,6 +7,11 @@ import ldap
 from django_auth_ldap.config import LDAPSearch
 from datetime import timedelta
 
+# LiteLLM reads the price list it ships with, instead of downloading it at each start of Django (each
+# manage.py command): behind a proxy or offline, the download times out and fills the output with warnings.
+# LITELLM_LOCAL_MODEL_COST_MAP=False in .env downloads the latest one.
+os.environ.setdefault('LITELLM_LOCAL_MODEL_COST_MAP', 'True')
+
 # LDAP Setup
 AUTH_LDAP_SERVER_URI = os.environ.get('AUTH_LDAP_SERVER_URI', "")
 
