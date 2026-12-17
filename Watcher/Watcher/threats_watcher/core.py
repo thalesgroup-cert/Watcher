@@ -857,13 +857,15 @@ RULE_NOTIFICATION = 'article_rule_hit'
 
 def _rule_context(hit, channel):
     from connectors.notifications import get_type
+    from common.utils.text import shorten
     from connectors.notifications.template import slack_escape
 
     escape = {'slack': slack_escape, 'citadel': html.escape}.get(channel, lambda text: text)
     one_line = lambda text: ' '.join(str(text).split())
     return {
         'rule_name': escape(one_line(hit.keyword.name)),
-        'article_title': escape(one_line(hit.title or hit.url)),
+        # A post of a social network is a whole text: the line keeps its start
+        'article_title': escape(shorten(hit.title or hit.url, 160)),
         'article_url': escape(hit.url),
         'matched_words': escape(', '.join(hit.matched)),
         'details_url': getattr(settings, 'WATCHER_URL', '') + get_type(RULE_NOTIFICATION).url_suffix,

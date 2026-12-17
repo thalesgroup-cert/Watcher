@@ -1,10 +1,20 @@
 """Fictional data for the previews and the tests: what a message of each notification looks like."""
+from datetime import date, timedelta
 from types import SimpleNamespace
 
 from django.conf import settings
 
 # Fixed on purpose: a preview must not depend on this instance's URL.
 URL = 'https://watcher.example.com/'
+
+
+def _today():
+    return date.today()
+
+
+def _day(offset):
+    """A date a number of days from today, so that "in 12 days" and the date beside it agree."""
+    return (_today() + timedelta(days=offset)).isoformat()
 
 SUMMARY = (
     "Ransomware activity rose this week.\n\n"
@@ -60,7 +70,7 @@ def data_leak():
 def data_leak_group():
     return {
         'alerts_number': 5, 'keyword': 'example.com', 'details_url': URL + '#/data_leak', 'app_name': 'data_leak_group',
-        'breakdown': 'pastebin[.]example 3 · code[.]example 2',
+        'breakdown': 'pastebin[.]example 3, code[.]example 2',
         'items': [{'label': '#41', 'url': URL + '#/data_leak?alert=41', 'detail': 'hxxps://pastebin[.]example/abc123'},
                   {'label': '#42', 'url': URL + '#/data_leak?alert=42', 'detail': 'hxxps://code[.]example/repo/file'},
                   {'label': '#43', 'url': URL + '#/data_leak?alert=43', 'detail': 'hxxps://pastebin[.]example/def456'}],
@@ -100,7 +110,7 @@ def dns_finder_group():
     return {
         'alerts_number': 8, 'dns_domain_name_sanitized_group': 'example[.]com',
         'dns_monitored': _Domain(domain_name='example.com'),
-        'breakdown': 'Pending 6 · Suspected 2',
+        'breakdown': 'Pending 6, Suspected 2',
         'items': [{'label': 'examp1e[.]com', 'url': URL + '#/dns_finder?tab=threats&threat=21', 'detail': 'Pending'},
                   {'label': 'exarnple[.]com', 'url': URL + '#/dns_finder?tab=threats&threat=22', 'detail': 'Suspected'},
                   {'label': 'example-login[.]com', 'url': URL + '#/dns_finder?tab=threats&threat=23', 'detail': 'Pending'}],
@@ -114,7 +124,7 @@ def dns_finder_dangling():
         'parent_domain': 'example.com', 'parent_domain_sanitized': 'example[.]com',
         'cname_target': 'bucket.s3.amazonaws.com', 'cname_target_sanitized': 'bucket[.]s3[.]amazonaws[.]com', 'provider': 'Amazon S3', 'takeover_status': 'Confirmed',
         'takeover_status_detail': "Confirmed - provider error page found, or the target does not exist and can be claimed. Exploitability: vulnerable.",
-        'created_by': 'Watcher (automatic detection)', 'gravity_dot': '🔴 ',
+        'created_by': 'Watcher (automatic detection)', 'takeover_verb': 'confirmed',
         'details_url': URL + '#/dns_finder/', 'app_name': 'dns_finder_dangling',
     }
 
@@ -125,7 +135,7 @@ def _cyber_watch(notification_type):
         'description': 'Remote code execution in the example product.', 'rule_name': 'Our stack',
         'keyword': 'example', 'found_in': 'description', 'victim_name': 'Example Corp', 'group_name': 'LockBit', 'country': 'FR',
         'sector': 'Manufacturing', 'details_url': URL + '#/cyber_watch', 'app_name': 'cyber_watch',
-        'severity_dot': '🔴 ', 'severity_suffix': ' (CRITICAL)', 'severity_bracket': ' [CRITICAL]', 'severity_part': ' | Severity: CRITICAL',
+        'severity_suffix': ' (CRITICAL)', 'severity_bracket': ' [CRITICAL]', 'severity_part': ' | Severity: CRITICAL',
         'cvss_part': ' | CVSS: 9.8', 'epss': '94 %', 'kev': 'Yes', 'products': 'Example, Example Server', 'fix_by': '2026-12-01', 'ransomware': 'Known to be used by ransomware groups',
     }
 
@@ -254,15 +264,15 @@ def dns_finder_cert_transparency():
 
 def legitimate_domain_expiring():
     return {
-        'domain_name_sanitized': 'example[.]com', 'expiry': '2026-12-01', 'days_left': '12', 'days_text': 'in 12 days',
+        'domain_name_sanitized': 'example[.]com', 'expiry': _day(12), 'days_left': '12', 'days_text': 'in 12 days',
         'checked': 'RDAP, 2 h ago', 'details_url': URL + '#/legitimate_domains',
     }
 
 
 def legitimate_domain_expiring_group():
-    items = [{'label': 'example[.]com', 'url': URL + '#/legitimate_domains?domain=1', 'detail': 'in 3 days (2026-12-04)'},
-             {'label': 'example[.]net', 'url': URL + '#/legitimate_domains?domain=2', 'detail': 'in 12 days (2026-12-13)'},
-             {'label': 'example[.]org', 'url': URL + '#/legitimate_domains?domain=3', 'detail': 'in 27 days (2026-12-28)'}]
+    items = [{'label': 'example[.]com', 'url': URL + '#/legitimate_domains?domain=1', 'detail': f'in 3 days ({_day(3)})'},
+             {'label': 'example[.]net', 'url': URL + '#/legitimate_domains?domain=2', 'detail': f'in 12 days ({_day(12)})'},
+             {'label': 'example[.]org', 'url': URL + '#/legitimate_domains?domain=3', 'detail': f'in 27 days ({_day(27)})'}]
     return {'domains_number': '12', 'items': items + [{'label': '+9 more', 'url': URL + '#/legitimate_domains'}],
             'details_url': URL + '#/legitimate_domains'}
 
@@ -274,7 +284,7 @@ def email_legitimate_domain_expiring_group(ctx):
 
 def legitimate_domain_expiry_regression():
     return {
-        'domain_name_sanitized': 'example[.]com', 'old_expiry': '2027-03-04', 'new_expiry': '2026-11-02',
+        'domain_name_sanitized': 'example[.]com', 'old_expiry': _day(80), 'new_expiry': _day(-14),
         'status_text': 'Expired', 'details_url': URL + '#/legitimate_domains',
     }
 
@@ -282,8 +292,8 @@ def legitimate_domain_expiry_regression():
 def legitimate_domain_expired():
     return {
         'domain_name_sanitized': 'example[.]com', 'headline': 'Expired, not renewed', 'severity_level': 2,
-        'expiry': '2026-12-01', 'days_since': '1', 'rdap_status': 'redemption period', 'registrar': 'Example Registrar',
-        'source': 'RDAP', 'checked': 'RDAP, 2 h ago', 'created_by': 'Watcher (automatic detection)', 'gravity_dot': '🟠 ',
+        'expiry': _day(-1), 'days_since': '1', 'rdap_status': 'redemption period', 'registrar': 'Example Registrar',
+        'source': 'RDAP', 'checked': 'RDAP, 2 h ago', 'created_by': 'Watcher (automatic detection)',
         'details_url': URL + '#/legitimate_domains',
     }
 
@@ -305,7 +315,7 @@ def email_legitimate_domain_expiry_regression(ctx):
 
 def site_domain_expiring():
     return {
-        'domain_name_sanitized': 'examp1e[.]com', 'legitimacy_label': 'Malicious (registered)', 'expiry': '2026-12-01',
+        'domain_name_sanitized': 'examp1e[.]com', 'legitimacy_label': 'Malicious (registered)', 'expiry': _day(12),
         'days_left': '12', 'days_text': 'in 12 days', 'registrar': 'Example Registrar', 'actions': 'Takedown requested',
         'ticket': 'T-1042', 'checked': 'RDAP, 2 h ago', 'details_url': URL + '#/website_monitoring/',
     }
@@ -319,7 +329,7 @@ def email_site_domain_expiring(ctx):
 def site_domain_available():
     return {
         'domain_name_sanitized': 'examp1e[.]com', 'legitimacy_label': 'Malicious (registered)', 'registrar': 'Example Registrar',
-        'expiry': '2026-11-02', 'actions': 'Takedown requested', 'ticket': 'T-1042', 'checked': 'RDAP, less than an hour ago',
+        'expiry': _day(-45), 'actions': 'Takedown requested', 'ticket': 'T-1042', 'checked': 'RDAP, less than an hour ago',
         'details_url': URL + '#/website_monitoring/',
     }
 

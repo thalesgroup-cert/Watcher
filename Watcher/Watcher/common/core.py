@@ -258,17 +258,17 @@ def watcher_object_url(app_name, context_data):
 
 
 def _status_breakdown(alerts):
-    """How many alerts of a group are in each status, the most first: "Pending 70 · Suspected 8". Empty without alerts."""
+    """How many alerts of a group are in each status, the most first: "Pending 70, Suspected 8". Empty without alerts."""
     counts = Counter(a.get_status_display() for a in alerts)
-    return ' · '.join(f"{label} {n}" for label, n in counts.most_common())
+    return ', '.join(f"{label} {n}" for label, n in counts.most_common())
 
 
 def _source_breakdown(alerts, shown=3):
-    """Where the alerts of a data leak group were found, the most first: "pastebin[.]com 40 · github[.]com 20 · +2 more"."""
+    """Where the alerts of a data leak group were found, the most first: "pastebin[.]com 40, github[.]com 20, +2 more"."""
     counts = Counter((urlsplit(a.url).hostname or 'other') for a in alerts)
     parts = [f"{defang_url(host)} {n}" for host, n in counts.most_common(shown)]
     rest = len(counts) - shown
-    return ' · '.join(parts + ([f"+{rest} more"] if rest > 0 else []))
+    return ', '.join(parts + ([f"+{rest} more"] if rest > 0 else []))
 
 
 def _group_items(alerts, label, path, detail, limit=3):
@@ -312,17 +312,10 @@ def _certificate_summary(dns_twisted):
     return summary(dns_twisted.cert_info, dns_twisted.domain_name, _defang)
 
 
-# The severity at a glance, in front of the title of a CVE message
-_SEVERITY_DOT = {'CRITICAL': '🔴', 'HIGH': '🟠', 'MEDIUM': '🟡', 'LOW': '🟢'}
-
-
 def _cve_title_parts(severity, cvss_score=None):
     """The pieces of a CVE title that exist: a severity or a score the source does not give is left out."""
     severity, cvss_score = _clean(severity), _clean(cvss_score)
-    # A severity the source does not give is shown as information: every title starts with a colour
-    dot = _SEVERITY_DOT.get(str(severity or '').upper(), '🔵')
     return {
-        'severity_dot': f"{dot} ",
         'severity_suffix': f" ({severity})" if severity else '',
         'severity_bracket': f" [{severity}]" if severity else '',
         'severity_part': f" | Severity: {severity}" if severity else '',
@@ -1042,7 +1035,7 @@ def dangling_common_data(alert, ntype, created_by=AUTOMATIC_CREATOR, note=None):
         'provider': dns_twisted.provider or 'Unknown',
         'certificate_summary': _certificate_summary(dns_twisted),
         'takeover_status': takeover_status,
-        'gravity_dot': '🔴 ' if takeover_status == 'Confirmed' else '🟠 ',
+        'takeover_verb': takeover_status.lower(),
         'takeover_status_detail': dangling_status_detail(takeover_status, dns_twisted.provider),
         'created_by': created_by,
         'analyst_note': escape_note(note),

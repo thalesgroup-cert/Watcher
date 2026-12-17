@@ -263,7 +263,7 @@ class NotificationSystemTest(TestCase):
 
                 send_app_specific_notifications('dns_finder_dangling', {'alert': alert}, subscribers)
 
-                self.assertIn(f"{label} Subdomain Takeover", mock_slack.call_args[0][0])
+                self.assertIn(f"Subdomain takeover {label.lower()} on", mock_slack.call_args[0][0])
                 self.assertIn(f"({label})", mock_email.call_args[0][0])
                 self.assertIn(f"{label} -", mock_email.call_args[0][1])
                 thehive_kwargs = mock_thehive.call_args.kwargs
@@ -1303,7 +1303,8 @@ class ChatMessagesTest(TestCase):
                     continue
                 with self.subTest(type=ntype.id, channel=channel):
                     message = render_text(ntype, channel, ntype.sample())
-                    self.assertIn('https://watcher.example.com/', message)  # the title links to Watcher
+                    if ntype.id != 'threats_watcher_weeklysummary':  # the report says it all: nothing to open
+                        self.assertIn('https://watcher.example.com/', message)  # the object links to Watcher
                     self.assertNotIn(' in Watcher', message)
                     self.assertNotIn('Dear team', message)
                     self.assertNotIn('find more details', message)
@@ -1327,7 +1328,8 @@ class ChatMessagesTest(TestCase):
 
     def test_a_citadel_message_is_a_headline_and_a_line_per_fact(self):
         message = render_text(get_type('data_leak'), 'citadel', get_type('data_leak').sample())
-        self.assertTrue(message.startswith("<h4><a href='https://watcher.example.com/#data_leak'>🟠 🔑 Data leak detected: example.com</a></h4>"))
+        self.assertTrue(message.startswith('<h4>🔑 Data leak found for "example[.]com"</h4>'))
+        self.assertIn("<a href='https://watcher.example.com/#data_leak'>#42</a>", message)  # the object is the link, not the title
         self.assertNotIn('<table>', message)
         self.assertIn('<strong>Source</strong>: hxxps://pastebin[.]com/abc123<br>', message)
         self.assertNotIn('Open the leak alert', message)
@@ -1341,7 +1343,7 @@ class ChatMessagesTest(TestCase):
         self.assertEqual(content['format'], 'org.matrix.custom.html')
         self.assertNotIn('<table>', content['formatted_body'])
         self.assertNotIn('<', content['body'])
-        self.assertIn('Keyword: example.com', content['body'])
+        self.assertIn('Keyword: example[.]com', content['body'])
         self.assertIn('Source: hxxps://pastebin[.]com/abc123', content['body'])
         self.assertNotIn('Incident Alert', content['body'])
 

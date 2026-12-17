@@ -39,7 +39,7 @@ class Layout:
     head: str
     tail: str = ''
     title: str = ''
-    # Slack/Citadel: the title line, written once; `{headline_link}` in the head is this text linking to the object
+    # Slack/Citadel: the title line, written once; `{title_line}` in the head is this text (plain, it is not a link)
     headline: str = ''
 
 
@@ -69,6 +69,10 @@ class NotificationType:
     follows: str | None = None
     # Values from a source nobody vetted (a leak, a feed): defanged on Slack and Citadel, so that no preview visits them.
     defang: tuple = ()
+    # Same for a word an admin chose, but only when it looks like a domain (a client would turn it into a link)
+    defang_domains: tuple = ()
+    # The address `[[...]]` links to instead of the object's page (a breaking news links to its word)
+    link_from: str | None = None
 
     @property
     def channels(self):
@@ -111,9 +115,10 @@ _ENTITY = re.compile(r'&(?!(?:amp|lt|gt|quot|#\d+|#x[0-9a-fA-F]+);)')
 
 def _safe(channel, text):
     """A label for a link: markup escaped, and what a sender already escaped left as it is."""
-    # A trailing space is kept: it is what separates an emoji from the text that follows it
+    # The spaces at each end are kept: they separate a piece of text from the one next to it
+    lead = ' ' if text[:1].isspace() else ''
     trail = ' ' if text[-1:].isspace() else ''
-    text = ' '.join(text.split()) + trail
+    text = lead + ' '.join(text.split()) + trail
     text = _ENTITY.sub('&amp;', text).replace('<', '&lt;').replace('>', '&gt;')
     return text.replace("'", '&#x27;').replace('"', '&quot;') if channel == 'citadel' else text
 
@@ -134,7 +139,7 @@ def _words_block(channel, words):
         label = link(channel, word.get('url'), _safe(channel, str(word['name'])))
         count = str(word.get('occurrences') or '')
         if count:
-            label += ' : ' + (count if channel == 'slack' else '<strong>' + count + '</strong>')
+            label += ': ' + (count if channel == 'slack' else '<strong>' + count + '</strong>')
         lines.append(('• ' if channel == 'slack' else '') + label)
     return '\n'.join(lines)
 
@@ -145,7 +150,7 @@ def _items_block(channel, items):
     for item in items:
         label = link(channel, item.get('url'), _safe(channel, str(item['label'])))
         if item.get('detail'):
-            label += ' · ' + _safe(channel, str(item['detail']))
+            label += ': ' + _safe(channel, str(item['detail']))
         lines.append(('• ' if channel == 'slack' else '') + label)
     return '\n'.join(lines)
 
@@ -165,37 +170,68 @@ def _health_block(channel, ctx):
 
 
 def _channel_values(layout, channel, ctx):
-    """What only Slack and Citadel need: the linked title, the list of words, the word of a breaking news."""
+    """What only Slack and Citadel need: the title, the list of words, the items of a group."""
     if channel not in ('slack', 'citadel'):
         return {}
     safe = {k: _safe(channel, v) if isinstance(v, str) else v for k, v in ctx.items()}
     out = {}
     if layout.headline:
-        out['headline_link'] = link(channel, ctx.get('object_url'), layout.headline.format(**safe))
+        out['title_line'] = layout.headline.format(**safe)
     if any(ctx.get(k) for k in ('new', 'still', 'recovered')):
         out['health_text'] = _health_block(channel, ctx)
     if ctx.get('words'):
         out['words_list'] = _words_block(channel, ctx['words'])
     if ctx.get('items'):
         out['items_list'] = _items_block(channel, ctx['items'])
-    if ctx.get('keyword'):
-        out['word_part'] = ' · ' + link(channel, ctx.get('word_url'), _safe(channel, str(ctx['keyword'])))
     return out
+
+
+# In a template, [[...]] is what links to the object in Watcher (the title is plain text)
+_MARK = re.compile(r'\[\[(.*?)\]\]', re.DOTALL)
+
+
+def _apply_marks(channel, template, url, ctx):
+    """Turn each [[...]] into a link to `url` on Slack and Citadel, and into its plain text without an address."""
+    linked = channel in ('slack', 'citadel') and isinstance(url, str) and url.startswith(('http://', 'https://'))
+    if linked:
+        # The address goes through str.format with the rest of the template: its braces are doubled
+        if channel == 'slack':
+            target = re.sub(r'[\s<>|]', lambda m: '%%%02X' % ord(m.group()), url)
+        else:
+            target = html.escape(url, quote=True)
+        target = target.replace('{', '{{').replace('}', '}}')
+
+    def wrap(match):
+        inner = match.group(1)
+        if not linked:
+            return inner
+        for name in _PLACEHOLDER.findall(inner):
+            if name in ctx:
+                ctx[name] = _safe(channel, str(ctx[name]))
+        return '<' + target + '|' + inner + '>' if channel == 'slack' else "<a href='" + target + "'>" + inner + '</a>'
+
+    return _MARK.sub(wrap, template)
+
+
+_DOMAIN_LIKE = re.compile(r'(?:[\w-]+\.)+[a-z]{2,}', re.IGNORECASE)
 
 
 def render_text(ntype, channel, ctx, selected=None):
     """Message of a type on a text channel. `selected` are the field ids to show (None: every field)."""
     layout = ntype.layouts[channel]
     # Without a link to the object itself, a message links to the page of its module
-    ctx = {'object_url': ctx.get('details_url'), 'sent_at': stamp(), 'word_part': '', 'items_list': '', **ctx}
+    ctx = {'object_url': ctx.get('details_url'), 'sent_at': stamp(), 'items_list': '', **ctx}
     if channel in ('slack', 'citadel'):
         ctx.update({key: defang_url(ctx[key]) for key in ntype.defang if ctx.get(key)})
+        ctx.update({key: defang_url(ctx[key]) for key in ntype.defang_domains
+                    if ctx.get(key) and _DOMAIN_LIKE.fullmatch(str(ctx[key]).strip())})
     ctx.update(_channel_values(layout, channel, ctx))
     ids = ntype.default_fields(channel) if selected is None else selected
     lines = ''.join(f.line(channel) for f in ntype.fields_for(channel)
                     if f.id in ids and not (f.optional and _is_blank(f.line(channel), ctx)))
+    text = _apply_marks(channel, layout.head + lines + layout.tail, (ntype.link_from and ctx.get(ntype.link_from)) or ctx.get('object_url'), ctx)
     # One format call over the whole text: values that contain braces are inserted as they are.
-    return (layout.head + lines + layout.tail).format(**ctx)
+    return text.format(**ctx)
 
 
 def render_title(ntype, ctx):
