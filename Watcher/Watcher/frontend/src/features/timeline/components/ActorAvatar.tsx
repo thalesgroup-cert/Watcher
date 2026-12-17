@@ -3,7 +3,6 @@ import Add from '@mui/icons-material/Add';
 import Block from '@mui/icons-material/Block';
 import Close from '@mui/icons-material/Close';
 import Edit from '@mui/icons-material/Edit';
-import SmartToyOutlined from '@mui/icons-material/SmartToyOutlined';
 import SwapHoriz from '@mui/icons-material/SwapHoriz';
 import UserAvatar from '../../../components/common/UserAvatar';
 import { isAutomated } from '../format';
@@ -19,15 +18,16 @@ export const ACTION_STYLE: Record<TimelineAction, { color: Palette; Icon: typeof
     cancelled: { color: 'warning', Icon: Block },
 };
 
+// The round logo of the sidebar: a blue disc, readable on both light and dark backgrounds
+const WATCHER_LOGO = '/static/img/round-logo-fav.png';
+
 type Actor = Pick<TimelineEvent, 'username' | 'first_name' | 'last_name' | 'avatar_color' | 'avatar'>;
 
 /** The person behind an event, or Watcher itself for automated events. */
 export function ActorAvatar({ actor, size = 32 }: { actor: Actor; size?: number }) {
     if (isAutomated(actor)) {
         return (
-            <Avatar sx={{ width: size, height: size, bgcolor: 'action.selected', color: 'text.secondary' }} aria-label="Watcher">
-                <SmartToyOutlined sx={{ fontSize: size * 0.6 }} />
-            </Avatar>
+            <Avatar src={WATCHER_LOGO} alt="Watcher" sx={{ width: size, height: size, bgcolor: 'transparent' }} slotProps={{ img: { sx: { objectFit: 'contain' } } }} />
         );
     }
     return (

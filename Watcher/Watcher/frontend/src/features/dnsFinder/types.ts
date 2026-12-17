@@ -3,7 +3,40 @@ import type { LastEvent } from '../timeline/components/LastActor';
 export type ThreatSource = 'dnstwist' | 'certstream_keyword' | 'subdomain_takeover';
 export type ThreatStatus = 'pending' | 'suspected' | 'confirmed' | 'resolved' | 'false_positive';
 
+/** The TheHive ticket of an alert (`/alert/thehive_check/`), and whether an alert can be created for it. */
+export interface TheHiveCheck {
+    id: number;
+    ticket: { type: 'alert' | 'case'; id: string; url: string | null } | null;
+    can_create: boolean;
+    reason: string | null;
+    /** The title and severity (1 low to 4 critical) of the alert that would be created. */
+    preview?: { title: string; severity: number } | null;
+}
+
+/** What the server did in TheHive after a status change. */
+export interface TheHiveOutcome {
+    action: 'commented' | 'created' | 'none' | 'failed' | 'skipped';
+    message: string;
+    /** The page of the ticket in TheHive. */
+    url?: string | null;
+}
+
 /** One item of the threats feed (`/api/dns_finder/threats_monitored/`). */
+/** What the certificate of a detected domain says (Certificate Transparency); what the feed did not carry is empty. */
+export interface CertificateDetails {
+    issuer?: string | null;
+    not_before?: string | null;
+    not_after?: string | null;
+    validity_days?: number | null;
+    serial_number?: string | null;
+    fingerprint?: string | null;
+    wildcard?: boolean | null;
+    san_list?: string[] | null;
+    san_count?: number | null;
+    ct_log?: string | null;
+    seen?: string | null;
+}
+
 export interface Threat {
     /** Alert id. */
     id: number;
@@ -19,6 +52,8 @@ export interface Threat {
         fuzzer: string | null;
         issuer: string | null;
         san_list: string[] | null;
+        /** The certificate seen last, and the one it replaced. */
+        cert_info?: { current: CertificateDetails | null; previous: CertificateDetails | null } | null;
         provider: string | null;
         cname_target: string | null;
         http_status_code: number | null;

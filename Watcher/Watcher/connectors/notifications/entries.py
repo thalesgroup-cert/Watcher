@@ -11,15 +11,6 @@ from .catalogue import EmailSpec, Field, Layout, NotificationType, register
 
 TAG = getattr(settings, 'SUBJECT_TAG_SITE_MONITORING', '')
 
-def _slack_tail(label):
-    """The link back to the object, named for what it opens."""
-    return "\n<{object_url}|" + label + ">"
-
-
-def _citadel_tail(label):
-    return "<br><p><a href='{object_url}'>" + label + "</a></p>"
-
-
 def _bullet(label, key):
     """Slack line."""
     return f"• *{label}:* {{{key}}}\n"
@@ -40,13 +31,15 @@ def _row(label, key):
     return f"| **{label}** | {{{key}}} |\n"
 
 
-def _slack_head(title, tag, intro=''):
-    """A headline, the module (and what it is) in small under it, then a sentence when there is something to explain."""
-    return "*" + title + "*\n_" + tag + " · {sent_at}_\n\n" + (intro + "\n\n" if intro else "")
-
-
-def _citadel_head(title, tag, intro=''):
-    return "<h4>" + title + "</h4><p><em>" + tag + " · {sent_at}</em></p>" + ("<p>" + intro + "</p>" if intro else "")
+def _room(title, intro=''):
+    """
+    Slack and Citadel: the title is the link to the object in Watcher (no date, no module line, no link under the
+    message), then a sentence only when it says something the title does not.
+    """
+    return {
+        'slack': Layout(head="*{headline_link}*\n" + (intro + "\n" if intro else ""), headline=title),
+        'citadel': Layout(head="<h4>{headline_link}</h4>" + ("<p>" + intro + "</p>" if intro else ""), headline=title),
+    }
 
 
 NL_ = chr(10)
@@ -56,6 +49,15 @@ def _field(id, label, key, *, thehive=None, required=False, optional=False):
     """A line shown the same way on Slack and Citadel; `thehive` is its TheHive line (None: not on TheHive)."""
     return Field(id, label, slack=_bullet(label, key), citadel=_item(label, key), thehive=thehive, required=required,
                  optional=optional)
+
+
+def _group_fields(breakdown_label):
+    """The lines under the title of a grouped message: how the alerts split, and the first ones, each linked."""
+    return (
+        Field('breakdown', breakdown_label, slack=f"• *{breakdown_label}:* {{breakdown}}\n",
+              citadel=f"<strong>{breakdown_label}</strong>: {{breakdown}}<br>", optional=True),
+        Field('examples', 'Examples', slack="{items_list}\n", citadel="{items_list}<br>", optional=True),
+    )
 
 
 def _th_head(title, summary=''):
@@ -73,18 +75,12 @@ _TH_TAIL = "\n[Open in Watcher]({object_url})\n"
 
 
 THREATS_WATCHER = NotificationType(
-    id='threats_watcher', label='Trendy words detected', module='threats_watcher', url_suffix='#/',
+    id='threats_watcher', label='Trendy words detected', module='threats_watcher', url_suffix='#/threats_watcher',
     sample=samples.threats_watcher,
     layouts={
-        'slack': Layout(
-            head="*🔥 Trendy threats detected*\n_Threats Watcher · {sent_at}_\n\n"
-                 "Please find the new trendy word(s) detected below:\n\n{words_list}\n\n"
-                 "<{object_url}|See the trendy words in Watcher>"),
-        'citadel': Layout(
-            head="<h4>🔥 Trendy threats detected</h4><p><em>Threats Watcher · {sent_at}</em></p>"
-                 "<p>Please find the new trendy word(s) detected below:</p>"
-                 "<p><strong>{words_list}</strong></p>"
-                 "<br><p><a href='{object_url}'>See the trendy words in Watcher</a></p>"),
+        # The words come as lines, each one linking to its page in Watcher (see catalogue._words_block)
+        'slack': Layout(head="*{headline_link}*\n{words_list}\n", headline="🟡 🔥 Trendy threats detected"),
+        'citadel': Layout(head="<h4>{headline_link}</h4><p>{words_list}</p>", headline="🟡 🔥 Trendy threats detected"),
         'thehive': Layout(
             head="## Threats Watcher - Trendy words\n\nThese words are trending in the monitored sources:\n\n"
                  "```\n{words_list}\n```\n",
@@ -95,69 +91,56 @@ THREATS_WATCHER = NotificationType(
 )
 
 THREATS_WATCHER_WEEKLY = NotificationType(
-    id='threats_watcher_weeklysummary', label='Weekly threat summary', module='threats_watcher', url_suffix='#/',
+    id='threats_watcher_weeklysummary', label='Weekly threat summary', module='threats_watcher',
+    url_suffix='#/threats_watcher?read=weekly',
     sample=samples.threats_watcher_weeklysummary,
     layouts={
-        'slack': Layout(
-            head="*📊 Weekly report*\n_Threats Watcher · {sent_at}_\n\nHere is the weekly report summary:\n\n"
-                 "{summary_text}\n\n<{object_url}|Read the full report in Watcher>"),
-        'citadel': Layout(
-            head="<h4>📊 Weekly report</h4><p><em>Threats Watcher · {sent_at}</em></p>"
-                 "<p>Here is the weekly report summary:</p><p>{summary_text}</p>"
-                 "<br><p><a href='{object_url}'>Read the full report in Watcher</a></p>"),
+        'slack': Layout(head="*{headline_link}*\n{summary_text}", headline="🔵 📊 Weekly report"),
+        'citadel': Layout(head="<h4>{headline_link}</h4><p>{summary_text}</p>", headline="🔵 📊 Weekly report"),
     },
     email=EmailSpec('[REPORT] Weekly Cyber Threat Intelligence Summary', samples.email_threats_watcher_weeklysummary),
 )
 
 THREATS_WATCHER_BREAKING = NotificationType(
-    id='threats_watcher_breakingnews', label='Breaking news', module='threats_watcher', url_suffix='#/',
+    id='threats_watcher_breakingnews', label='Breaking news', module='threats_watcher',
+    url_suffix='#/threats_watcher?read=breaking',
     sample=samples.threats_watcher_breakingnews,
     layouts={
-        'slack': Layout(
-            head="*🚨 Breaking news*\n_Threats Watcher · {sent_at}_\n\nWatcher has detected a new breaking news:\n\n{summary_text}\n\n"
-                 "<{object_url}|Read it in Watcher>"),
-        'citadel': Layout(
-            head="<h4>🚨 Breaking news</h4><p><em>Threats Watcher · {sent_at}</em></p>"
-                 "<p>Watcher has detected a new breaking news:</p><p>{summary_text}</p>"
-                 "<br><p><a href='{object_url}'>Read it in Watcher</a></p>"),
+        'slack': Layout(head="*{headline_link}*{word_part}\n{summary_text}", headline="🟠 📰 Breaking news"),
+        'citadel': Layout(head="<h4>{headline_link}{word_part}</h4><p>{summary_text}</p>", headline="🟠 📰 Breaking news"),
     },
     email=EmailSpec('[ALERT] Breaking News - Critical Threat Detected', samples.email_threats_watcher_breakingnews),
 )
 
-_LEAK_TITLE = "🔔 Data leak detected: {keyword_name}"
-_LEAK_TAG = "Data Leak · alert #{alert_pk}"
+_LEAK_TITLE = "🟠 🔑 Data leak detected: {keyword_name}"
 
 DATA_LEAK = NotificationType(
-    id='data_leak', label='Data leak alert', module='data_leak', url_suffix='#data_leak',
+    id='data_leak', label='Data leak alert', module='data_leak', url_suffix='#/data_leak',
     sample=samples.data_leak,
     fields=(
+        Field('alert', 'Alert', slack="• *Alert:* #{alert_pk}\n", citadel="<strong>Alert</strong>: #{alert_pk}<br>", optional=True),
         _field('keyword_name', 'Keyword', 'keyword_name', thehive=_row('Keyword', 'keyword_name')),
         _field('url', 'Source', 'url', thehive=_row('Source', 'url'), required=True),
     ),
     layouts={
-        'slack': Layout(head=_slack_head(_LEAK_TITLE, _LEAK_TAG), tail=_slack_tail('Open the leak alert in Watcher')),
-        'citadel': Layout(head=_citadel_head(_LEAK_TITLE, _LEAK_TAG), tail=_citadel_tail('Open the leak alert in Watcher')),
+        **_room(_LEAK_TITLE),
         'thehive': Layout(
             head=_th_head("Data leak detected", "A page matching a monitored keyword was found."),
             tail=_TH_TAIL, title="New Data Leakage - Alert #{alert_pk} for {keyword_name} keyword"),
     },
     email=EmailSpec('[ALERT #{alert_pk}] Data Leak', samples.email_data_leak),
     thehive_meta={'severity': 1, 'tlp': 1, 'pap': 1},
+    # The address of a page found by a search: written so that no preview visits it
+    defang=('url',),
 )
 
 DATA_LEAK_GROUP = NotificationType(
-    id='data_leak_group', label='Data leak alerts, grouped', module='data_leak', url_suffix='#data_leak',
+    id='data_leak_group', label='Data leak alerts, grouped', module='data_leak', url_suffix='#/data_leak',
     sample=samples.data_leak_group,
+    fields=_group_fields('Sources'),
     layouts={
-        'slack': Layout(
-            head="*🚨 {alerts_number} data leak alerts*\n_Data Leak · grouped · {sent_at}_\n\n"
-                 "*{alerts_number}* new data leakage alerts have been detected for the keyword *{keyword}*\n\n"
-                 "<{object_url}|Open the leak alerts in Watcher>"),
-        'citadel': Layout(
-            head="<h4>🚨 {alerts_number} data leak alerts</h4><p><em>Data Leak · grouped · {sent_at}</em></p>"
-                 "<p><strong>{alerts_number}</strong> new data leakage alerts have been detected for the keyword "
-                 "<strong>{keyword}</strong>.</p>"
-                 "<br><p><a href='{object_url}'>Open the leak alerts in Watcher</a></p>"),
+        'slack': Layout(head="*{headline_link}*\n", headline="🟠 🔑 {alerts_number} data leak alerts · {keyword}"),
+        'citadel': Layout(head="<h4>{headline_link}</h4>", headline="🟠 🔑 {alerts_number} data leak alerts · {keyword}"),
     },
     email=EmailSpec('[{alerts_number} ALERTS] Data Leak', samples.email_data_leak_group),
 )
@@ -170,13 +153,13 @@ def _change(id, label, key, th_label=None):
                  optional=True)
 
 
-_SITE_TITLE = "🔔 {alert_type} on {domain_name_sanitized}"
-_SITE_TAG = "Website Monitoring · " + TAG + "{ticket_id}"
+_SITE_TITLE = "🟡 🌐 {alert_type} on {domain_name_sanitized}"
 
 WEBSITE_MONITORING = NotificationType(
     id='website_monitoring', label='Website change', module='website_monitoring', url_suffix='#/website_monitoring/',
     sample=samples.website_monitoring,
     fields=(
+        Field('ticket', 'Ticket', slack=_bullet('Ticket', 'ticket'), citadel=_item('Ticket', 'ticket'), optional=True),
         _change('difference_score', 'Difference Score', 'difference_score', 'Content difference score'),
         _change('new_ip', 'New Ip', 'new_ip', 'New IP address'),
         _change('old_ip', 'Old Ip', 'old_ip', 'Previous IP address'),
@@ -194,10 +177,11 @@ WEBSITE_MONITORING = NotificationType(
         _change('old_registrar', 'Old Registrar', 'old_registrar', 'Previous registrar'),
         _change('new_expiry_date', 'New Expiry Date', 'new_expiry_date', 'New expiry date'),
         _change('old_expiry_date', 'Old Expiry Date', 'old_expiry_date', 'Previous expiry date'),
+        _change('new_ssl_expiry', 'New Certificate Expiry', 'new_ssl_expiry', 'New certificate expiry date'),
+        _change('old_ssl_expiry', 'Old Certificate Expiry', 'old_ssl_expiry', 'Previous certificate expiry date'),
     ),
     layouts={
-        'slack': Layout(head=_slack_head(_SITE_TITLE, _SITE_TAG), tail=_slack_tail('Open the website in Watcher')),
-        'citadel': Layout(head=_citadel_head(_SITE_TITLE, _SITE_TAG), tail=_citadel_tail('Open the website in Watcher')),
+        **_room(_SITE_TITLE),
         'thehive': Layout(
             head=_th_head("Website monitoring - {alert_type}", "**{domain_name_sanitized}** is under surveillance."),
             tail=_TH_TAIL, title="Website Monitoring Detected - {alert_type} on {domain_name_sanitized}"),
@@ -205,15 +189,17 @@ WEBSITE_MONITORING = NotificationType(
     email=EmailSpec('[' + TAG + '{ticket_id}] {alert_type} on {domain_name_sanitized}', samples.email_website_monitoring),
     thehive_meta={'severity': 1, 'tlp': 1, 'pap': 1},
     ticket_aware=True,
+    # Mail servers of a monitored (possibly hostile) domain
+    defang=('new_mx_records', 'old_mx_records'),
 )
 
-_DNS_TITLE = "🚨 Suspicious domain: {dns_domain_name_sanitized}"
-_DNS_TAG = "DNS Threats · alert #{alert.pk}"
+_DNS_TITLE = "🟠 🔎 Suspicious domain: {dns_domain_name_sanitized}"
 
 DNS_FINDER = NotificationType(
     id='dns_finder', label='Suspicious domain', module='dns_finder', url_suffix='#/dns_finder/',
     sample=samples.dns_finder,
     fields=(
+        Field('alert', 'Alert', slack="• *Alert:* #{alert.pk}\n", citadel="<strong>Alert</strong>: #{alert.pk}<br>", optional=True),
         Field('twisted_dns', 'Twisted DNS', slack=_bullet('Suspicious domain', 'dns_domain_name_sanitized'),
               citadel=_item('Suspicious domain', 'dns_domain_name_sanitized'), required=True),
         Field('subdomain', 'Subdomain', thehive=_row('Suspicious domain', 'subdomain_sanitized'), required=True),
@@ -229,10 +215,12 @@ DNS_FINDER = NotificationType(
         Field('fuzzer', 'Fuzzer', slack=_bullet('Detection method', 'alert.dns_twisted.fuzzer'),
               citadel=_item('Detection method', 'alert.dns_twisted.fuzzer'), thehive=_row('Detection method', 'fuzzer'),
               optional=True),
+        Field('certificate', 'Certificate', thehive=_row('Certificate', 'certificate_summary'), optional=True),
+        Field('analyst_note', 'Analyst note', thehive=_row('Analyst note', 'analyst_note'), optional=True),
+        Field('created_by', 'Created by', thehive=_row('Created by', 'created_by'), required=True),
     ),
     layouts={
-        'slack': Layout(head=_slack_head(_DNS_TITLE, _DNS_TAG), tail=_slack_tail('Open the alert in Watcher')),
-        'citadel': Layout(head=_citadel_head(_DNS_TITLE, _DNS_TAG), tail=_citadel_tail('Open the alert in Watcher')),
+        **_room(_DNS_TITLE),
         # The text of the alert Watcher opens for a new suspicious domain (with the parent-domain search).
         'thehive': Layout(
             head=_th_head("New suspicious domain", "A domain that looks like a corporate asset was detected."),
@@ -249,6 +237,7 @@ DNS_FINDER = NotificationType(
              "{{#if corporate_dns_sanitized}}| **Matches corporate domain** | "
              "{corporate_dns_sanitized} |\n{{/if}}"
              "{{#if alert.dns_twisted.fuzzer}}| **Detection method** | {alert.dns_twisted.fuzzer} |\n{{/if}}"
+             "| **Created by** | {created_by} |\n"
              "\n[Open in Watcher]({object_url})\n",
         title="New Twisted DNS found - {dns_domain_name_sanitized}"),
     # The case looked for is the one of the parent domain's monitored website.
@@ -264,27 +253,21 @@ DNS_FINDER_CERT_TRANSPARENCY = NotificationType(
 DNS_FINDER_GROUP = NotificationType(
     id='dns_finder_group', label='Suspicious domains, grouped', module='dns_finder', url_suffix='#/dns_finder/',
     sample=samples.dns_finder_group,
+    fields=_group_fields('Status'),
     layouts={
-        'slack': Layout(
-            head="*🚨 {alerts_number} suspicious domains*\n_DNS Threats · grouped · {sent_at}_\n\n"
-                 "*{alerts_number}* new DNS twisted alerts for *{dns_domain_name_sanitized_group}* asset.\n\n"
-                 "<{object_url}|Open the alerts in Watcher>"),
-        'citadel': Layout(
-            head="<h4>🚨 {alerts_number} suspicious domains</h4><p><em>DNS Threats · grouped · {sent_at}</em></p>"
-                 "<p><strong>{alerts_number}</strong> new DNS twisted alerts for "
-                 "<strong>{dns_domain_name_sanitized_group}</strong> asset.</p>"
-                 "<br><p><a href='{object_url}'>Open the alerts in Watcher</a></p>"),
+        'slack': Layout(head="*{headline_link}*\n", headline="🟠 🔎 {alerts_number} suspicious domains · {dns_domain_name_sanitized_group}"),
+        'citadel': Layout(head="<h4>{headline_link}</h4>", headline="🟠 🔎 {alerts_number} suspicious domains · {dns_domain_name_sanitized_group}"),
     },
     email=EmailSpec('[{alerts_number} ALERTS] DNS Threats Monitored', samples.email_dns_finder_group),
 )
 
-_DANGLING_TITLE = "⚠️ {takeover_status} Subdomain Takeover: {subdomain_sanitized}"
-_DANGLING_TAG = "DNS Threats · dangling alert #{alert.pk}"
+_DANGLING_TITLE = "{gravity_dot}🔗 {takeover_status} Subdomain Takeover: {subdomain_sanitized}"
 
 DNS_FINDER_DANGLING = NotificationType(
     id='dns_finder_dangling', label='Subdomain takeover', module='dns_finder', url_suffix='#/dns_finder/',
     sample=samples.dns_finder_dangling,
     fields=(
+        Field('alert', 'Alert', slack="• *Alert:* #{alert.pk}\n", citadel="<strong>Alert</strong>: #{alert.pk}<br>", optional=True),
         _field('status', 'Status', 'takeover_status_detail', thehive=_row('Status', 'takeover_status_detail')),
         _field('subdomain', 'Subdomain', 'subdomain_sanitized', thehive=_row('Subdomain', 'subdomain_sanitized'),
                required=True),
@@ -293,10 +276,12 @@ DNS_FINDER_DANGLING = NotificationType(
         _field('cname_target', 'CNAME Target', 'cname_target_sanitized',
                thehive=_row('CNAME target', 'cname_target_sanitized'), optional=True),
         _field('provider', 'Provider', 'provider', thehive=_row('Provider', 'provider'), optional=True),
+        Field('certificate', 'Certificate', thehive=_row('Certificate', 'certificate_summary'), optional=True),
+        Field('analyst_note', 'Analyst note', thehive=_row('Analyst note', 'analyst_note'), optional=True),
+        Field('created_by', 'Created by', thehive=_row('Created by', 'created_by'), required=True),
     ),
     layouts={
-        'slack': Layout(head=_slack_head(_DANGLING_TITLE, _DANGLING_TAG), tail=_slack_tail('Open the takeover alert in Watcher')),
-        'citadel': Layout(head=_citadel_head(_DANGLING_TITLE, _DANGLING_TAG), tail=_citadel_tail('Open the takeover alert in Watcher')),
+        **_room(_DANGLING_TITLE),
         'thehive': Layout(
             head=_th_head("Possible subdomain takeover",
                           "A monitored subdomain points to a resource that someone else may be able to claim."),
@@ -307,8 +292,7 @@ DNS_FINDER_DANGLING = NotificationType(
     thehive_meta={'severity': 2, 'tlp': 2, 'pap': 2},
 )
 
-_NEW_CVE_TITLE = "{severity_dot}{cve_id} detected"
-_NEW_CVE_TAG = "Cyber Watch · new CVE"
+_NEW_CVE_TITLE = "{severity_dot}🐞 {cve_id} detected"
 
 CYBER_WATCH_NEW_CVE = NotificationType(
     id='cyber_watch_new_cve', label='New CVE', module='cyber_watch', url_suffix='#/cyber_watch',
@@ -321,8 +305,7 @@ CYBER_WATCH_NEW_CVE = NotificationType(
                optional=True),
     ),
     layouts={
-        'slack': Layout(head=_slack_head(_NEW_CVE_TITLE, _NEW_CVE_TAG), tail=_slack_tail('Open the CVE in Watcher')),
-        'citadel': Layout(head=_citadel_head(_NEW_CVE_TITLE, _NEW_CVE_TAG), tail=_citadel_tail('Open the CVE in Watcher')),
+        **_room(_NEW_CVE_TITLE),
         'thehive': Layout(
             head=_table_head("New CVE Detected"), tail=_TH_TAIL,
             title="New CVE - {cve_id}{severity_part}{cvss_part}"),
@@ -332,7 +315,6 @@ CYBER_WATCH_NEW_CVE = NotificationType(
 )
 
 _CVE_HIT_TITLE = "{severity_dot}🎯 Rule '{rule_name}' matched {cve_id}"
-_CVE_HIT_TAG = "Cyber Watch · CVE hit"
 
 CYBER_WATCH_CVE_HIT = NotificationType(
     id='cyber_watch_cve_hit', label='CVE watch rule hit', module='cyber_watch', url_suffix='#/cyber_watch',
@@ -343,6 +325,7 @@ CYBER_WATCH_CVE_HIT = NotificationType(
         _field('cve_id', 'CVE ID', 'cve_id', thehive=_row('CVE ID', 'cve_id'), required=True),
         Field('keyword', 'Keyword', slack=_bullet('Keyword', 'keyword'), citadel=_item('Keyword', 'keyword'),
               thehive=_row('Matched Keyword', 'keyword')),
+        _field('found_in', 'Found in', 'found_in', thehive=_row('Found in', 'found_in'), optional=True),
         _field('severity', 'Severity', 'severity', thehive=_row('Severity', 'severity'), optional=True),
         _field('cvss_score', 'CVSS Score', 'cvss_score', thehive=_row('CVSS Score', 'cvss_score'), optional=True),
         _field('kev', 'Exploited (CISA KEV)', 'kev', thehive=_row('Exploited (CISA KEV)', 'kev'), optional=True),
@@ -350,8 +333,7 @@ CYBER_WATCH_CVE_HIT = NotificationType(
         _field('products', 'Products', 'products', thehive=_row('Products', 'products'), optional=True),
     ),
     layouts={
-        'slack': Layout(head=_slack_head(_CVE_HIT_TITLE, _CVE_HIT_TAG), tail=_slack_tail('Open the CVE in Watcher')),
-        'citadel': Layout(head=_citadel_head(_CVE_HIT_TITLE, _CVE_HIT_TAG), tail=_citadel_tail('Open the CVE in Watcher')),
+        **_room(_CVE_HIT_TITLE),
         'thehive': Layout(
             head=_table_head("CVE Watch Rule Triggered"), tail=_TH_TAIL,
             title="CVE Rule Hit - {rule_name} matched {cve_id}{severity_bracket}"),
@@ -360,9 +342,7 @@ CYBER_WATCH_CVE_HIT = NotificationType(
     thehive_meta={'severity': 2, 'tlp': 2, 'pap': 2},
 )
 
-_EXPLOITED_TITLE = "{severity_dot}🔥 {cve_id} is exploited in the wild"
-_EXPLOITED_TAG = "Cyber Watch · exploited CVE"
-_EXPLOITED_INTRO = "CISA has added a CVE to its catalogue of the vulnerabilities exploited in the wild:"
+_EXPLOITED_TITLE = "🔴 💥 {cve_id} is exploited in the wild"
 
 CYBER_WATCH_CVE_EXPLOITED = NotificationType(
     id='cyber_watch_cve_exploited', label='CVE exploited in the wild', module='cyber_watch', url_suffix='#/cyber_watch',
@@ -377,8 +357,7 @@ CYBER_WATCH_CVE_EXPLOITED = NotificationType(
         _field('description', 'Description', 'description', thehive="\n### Description\n\n{description}\n\n", optional=True),
     ),
     layouts={
-        'slack': Layout(head=_slack_head(_EXPLOITED_TITLE, _EXPLOITED_TAG, _EXPLOITED_INTRO), tail=_slack_tail('Open the CVE in Watcher')),
-        'citadel': Layout(head=_citadel_head(_EXPLOITED_TITLE, _EXPLOITED_TAG, _EXPLOITED_INTRO), tail=_citadel_tail('Open the CVE in Watcher')),
+        **_room(_EXPLOITED_TITLE),
         'thehive': Layout(
             head=_table_head("CVE Exploited in the Wild"), tail=_TH_TAIL,
             title="Exploited CVE - {cve_id}{severity_part}{cvss_part}"),
@@ -387,8 +366,7 @@ CYBER_WATCH_CVE_EXPLOITED = NotificationType(
     thehive_meta={'severity': 3, 'tlp': 2, 'pap': 2},
 )
 
-_NEW_VICTIM_TITLE = "🏴‍☠️ {victim_name} ({group_name})"
-_NEW_VICTIM_TAG = "Cyber Watch · new ransomware victim"
+_NEW_VICTIM_TITLE = "🟡 🏴‍☠️ {victim_name} ({group_name})"
 
 CYBER_WATCH_NEW_VICTIM = NotificationType(
     id='cyber_watch_new_victim', label='New ransomware victim', module='cyber_watch', url_suffix='#/cyber_watch',
@@ -400,8 +378,7 @@ CYBER_WATCH_NEW_VICTIM = NotificationType(
         _field('sector', 'Sector', 'sector', thehive=_row('Sector', 'sector'), optional=True),
     ),
     layouts={
-        'slack': Layout(head=_slack_head(_NEW_VICTIM_TITLE, _NEW_VICTIM_TAG), tail=_slack_tail('Open the victim in Watcher')),
-        'citadel': Layout(head=_citadel_head(_NEW_VICTIM_TITLE, _NEW_VICTIM_TAG), tail=_citadel_tail('Open the victim in Watcher')),
+        **_room(_NEW_VICTIM_TITLE),
         'thehive': Layout(
             head=_table_head("New Ransomware Victim Detected"), tail=_TH_TAIL,
             title="New Ransomware Victim - {victim_name} | {group_name} | {sector}"),
@@ -410,8 +387,7 @@ CYBER_WATCH_NEW_VICTIM = NotificationType(
     thehive_meta={'severity': 1, 'tlp': 1, 'pap': 1},
 )
 
-_VICTIM_HIT_TITLE = "🎯 Rule '{rule_name}' matched {victim_name} ({group_name})"
-_VICTIM_HIT_TAG = "Cyber Watch · victim hit"
+_VICTIM_HIT_TITLE = "🟠 🎯 Rule '{rule_name}' matched {victim_name} ({group_name})"
 
 CYBER_WATCH_VICTIM_HIT = NotificationType(
     id='cyber_watch_victim_hit', label='Ransomware victim watch rule hit', module='cyber_watch',
@@ -425,10 +401,10 @@ CYBER_WATCH_VICTIM_HIT = NotificationType(
         _field('country', 'Country', 'country', thehive=_row('Country', 'country'), optional=True),
         Field('keyword', 'Matched keyword', slack=_bullet('Matched Keyword', 'keyword'),
               citadel=_item('Matched Keyword', 'keyword'), thehive=_row('Matched keyword', 'keyword')),
+        _field('found_in', 'Found in', 'found_in', thehive=_row('Found in', 'found_in'), optional=True),
     ),
     layouts={
-        'slack': Layout(head=_slack_head(_VICTIM_HIT_TITLE, _VICTIM_HIT_TAG), tail=_slack_tail('Open the victim in Watcher')),
-        'citadel': Layout(head=_citadel_head(_VICTIM_HIT_TITLE, _VICTIM_HIT_TAG), tail=_citadel_tail('Open the victim in Watcher')),
+        **_room(_VICTIM_HIT_TITLE),
         'thehive': Layout(
             head=_table_head("Ransomware Victim Watch Rule Triggered"), tail=_TH_TAIL,
             title="Victim Rule Hit - {rule_name} matched {victim_name} ({group_name})"),
@@ -437,8 +413,7 @@ CYBER_WATCH_VICTIM_HIT = NotificationType(
     thehive_meta={'severity': 2, 'tlp': 2, 'pap': 2},
 )
 
-_UDRP_TITLE = "⚖️ UDRP decision: {domain_name_sanitized}"
-_UDRP_TAG = "Website Monitoring · UDRP"
+_UDRP_TITLE = "🔵 ⚖️ UDRP decision: {domain_name_sanitized}"
 
 UDRP_DECISION = NotificationType(
     id='udrp_decision', label='UDRP decision', module='website_monitoring', url_suffix='#/website_monitoring/',
@@ -446,20 +421,19 @@ UDRP_DECISION = NotificationType(
     fields=(
         _field('domain', 'Domain', 'domain_name_sanitized', required=True),
         _field('decision', 'Decision', 'decision_label'),
-        _field('date', 'Date', 'date'),
+        # The registry search does not give the date of the decision: it is the day Watcher saw it
+        _field('date', 'Checked on', 'date'),
         _field('ticket', 'Ticket', 'ticket'),
         Field('source', 'Source', slack="• *Source:* udrpsearch.com\n", citadel="<strong>Source</strong>: udrpsearch.com<br>"),
     ),
     layouts={
-        'slack': Layout(head=_slack_head(_UDRP_TITLE, _UDRP_TAG), tail=_slack_tail('Open the decision in Watcher')),
-        'citadel': Layout(head=_citadel_head(_UDRP_TITLE, _UDRP_TAG), tail=_citadel_tail('Open the decision in Watcher')),
+        **_room(_UDRP_TITLE),
     },
     email=EmailSpec('[UDRP DECISION] {domain_name_sanitized}', samples.email_udrp_decision),
     ticket_aware=True,
 )
 
-_PAGE_TITLE = "📄 {page_name} changed"
-_PAGE_TAG = "Website Monitoring · page change"
+_PAGE_TITLE = "🟡 📄 {page_name} changed"
 
 PAGE_CHANGE = NotificationType(
     id='page_change', label='Monitored page change', module='website_monitoring', url_suffix='#/website_monitoring/',
@@ -473,14 +447,12 @@ PAGE_CHANGE = NotificationType(
               citadel='<strong>Changes</strong>:<pre><code class="language-diff">{diff_text}</code></pre>', optional=True),
     ),
     layouts={
-        'slack': Layout(head=_slack_head(_PAGE_TITLE, _PAGE_TAG), tail=_slack_tail('Open the page in Watcher')),
-        'citadel': Layout(head=_citadel_head(_PAGE_TITLE, _PAGE_TAG), tail=_citadel_tail('Open the page in Watcher')),
+        **_room(_PAGE_TITLE),
     },
     email=EmailSpec('[PAGE CHANGE] {page_name}', samples.email_page_change),
 )
 
-_RULE_TITLE = "🧩 {rule_name}"
-_RULE_TAG = "Threats Watcher · keyword rule"
+_RULE_TITLE = "🟡 🧩 {rule_name}"
 
 ARTICLE_RULE_HIT = NotificationType(
     id='article_rule_hit', label='Keyword rule match', module='threats_watcher', url_suffix='#/',
@@ -492,15 +464,14 @@ ARTICLE_RULE_HIT = NotificationType(
         _field('words', 'Words found', 'matched_words'),
     ),
     layouts={
-        'slack': Layout(head=_slack_head(_RULE_TITLE, _RULE_TAG), tail=_slack_tail('Open the article in Watcher')),
-        'citadel': Layout(head=_citadel_head(_RULE_TITLE, _RULE_TAG), tail=_citadel_tail('Open the article in Watcher')),
+        **_room(_RULE_TITLE),
     },
+    # The address of an article comes from a feed
+    defang=('article_url',),
     email=EmailSpec('[KEYWORD RULE] {rule_name}', samples.email_article_rule_hit),
 )
 
-_EXPIRING_TITLE = "⏳ {domain_name_sanitized} expires {days_text}"
-_EXPIRING_TAG = "Legitimate Domains · expiry"
-_EXPIRING_INTRO = "A legitimate domain is about to expire. Its date was confirmed by the registry:"
+_EXPIRING_TITLE = "🟠 ⏳ {domain_name_sanitized} expires {days_text}"
 
 LEGITIMATE_DOMAIN_EXPIRING = NotificationType(
     id='legitimate_domain_expiring', label='Legitimate domain close to expiry', module='legitimate_domains',
@@ -513,15 +484,28 @@ LEGITIMATE_DOMAIN_EXPIRING = NotificationType(
         _field('checked', 'Checked with the registry', 'checked'),
     ),
     layouts={
-        'slack': Layout(head=_slack_head(_EXPIRING_TITLE, _EXPIRING_TAG, _EXPIRING_INTRO), tail=_slack_tail('Open the domain in Watcher')),
-        'citadel': Layout(head=_citadel_head(_EXPIRING_TITLE, _EXPIRING_TAG, _EXPIRING_INTRO), tail=_citadel_tail('Open the domain in Watcher')),
+        **_room(_EXPIRING_TITLE),
     },
     email=EmailSpec('[DOMAIN EXPIRY] {domain_name_sanitized} expires {days_text}', samples.email_legitimate_domain_expiring),
 )
 
-_REGRESSION_TITLE = "⚠️ {domain_name_sanitized}: the registry gave an earlier date"
-_REGRESSION_TAG = "Legitimate Domains · expiry"
-_REGRESSION_INTRO = "The registry gave the same earlier expiry date twice, so Watcher wrote it. Check the domain:"
+_EXPIRING_GROUP_TITLE = "🟠 ⏳ {domains_number} legitimate domains expire soon"
+
+LEGITIMATE_DOMAIN_EXPIRING_GROUP = NotificationType(
+    id='legitimate_domain_expiring_group', label='Legitimate domains close to expiry, grouped',
+    module='legitimate_domains', url_suffix='#/legitimate_domains',
+    sample=samples.legitimate_domain_expiring_group,
+    layouts={
+        'slack': Layout(head="*{headline_link}*\n{items_list}\n", headline=_EXPIRING_GROUP_TITLE),
+        'citadel': Layout(head="<h4>{headline_link}</h4><p>{items_list}</p>", headline=_EXPIRING_GROUP_TITLE),
+    },
+    email=EmailSpec('[DOMAIN EXPIRY] {domains_number} legitimate domains expire soon',
+                    samples.email_legitimate_domain_expiring_group),
+    # A burst of the individual notification goes out as this one: it is on or off like it
+    follows='legitimate_domain_expiring',
+)
+
+_REGRESSION_TITLE = "🟠 ⏪ {domain_name_sanitized}: the registry gave an earlier date"
 
 LEGITIMATE_DOMAIN_EXPIRY_REGRESSION = NotificationType(
     id='legitimate_domain_expiry_regression', label='Legitimate domain expiry date moved earlier',
@@ -534,17 +518,40 @@ LEGITIMATE_DOMAIN_EXPIRY_REGRESSION = NotificationType(
         _field('status', 'Now', 'status_text'),
     ),
     layouts={
-        'slack': Layout(head=_slack_head(_REGRESSION_TITLE, _REGRESSION_TAG, _REGRESSION_INTRO), tail=_slack_tail('Open the domain in Watcher')),
-        'citadel': Layout(head=_citadel_head(_REGRESSION_TITLE, _REGRESSION_TAG, _REGRESSION_INTRO), tail=_citadel_tail('Open the domain in Watcher')),
+        **_room(_REGRESSION_TITLE),
     },
     email=EmailSpec('[DOMAIN EXPIRY] {domain_name_sanitized}: earlier expiry date', samples.email_legitimate_domain_expiry_regression),
 )
 
-_SITE_EXPIRING_TITLE = "⏳ {domain_name_sanitized} expires {days_text}"
-_SITE_EXPIRING_TAG = "Website Monitoring · expiry"
-_SITE_EXPIRING_INTRO = (
-    "The domain of a monitored website is about to expire. Once it lapses it may become available: "
-    "decide whether to register it before someone else does.")
+_EXPIRED_TITLE = "{gravity_dot}⌛ {domain_name_sanitized}: {headline}"
+
+LEGITIMATE_DOMAIN_EXPIRED = NotificationType(
+    id='legitimate_domain_expired', label='Legitimate domain expired', module='legitimate_domains',
+    url_suffix='#/legitimate_domains',
+    sample=samples.legitimate_domain_expired,
+    fields=(
+        _field('domain', 'Domain', 'domain_name_sanitized', thehive=_row('Domain', 'domain_name_sanitized'), required=True),
+        _field('headline', 'Status', 'headline', thehive=_row('Status', 'headline'), required=True),
+        _field('expiry', 'Expiry date', 'expiry', thehive=_row('Expiry date', 'expiry')),
+        _field('days', 'Days since expiry', 'days_since', thehive=_row('Days since expiry', 'days_since')),
+        _field('rdap_status', 'RDAP status', 'rdap_status', thehive=_row('RDAP status', 'rdap_status'), optional=True),
+        _field('registrar', 'Registrar', 'registrar', thehive=_row('Registrar', 'registrar'), optional=True),
+        _field('source', 'Date source', 'source', thehive=_row('Date source', 'source')),
+        _field('checked', 'Checked with the registry', 'checked', thehive=_row('Checked with the registry', 'checked')),
+        Field('created_by', 'Created by', thehive=_row('Created by', 'created_by'), required=True),
+    ),
+    layouts={
+        **_room(_EXPIRED_TITLE),
+        'thehive': Layout(
+            head=_th_head("Legitimate domain expired", "The expiry date of a company domain has passed. What the registry says now:"),
+            tail=_TH_TAIL, title="Legitimate domain: {headline} - {domain_name_sanitized}"),
+    },
+    email=EmailSpec('[DOMAIN EXPIRED] {domain_name_sanitized}: {headline}', samples.email_legitimate_domain_expired),
+    thehive_meta={'severity': 2, 'tlp': 2, 'pap': 2},
+)
+
+_SITE_EXPIRING_TITLE = "🟠 ⏳ {domain_name_sanitized} expires {days_text}"
+_SITE_EXPIRING_INTRO = "It may become available once it lapses: decide whether to register it."
 
 SITE_DOMAIN_EXPIRING = NotificationType(
     id='site_domain_expiring', label='Monitored website close to expiry', module='website_monitoring',
@@ -556,23 +563,19 @@ SITE_DOMAIN_EXPIRING = NotificationType(
         _field('expiry', 'Expires on', 'expiry'),
         _field('days', 'Days left', 'days_left'),
         _field('registrar', 'Registrar', 'registrar', optional=True),
-        _field('actions', 'Actions in progress', 'actions'),
+        _field('actions', 'Actions in progress', 'actions', optional=True),
         _field('ticket', 'Ticket', 'ticket', optional=True),
         _field('checked', 'Checked with the registry', 'checked'),
     ),
     layouts={
-        'slack': Layout(head=_slack_head(_SITE_EXPIRING_TITLE, _SITE_EXPIRING_TAG, _SITE_EXPIRING_INTRO), tail=_slack_tail('Open the website in Watcher')),
-        'citadel': Layout(head=_citadel_head(_SITE_EXPIRING_TITLE, _SITE_EXPIRING_TAG, _SITE_EXPIRING_INTRO), tail=_citadel_tail('Open the website in Watcher')),
+        **_room(_SITE_EXPIRING_TITLE, _SITE_EXPIRING_INTRO),
     },
     email=EmailSpec('[SITE EXPIRY] {domain_name_sanitized} expires {days_text}', samples.email_site_domain_expiring),
     ticket_aware=True,
 )
 
-_SITE_AVAILABLE_TITLE = "🔓 {domain_name_sanitized} is no longer registered"
-_SITE_AVAILABLE_TAG = "Website Monitoring · domain available"
-_SITE_AVAILABLE_INTRO = (
-    "The registry no longer knows the domain of a monitored website: it was registered and now it is available. "
-    "Register it now if you want to keep it out of the attacker's hands.")
+_SITE_AVAILABLE_TITLE = "🔴 🔓 {domain_name_sanitized} is no longer registered"
+_SITE_AVAILABLE_INTRO = "Register it now if you want to keep it out of an attacker's hands."
 
 SITE_DOMAIN_AVAILABLE = NotificationType(
     id='site_domain_available', label='Monitored website domain now available', module='website_monitoring',
@@ -583,21 +586,30 @@ SITE_DOMAIN_AVAILABLE = NotificationType(
         _field('legitimacy', 'Legitimacy', 'legitimacy_label'),
         _field('registrar', 'Last registrar', 'registrar', optional=True),
         _field('expiry', 'Last expiry date', 'expiry', optional=True),
-        _field('actions', 'Actions in progress', 'actions'),
+        _field('actions', 'Actions in progress', 'actions', optional=True),
         _field('ticket', 'Ticket', 'ticket', optional=True),
         _field('checked', 'Checked with the registry', 'checked'),
     ),
     layouts={
-        'slack': Layout(head=_slack_head(_SITE_AVAILABLE_TITLE, _SITE_AVAILABLE_TAG, _SITE_AVAILABLE_INTRO), tail=_slack_tail('Open the website in Watcher')),
-        'citadel': Layout(head=_citadel_head(_SITE_AVAILABLE_TITLE, _SITE_AVAILABLE_TAG, _SITE_AVAILABLE_INTRO), tail=_citadel_tail('Open the website in Watcher')),
+        **_room(_SITE_AVAILABLE_TITLE, _SITE_AVAILABLE_INTRO),
     },
     email=EmailSpec('[SITE AVAILABLE] {domain_name_sanitized} is no longer registered', samples.email_site_domain_available),
     ticket_aware=True,
 )
 
+WATCHER_HEALTH = NotificationType(
+    id='watcher_health', label='Watcher health problem', module='watcher', url_suffix='#/connectors?tab=jobs',
+    sample=samples.watcher_health,
+    layouts={
+        'slack': Layout(head="*{headline_link}*\n{health_text}\n", headline="🟠 🩺 {headline}"),
+        'citadel': Layout(head="<h4>{headline_link}</h4><p>{health_text}</p>", headline="🟠 🩺 {headline}"),
+    },
+    email=EmailSpec('[WATCHER HEALTH] {headline}', samples.email_watcher_health),
+)
+
 register(
-    SITE_DOMAIN_AVAILABLE, SITE_DOMAIN_EXPIRING,
-    LEGITIMATE_DOMAIN_EXPIRING, LEGITIMATE_DOMAIN_EXPIRY_REGRESSION,
+    WATCHER_HEALTH, SITE_DOMAIN_AVAILABLE, SITE_DOMAIN_EXPIRING,
+    LEGITIMATE_DOMAIN_EXPIRING, LEGITIMATE_DOMAIN_EXPIRING_GROUP, LEGITIMATE_DOMAIN_EXPIRY_REGRESSION, LEGITIMATE_DOMAIN_EXPIRED,
     THREATS_WATCHER, THREATS_WATCHER_WEEKLY, THREATS_WATCHER_BREAKING,
     DATA_LEAK, DATA_LEAK_GROUP, WEBSITE_MONITORING,
     DNS_FINDER, DNS_FINDER_GROUP, DNS_FINDER_DANGLING, DNS_FINDER_CERT_TRANSPARENCY,

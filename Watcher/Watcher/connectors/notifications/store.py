@@ -21,6 +21,11 @@ def _row(type_id, channel):
 
 def _setting(ntype, channel, row):
     defaults = ntype.default_fields(channel)
+    if row is None and ntype.follows:
+        # The grouped form of another notification: on or off like it, until someone sets it
+        parent = get_type(ntype.follows)
+        if channel in parent.channels:
+            return _setting(parent, channel, _row(parent.id, channel))[0], defaults
     if row is None:
         return False, defaults
     if row.selected_fields is None:
@@ -181,6 +186,16 @@ def _check_title(channel, ntype, text):
     return text.strip()
 
 
+def citadel_html(rendered):
+    """
+    The HTML posted to Citadel for a rendered message: line breaks as <br> (not inside a code block), and none at the end,
+    which would only add empty lines under the message. The one place that does it: real messages, tests and previews.
+    """
+    parts = re.split(r'(<pre>.*?</pre>)', rendered, flags=re.DOTALL)
+    html = ''.join(p if p.startswith('<pre>') else p.replace('\n', '<br>') for p in parts)
+    return re.sub(r'(<br>|\s)+$', '', html)
+
+
 def render_message(type_id, channel, ctx):
     """Text of a notification on Slack, Citadel or TheHive (description), with the fields saved in the settings."""
     ntype = get_type(type_id)
@@ -300,8 +315,7 @@ def preview(type_id, channel, fields=None, template_text=UNSET, title=UNSET):
         selected = _setting(ntype, channel, row)[1] if fields is None else check_fields(ntype, channel, fields)
         content = render_text(ntype, channel, ctx, selected)
     if channel == 'citadel':
-        # The sender turns newlines into <br> before posting the HTML.
-        return {'kind': 'html', 'format': 'html', 'content': content.replace('\n', '<br>')}
+        return {'kind': 'html', 'format': 'html', 'content': citadel_html(content)}
     result = {'kind': 'text', 'format': 'markdown' if channel == 'thehive' else 'slack', 'content': content}
     if channel == 'thehive':
         result['title'] = template.render(custom_title, ctx) if custom_title else render_title(ntype, ctx)

@@ -90,6 +90,7 @@ export const FIELD_LABELS: Record<string, string> = {
     san_list: 'SAN list',
     provider: 'Provider',
     cname_target: 'CNAME target',
+    thehive: 'TheHive',
 };
 
 /** Labels that depend on the object type, keyed by `content_type`. */
@@ -97,6 +98,10 @@ const FIELD_LABELS_BY_TYPE: Record<string, Record<string, string>> = {
     // Boolean there: true = still to review, false = archived
     'data_leak.alert': { status: 'To review' },
 };
+
+/** A DNS alert whose TheHive alert an analyst opened by hand: one sentence says it, there is no field to compare. */
+export const isTheHiveCreation = (event: { content_type: string; diff?: Record<string, unknown> | null }) =>
+    event.content_type === 'dns_finder.alert' && !!event.diff && 'thehive' in event.diff;
 
 export const fieldLabel = (field: string, contentType?: string) =>
     (contentType && FIELD_LABELS_BY_TYPE[contentType]?.[field]) ?? FIELD_LABELS[field] ?? field;

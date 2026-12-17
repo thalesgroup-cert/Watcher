@@ -49,6 +49,7 @@ class DnsTwisted(models.Model):
     # Read from the certificate of a certstream_keyword row (core.extract_certificate_metadata); empty for dnstwist.
     issuer = models.CharField(max_length=255, blank=True, null=True)
     san_list = models.JSONField(blank=True, null=True)
+    cert_info = models.JSONField(blank=True, null=True)
     cname_target = models.CharField(max_length=255, blank=True, null=True)
     provider = models.CharField(max_length=100, blank=True, null=True)
     http_status_code = models.IntegerField(null=True, blank=True)

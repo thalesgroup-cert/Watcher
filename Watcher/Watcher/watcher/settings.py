@@ -207,6 +207,15 @@ WEEKLY_SUMMARY_HOUR = os.environ.get('WEEKLY_SUMMARY_HOUR', '09:30')
 # Breaking News Configuration
 BREAKING_NEWS_THRESHOLD = int(os.environ.get('BREAKING_NEWS_THRESHOLD', 15))
 
+# Dangling DNS: proxy of the HTTP probe, 'env', 'direct' or a proxy URL
+DANGLING_PROBE_PROXY = os.environ.get('DANGLING_PROBE_PROXY', 'env').strip() or 'env'
+# Name servers of the DNS probes, empty for the system resolver
+DANGLING_DNS_RESOLVERS = [r.strip() for r in os.environ.get('DANGLING_DNS_RESOLVERS', '').split(',') if r.strip()]
+# Hours before a pending name without CNAME is checked again
+DANGLING_PENDING_RECHECK_HOURS = int(os.environ.get('DANGLING_PENDING_RECHECK_HOURS', 24))
+# A re-check run stops after these minutes and the next one goes on
+DANGLING_RECHECK_MAX_MINUTES = int(os.environ.get('DANGLING_RECHECK_MAX_MINUTES', 300))
+
 #Configuration LLM
 OPENAI_API_KEY = os.environ.get('OPENAI_API_KEY', '')
 OPENAI_MODEL = os.environ.get('OPENAI_MODEL', '')

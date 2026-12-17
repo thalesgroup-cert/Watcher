@@ -1,10 +1,12 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { theHiveLabel } from '../../ui/TheHiveLink';
 import { queryClient } from '../../api/queryClient';
 import { notifyItemError, notifySuccess } from '../../lib/notify';
+import { toast } from '../../lib/toast';
 import type { BulkTarget } from '../bulk/useBulk';
 import * as api from './api';
 import { ASSET_KINDS, statusMeta } from './catalog';
-import type { Asset, AssetKind, ListQuery, Threat, ThreatFilters, ThreatStatus } from './types';
+import type { Asset, AssetKind, ListQuery, TheHiveOutcome, Threat, ThreatFilters, ThreatStatus } from './types';
 
 const KEY = ['dnsFinder'] as const;
 export const ALERT_TYPE = 'dns_finder.alert';
@@ -82,15 +84,37 @@ const threatTargets = (t: Threat): [string, number][] => [
     [TWISTED_TYPE, t.technical_details.dns_twisted_id],
 ];
 
+/** What TheHive did after the status change, when the analyst asked for an alert: said once, in a few words. */
+function reportTheHive(outcome?: TheHiveOutcome) {
+    if (outcome?.action === 'created') {
+        if (outcome.url && /^https?:\/\//.test(outcome.url)) toast.successLink('TheHive alert created.', theHiveLabel(outcome.url) ?? 'Open in TheHive', outcome.url);
+        else notifySuccess('TheHive alert created.');
+    }
+    if (outcome?.action === 'failed') toast.error(`TheHive alert not created: ${outcome.message.replace(/\.$/, '')}. The status was saved.`);
+}
+
 export function useSetThreatStatus() {
     const afterChange = useAfterChange();
     return useMutation({
-        mutationFn: ({ threat, status }: { threat: Threat; status: ThreatStatus }) => api.setThreatStatus(threat.id, status),
-        onSuccess: (_, { threat, status }) => {
+        mutationFn: ({ threat, status, createTheHive, note }: { threat: Threat; status: ThreatStatus; createTheHive?: boolean; note?: string }) =>
+            api.setThreatStatus(threat.id, status, createTheHive, note),
+        onSuccess: (data, { threat, status }) => {
             afterChange(threatTargets(threat));
             notifySuccess(`${threat.domain_name}: ${statusMeta(status).label.toLowerCase()}`);
+            reportTheHive(data.thehive);
         },
         onError: (err, { threat }) => notifyItemError(threat.domain_name, err),
+    });
+}
+
+/** The TheHive ticket of an alert, asked when its sheet opens (the server keeps the answer for a minute), never for the list. */
+export function useTheHiveTicket(id: number | null, enabled: boolean) {
+    return useQuery({
+        queryKey: [...KEY, 'thehive', id],
+        queryFn: () => api.checkTheHive([id as number]).then(([row]) => row ?? null),
+        enabled: enabled && id !== null,
+        staleTime: 60_000,
+        retry: false,
     });
 }
 

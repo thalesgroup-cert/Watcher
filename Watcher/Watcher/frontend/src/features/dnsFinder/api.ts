@@ -1,6 +1,6 @@
 import { api } from '../../api/client';
 import { ASSET_KINDS } from './catalog';
-import type { Asset, AssetKind, DnsStatistics, ListQuery, Page, Threat, ThreatFilters, ThreatStatus } from './types';
+import type { Asset, AssetKind, DnsStatistics, ListQuery, Page, TheHiveCheck, TheHiveOutcome, Threat, ThreatFilters, ThreatStatus } from './types';
 import { windowParams } from '../../lib/insightsWindow';
 
 export const THREATS = '/api/dns_finder/threats_monitored/';
@@ -25,7 +25,14 @@ export const fetchThreats = (f: ThreatFilters, query: ListQuery) =>
 
 export const fetchThreat = (id: number) => api.get<Threat>(`${THREATS}${id}/`).then((res) => res.data);
 
-export const setThreatStatus = (id: number, status: ThreatStatus) => api.patch(`${ALERTS}${id}/`, { status });
+export const setThreatStatus = (id: number, status: ThreatStatus, createTheHive = false, note = '') =>
+    api
+        .patch<{ thehive?: TheHiveOutcome }>(`${ALERTS}${id}/`, createTheHive ? { status, create_thehive_alert: true, ...(note ? { create_thehive_note: note } : {}) } : { status })
+        .then((r) => r.data);
+
+/** Does each alert already have a TheHive ticket? Asked only when the analyst picks suspected or confirmed. */
+export const checkTheHive = (ids: number[], status?: ThreatStatus) =>
+    api.post<{ results: TheHiveCheck[] }>(`${ALERTS}thehive_check/`, status ? { ids, status } : { ids }).then((r) => r.data.results);
 
 /** Comments live on the alert, technical fields on the detected domain. */
 export async function updateThreat(threat: Threat, comments: string, technical: Record<string, string | number | null>) {

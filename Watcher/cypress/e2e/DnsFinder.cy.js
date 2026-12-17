@@ -97,6 +97,67 @@ describe('DNS threats', () => {
       });
     });
 
+    describe('certificate', () => {
+      const FP = Array.from({ length: 32 }, () => 'AB').join(':');
+      const day = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 19) + 'Z';
+      const cert = (extra = {}) => ({
+        issuer: 'Example CA', not_before: day(-3), not_after: day(87), validity_days: 90, serial_number: '0A1B2C3D', fingerprint: FP,
+        wildcard: true, san_list: ['old.acme.com', 'www.old.acme.com', 'a.acme.com', 'b.acme.com', 'c.acme.com', 'd.acme.com', 'e.acme.com', 'f.acme.com'],
+        san_count: 8, ct_log: 'Example Log 2026', seen: day(-3), ...extra,
+      });
+      const open = (info) => {
+        cy.intercept('GET', `${DNS}threats_monitored/3/`, { statusCode: 200, body: { ...THREATS[2], technical_details: { ...THREATS[2].technical_details, cert_info: info } } });
+        cy.get('[data-testid="threat-row"]').eq(2).click();
+        cy.get('.MuiDrawer-paper').contains('#threat-drawer-title', 'old.acme.com');
+      };
+
+      it('shows the certificate of a takeover alert, and the issuer it replaced', () => {
+        open({ current: cert(), previous: cert({ issuer: 'Old CA', not_before: day(-95), serial_number: '01' }) });
+        cy.get('.MuiDrawer-paper').within(() => {
+          cy.contains('dt', 'Certificate');
+          cy.contains('dt', 'Issuer').next().should('have.text', 'Example CA · wildcard');
+          cy.contains('dt', 'Issued').next().should('contain', '3 days ago').and('contain', 'valid 90 days');
+          cy.get('[data-testid="cert-issuer-change"]').should('contain', 'Old CA').and('contain', 'until');
+          // The other names, without the domain itself: three, then how many more
+          cy.contains('dt', 'Also on it').next().should('contain', 'www.old.acme.com').and('contain', '+4 more').and('not.contain', 'e.acme.com');
+          // What an analyst rarely needs stays out of the page: it stays in the alert
+          for (const label of ['Serial', 'Fingerprint', 'Seen in', 'Expires', 'Validity', 'Wildcard', 'Details']) cy.contains('dt', label).should('not.exist');
+        });
+      });
+
+      it('does not call a renewal by the same issuer a change', () => {
+        open({ current: cert(), previous: cert({ not_before: day(-95), serial_number: '01' }) });
+        cy.get('.MuiDrawer-paper').contains('dt', 'Issuer');
+        cy.get('[data-testid="cert-issuer-change"]').should('not.exist');
+        cy.contains('dt', 'Previous issuer').should('not.exist');
+      });
+
+      it('hides the lines it knows nothing about', () => {
+        open({ current: { issuer: 'Example CA', san_list: ['old.acme.com'], san_count: 1 }, previous: null });
+        cy.get('.MuiDrawer-paper').within(() => {
+          cy.contains('dt', 'Issuer');
+          for (const label of ['Issued', 'Previous issuer', 'Also on it']) {
+            cy.contains('dt', label).should('not.exist');
+          }
+        });
+      });
+
+      it('shows nothing for an alert with no certificate', () => {
+        cy.get('[data-testid="threat-row"]').eq(0).click();
+        cy.get('.MuiDrawer-paper').contains('#threat-drawer-title', 'acrne-1.com');
+        cy.contains('dt', 'Certificate').should('not.exist');
+      });
+
+      it('shows the issuer and the names of an older keyword alert', () => {
+        cy.get('[data-testid="threat-row"]').eq(1).click();
+        cy.get('.MuiDrawer-paper').within(() => {
+          cy.contains('#threat-drawer-title', 'acme-login.net');
+          cy.contains('dt', 'Issuer').next().should('have.text', "Let's Encrypt");
+          cy.contains('dt', 'Also on it').next().should('contain', 'www.acme-login.net');
+        });
+      });
+    });
+
     it('says nothing about Suspicious for a domain it does not know', () => {
       cy.get('[data-testid="threat-row"]').eq(0).click();
       cy.get('.MuiDrawer-paper').contains('#threat-drawer-title', 'acrne-1.com');
@@ -156,6 +217,218 @@ describe('DNS threats', () => {
       cy.contains('[role="menuitem"]', 'False positive').click();
       cy.wait('@bulk').its('request.body').should('deep.equal', { ids: [1, 2, 3], changes: { status: 'false_positive' } });
       cy.contains('[role="dialog"]', '3 updated').contains('button', 'Close').click();
+    });
+  });
+
+  describe('TheHive question on suspected and confirmed', () => {
+    const check = (rows) => cy.intercept('POST', `${DNS}alert/thehive_check/`, { statusCode: 200, body: { results: rows } }).as('check');
+    const PREVIEW = { title: 'New Twisted DNS found (manual) - acrne-1[.]com', severity: 1 };
+    const NO_TICKET = (id) => ({ id, ticket: null, can_create: true, reason: null, preview: PREVIEW });
+    const pickConfirmed = () => {
+      cy.get('[data-testid="threat-row"]').first().click();
+      // The sheet asks for the ticket as it opens, before any status is chosen
+      cy.wait('@check').its('request.body').should('deep.equal', { ids: [1] });
+      cy.get('.MuiDrawer-paper').contains('[role="group"][aria-label="Status"] button', 'Confirmed').click();
+    };
+
+    it('asks, then creates the TheHive alert with the status change', () => {
+      check([NO_TICKET(1)]);
+      cy.intercept('PATCH', `${DNS}alert/1/`, { statusCode: 200, body: { thehive: { action: 'created', message: 'TheHive alert created.' } } }).as('status');
+      pickConfirmed();
+      cy.wait('@check').its('request.body').should('deep.equal', { ids: [1], status: 'confirmed' });
+      // What is sent: the domain, the new status, the source, the severity and the title with "(manual)"
+      cy.contains('[role="dialog"]', 'Create a TheHive alert for this alert?').within(() => {
+        cy.contains('No TheHive ticket exists for acrne-1.com.');
+        cy.contains('Domain').parent().should('contain', 'acrne-1.com');
+        cy.contains('New status').parent().should('contain', 'Confirmed');
+        cy.contains('Source').parent().should('contain', 'Look-alike');
+        cy.contains('Severity').parent().should('contain', 'Low');
+        cy.contains('TheHive alert title').parent().should('contain', 'New Twisted DNS found (manual) - acrne-1[.]com');
+        cy.contains('button', 'Create').click();
+      });
+      cy.wait('@status').its('request.body').should('deep.equal', { status: 'confirmed', create_thehive_alert: true });
+      cy.contains('TheHive alert created.').should('be.visible');
+    });
+
+    it('adds the note of the analyst, and Enter creates the alert', () => {
+      check([NO_TICKET(1)]);
+      cy.intercept('PATCH', `${DNS}alert/1/`, { statusCode: 200, body: {} }).as('status');
+      pickConfirmed();
+      cy.wait('@check');
+      cy.contains('label', 'Why? (optional)');
+      cy.get('[role="dialog"]').contains('0/500');
+      cy.get('[role="dialog"] textarea').first().type('Seen on a kit.{enter}Second line');
+      // Enter in the note adds a line: the dialog stays
+      cy.get('[role="dialog"]').should('contain', 'Create a TheHive alert');
+      cy.get('[role="dialog"] textarea').first().type('{ctrl}{enter}');
+      cy.wait('@status').its('request.body').should('deep.equal', { status: 'confirmed', create_thehive_alert: true, create_thehive_note: 'Seen on a kit.\nSecond line' });
+    });
+
+    it('creates on Enter when the focus is not in the note', () => {
+      check([NO_TICKET(1)]);
+      cy.intercept('PATCH', `${DNS}alert/1/`, { statusCode: 200, body: {} }).as('status');
+      pickConfirmed();
+      cy.wait('@check');
+      cy.contains('[role="dialog"]', 'Create a TheHive alert').contains('button', 'Create').should('be.focused');
+      cy.focused().type('{enter}');
+      cy.wait('@status').its('request.body').should('deep.equal', { status: 'confirmed', create_thehive_alert: true });
+    });
+
+    it('changes the status only on Escape', () => {
+      check([NO_TICKET(1)]);
+      cy.intercept('PATCH', `${DNS}alert/1/`, { statusCode: 200, body: {} }).as('status');
+      pickConfirmed();
+      cy.wait('@check');
+      cy.get('[role="dialog"] textarea').first().type('Not sent{esc}');
+      cy.wait('@status').its('request.body').should('deep.equal', { status: 'confirmed' });
+      cy.contains('Create a TheHive alert').should('not.exist');
+    });
+
+    it('gives the link of the new TheHive alert in the message', () => {
+      check([NO_TICKET(1)]);
+      cy.intercept('PATCH', `${DNS}alert/1/`, { statusCode: 200, body: { thehive: { action: 'created', message: 'TheHive alert created.', url: 'https://thehive.example/alerts/~42/details' } } }).as('status');
+      pickConfirmed();
+      cy.wait('@check');
+      cy.contains('[role="dialog"]', 'Create a TheHive alert').contains('button', 'Create').click();
+      cy.wait('@status');
+      cy.contains('a', 'Alert #42').should('have.attr', 'href', 'https://thehive.example/alerts/~42/details').and('have.attr', 'target', '_blank');
+    });
+
+    it('shows what TheHive does for each alert of a selection once it is done', () => {
+      check([NO_TICKET(1), { id: 2, ticket: { type: 'alert', id: '~7', url: 'https://thehive.example/alerts/~7/details' }, can_create: false, reason: 'A TheHive ticket exists' }, NO_TICKET(3)]);
+      cy.intercept('POST', `${DNS}alert/bulk_update/`, {
+        statusCode: 200,
+        body: {
+          succeeded: 3, skipped: 0, errors: 0, ok_status: 'updated',
+          results: [
+            { value: 'acrne-1.com', status: 'updated', reason: 'TheHive alert created.', id: 1, thehive: 'created', thehive_url: 'https://thehive.example/alerts/~50/details' },
+            { value: 'acme-login.net', status: 'updated', reason: 'Ticket commented.', id: 2, thehive: 'commented', thehive_url: 'https://thehive.example/alerts/~7/details' },
+            { value: 'old.acme.com', status: 'updated', reason: 'skipped: limit', id: 3, thehive: 'skipped' },
+          ],
+        },
+      }).as('bulk');
+      cy.get('input[aria-label="Select the threats of this page"]').check();
+      cy.get('[role="region"][aria-label="Selection"]').contains('button', 'Set status').click();
+      cy.contains('[role="menuitem"]', 'Confirmed').click();
+      cy.wait('@check');
+      cy.contains('[role="dialog"]', 'Create TheHive alerts').contains('button', 'Create').click();
+      cy.wait('@bulk');
+      cy.get('[data-testid="bulk-thehive-summary"]').should('contain', '1 created').and('contain', '1 commented').and('contain', '1 skipped');
+      cy.contains('[role="dialog"] tr', 'acrne-1.com').should('contain', 'created').and('contain', 'TheHive alert created.').find('a').should('have.attr', 'href', 'https://thehive.example/alerts/~50/details');
+      cy.contains('[role="dialog"] tr', 'old.acme.com').should('contain', 'skipped').and('contain', 'skipped: limit');
+    });
+
+    it('says in the sheet whether the alert has a TheHive ticket', () => {
+      check([{ id: 1, ticket: { type: 'alert', id: '~42', url: 'https://thehive.example/alerts/~42/details' }, can_create: false, reason: 'A TheHive ticket exists' }]);
+      cy.get('[data-testid="threat-row"]').first().click();
+      cy.wait('@check').its('request.body').should('deep.equal', { ids: [1] });
+      cy.get('[data-testid="thehive-indicator"]').should('contain', 'Alert #42').find('a').should('have.attr', 'href', 'https://thehive.example/alerts/~42/details');
+    });
+
+    it('says "no ticket" in the sheet, and nothing when TheHive is off', () => {
+      check([NO_TICKET(1)]);
+      cy.get('[data-testid="threat-row"]').first().click();
+      cy.wait('@check');
+      // A pending alert has nothing to send yet: "Not sent", no logo and no Send link
+      cy.get('[data-testid="thehive-indicator"]').should('have.text', 'Not sent').find('img').should('not.exist');
+      check([{ id: 2, ticket: null, can_create: false, reason: 'TheHive is off' }]);
+      cy.get('.MuiDrawer-paper button[aria-label="Next threat"]').click();
+      cy.wait('@check').its('request.body').should('deep.equal', { ids: [2] });
+      cy.get('[data-testid="thehive-indicator"]').should('not.exist');
+    });
+
+    describe('TheHive entry of the Export menu', () => {
+      const openExport = () => cy.get('.MuiDrawer-paper').contains('button', 'Export').click();
+
+      it('sends a suspected alert without ticket, the status kept', () => {
+        check([NO_TICKET(2)]);
+        cy.intercept('PATCH', `${DNS}alert/2/`, { statusCode: 200, body: { thehive: { action: 'created', message: 'TheHive alert created.', url: 'https://thehive.example/alerts/~43/details' } } }).as('send');
+        cy.get('[data-testid="threat-row"]').eq(1).click();
+        cy.wait('@check');
+        cy.get('[data-testid="thehive-indicator"]').should('have.text', 'Not sent');
+        openExport();
+        cy.get('[data-testid="export-thehive"]').should('contain', 'To TheHive').and('contain', 'Create the alert').find('img').should('not.exist');
+        cy.get('[data-testid="export-thehive"]').click();
+        cy.contains('[role="dialog"]', 'Create a TheHive alert').contains('button', 'No').click();
+        cy.get('@send.all').should('have.length', 0);
+        openExport();
+        cy.get('[data-testid="export-thehive"]').click();
+        cy.contains('[role="dialog"]', 'Create a TheHive alert').contains('button', 'Create').click();
+        cy.wait('@send').its('request.body').should('deep.equal', { status: 'suspected', create_thehive_alert: true });
+      });
+
+      it('comments the existing ticket like any export, with no new alert', () => {
+        check([{ id: 2, ticket: { type: 'alert', id: '~42', url: 'https://thehive.example/alerts/~42/details' }, can_create: false, reason: 'A TheHive ticket exists', preview: null }]);
+        cy.intercept('PATCH', `${DNS}alert/2/`, { statusCode: 200, body: { thehive: { action: 'commented', message: 'Ticket commented.', url: 'https://thehive.example/alerts/~42/details' } } }).as('again');
+        cy.get('[data-testid="threat-row"]').eq(1).click();
+        cy.wait('@check');
+        openExport();
+        cy.get('[data-testid="export-thehive"]').should('contain', 'To TheHive').and('contain', 'Already in TheHive (Alert #42)').click();
+        cy.wait('@again').its('request.body').should('deep.equal', { status: 'suspected', create_thehive_alert: true });
+        cy.contains('Create a TheHive alert').should('not.exist');
+      });
+
+      it('is disabled, with a hint, for another status', () => {
+        check([NO_TICKET(1)]);
+        cy.get('[data-testid="threat-row"]').first().click();
+        cy.wait('@check');
+        openExport();
+        cy.get('[data-testid="export-thehive"]').should('have.attr', 'aria-disabled', 'true');
+        cy.get('[data-testid="export-thehive"]').parent().trigger('mouseover');
+        cy.contains('Set Suspected or Confirmed first').should('be.visible');
+      });
+    });
+
+    it('changes the status only when the answer is No', () => {
+      check([NO_TICKET(1)]);
+      cy.intercept('PATCH', `${DNS}alert/1/`, { statusCode: 200, body: {} }).as('status');
+      pickConfirmed();
+      cy.contains('[role="dialog"]', 'Create a TheHive alert for this alert?').contains('button', 'No').click();
+      cy.wait('@status').its('request.body').should('deep.equal', { status: 'confirmed' });
+    });
+
+    it('does not ask when a TheHive ticket exists', () => {
+      check([{ id: 1, ticket: { type: 'case', id: '~42' }, can_create: false, reason: 'A TheHive ticket exists' }]);
+      cy.intercept('PATCH', `${DNS}alert/1/`, { statusCode: 200, body: { thehive: { action: 'commented', message: 'Ticket commented.' } } }).as('status');
+      pickConfirmed();
+      cy.wait('@status').its('request.body').should('deep.equal', { status: 'confirmed' });
+      cy.contains('Create a TheHive alert').should('not.exist');
+    });
+
+    it('does not ask when TheHive is off, and says so', () => {
+      check([{ id: 1, ticket: null, can_create: false, reason: 'TheHive is off' }]);
+      cy.intercept('PATCH', `${DNS}alert/1/`, { statusCode: 200, body: {} }).as('status');
+      pickConfirmed();
+      cy.wait('@status').its('request.body').should('deep.equal', { status: 'confirmed' });
+      cy.contains('TheHive is off, no alert created.').should('be.visible');
+    });
+
+    it('keeps the status and says why when TheHive does not take the alert', () => {
+      check([NO_TICKET(1)]);
+      cy.intercept('PATCH', `${DNS}alert/1/`, { statusCode: 200, body: { thehive: { action: 'failed', message: 'TheHive did not accept the alert.' } } }).as('status');
+      pickConfirmed();
+      cy.contains('[role="dialog"]', 'Create a TheHive alert').contains('button', 'Create').click();
+      cy.wait('@status');
+      cy.contains('TheHive alert not created: TheHive did not accept the alert. The status was saved.').should('be.visible');
+    });
+
+    it('asks once for a selection, and counts the alerts without a ticket', () => {
+      check([NO_TICKET(1), { id: 2, ticket: { type: 'alert', id: '~7' }, can_create: false, reason: 'A TheHive ticket exists' }, NO_TICKET(3)]);
+      cy.intercept('POST', `${DNS}alert/bulk_update/`, {
+        statusCode: 200,
+        body: { succeeded: 3, skipped: 0, errors: 0, ok_status: 'updated', results: THREATS.map((t) => ({ value: t.domain_name, status: 'updated', reason: '', id: t.id })) },
+      }).as('bulk');
+      cy.get('input[aria-label="Select the threats of this page"]').check();
+      cy.get('[role="region"][aria-label="Selection"]').contains('button', 'Set status').click();
+      cy.contains('[role="menuitem"]', 'Confirmed').click();
+      cy.wait('@check').its('request.body').should('deep.equal', { ids: [1, 2, 3], status: 'confirmed' });
+      cy.contains('[role="dialog"]', 'Create TheHive alerts for 2 alerts?').within(() => {
+        cy.contains('2 of 3 selected alerts have no TheHive ticket. The others get a comment.');
+        cy.contains('TheHive alerts created').parent().should('contain', '2');
+        cy.contains('Tickets commented').parent().should('contain', '1');
+        cy.contains('button', 'Create').click();
+      });
+      cy.wait('@bulk').its('request.body').should('deep.equal', { ids: [1, 2, 3], changes: { status: 'confirmed', create_thehive_alert: true } });
     });
   });
 

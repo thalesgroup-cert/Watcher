@@ -7,6 +7,7 @@ import {
     DialogContent,
     DialogTitle,
     LinearProgress,
+    Link,
     Paper,
     Stack,
     Table,
@@ -92,6 +93,9 @@ export function BulkResultDialog() {
         close();
     };
     const undo = result?.undo;
+    // A change that can open TheHive alerts says, for each row, what TheHive did
+    const hiveRows = result?.results.filter((r) => r.thehive) ?? [];
+    const hiveCount = (what: string) => hiveRows.filter((r) => r.thehive === what).length;
 
     return (
         <Dialog open={result !== null} onClose={finish} maxWidth="md" fullWidth scroll="paper" aria-labelledby="bulk-result-title">
@@ -109,6 +113,17 @@ export function BulkResultDialog() {
                             <Chip color="warning" label={`${result.skipped} skipped`} />
                             <Chip color="error" label={`${result.errors} error${result.errors === 1 ? '' : 's'}`} />
                         </Stack>
+                        {hiveRows.length > 0 && (
+                            <Stack direction="row" spacing={1} sx={{ mb: 2, alignItems: 'center', flexWrap: 'wrap', rowGap: 1 }} data-testid="bulk-thehive-summary">
+                                <Typography variant="body2" color="text.secondary">
+                                    TheHive:
+                                </Typography>
+                                <Chip size="small" variant="outlined" color="success" label={`${hiveCount('created')} created`} />
+                                <Chip size="small" variant="outlined" label={`${hiveCount('commented')} commented`} />
+                                <Chip size="small" variant="outlined" color="warning" label={`${hiveCount('skipped')} skipped`} />
+                                {hiveCount('failed') > 0 && <Chip size="small" variant="outlined" color="error" label={`${hiveCount('failed')} failed`} />}
+                            </Stack>
+                        )}
                         {long && (
                             <Stack direction="row" spacing={1.5} sx={{ mb: 1.5, alignItems: 'center' }}>
                                 <Typography variant="body2" color="text.secondary" data-testid="bulk-result-hidden">
@@ -125,6 +140,7 @@ export function BulkResultDialog() {
                                     <TableCell>Value</TableCell>
                                     <TableCell>Status</TableCell>
                                     <TableCell>Reason</TableCell>
+                                    {hiveRows.length > 0 && <TableCell>TheHive</TableCell>}
                                 </TableRow>
                             </TableHead>
                             <TableBody>
@@ -135,6 +151,20 @@ export function BulkResultDialog() {
                                             <Chip size="small" variant="outlined" color={STATUS_COLOR[item.status] ?? 'success'} label={item.status} />
                                         </TableCell>
                                         <TableCell>{item.reason}</TableCell>
+                                        {hiveRows.length > 0 && (
+                                            <TableCell>
+                                                {item.thehive && (
+                                                    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                                                        <Chip size="small" variant="outlined" color={item.thehive === 'failed' ? 'error' : item.thehive === 'skipped' ? 'warning' : 'success'} label={item.thehive} />
+                                                        {item.thehive_url && /^https?:\/\//.test(item.thehive_url) && (
+                                                            <Link href={item.thehive_url} target="_blank" rel="noopener noreferrer" variant="body2">
+                                                                Open
+                                                            </Link>
+                                                        )}
+                                                    </Stack>
+                                                )}
+                                            </TableCell>
+                                        )}
                                     </TableRow>
                                 ))}
                             </TableBody>

@@ -30,8 +30,10 @@ import { parseEventUuids } from '../../misp/MispExportDialog';
 import { ObjectHistory } from '../../timeline/components/ObjectHistory';
 import { dateAgo } from '../../timeline/format';
 import { sourceMeta, STATUSES } from '../catalog';
-import { ALERT_TYPE, TWISTED_TYPE, useThreat } from '../hooks';
-import type { Threat, ThreatStatus } from '../types';
+import { certificateRows } from './certificateRows';
+import { TheHiveLink } from '../../../ui/TheHiveLink';
+import { ALERT_TYPE, TWISTED_TYPE, useTheHiveTicket, useThreat } from '../hooks';
+import type { TheHiveCheck, Threat, ThreatStatus } from '../types';
 
 export type ExportTarget = 'misp' | 'legitimate' | 'site';
 
@@ -46,20 +48,32 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
     );
 }
 
-function Details({ rows }: { rows: [string, ReactNode][] }) {
-    const shown = rows.filter(([, value]) => value !== null && value !== undefined && value !== '' && value !== false);
+/** Rows of a label and a value, the empty ones hidden; a string is the heading of a group, hidden when its rows are. */
+function Details({ rows }: { rows: ([string, ReactNode] | string)[] }) {
+    const filled = rows.filter((row) => typeof row === 'string' || (row[1] !== null && row[1] !== undefined && row[1] !== '' && row[1] !== false));
+    const shown = filled.filter((row, i) => typeof row !== 'string' || (i + 1 < filled.length && typeof filled[i + 1] !== 'string'));
     return (
         <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', columnGap: 2, rowGap: 1, m: 0 }}>
-            {shown.map(([label, value]) => (
-                <Box key={label} sx={{ display: 'contents' }}>
-                    <Typography component="dt" variant="body2" color="text.secondary">
-                        {label}
-                    </Typography>
-                    <Typography component="dd" variant="body2" sx={{ m: 0, minWidth: 0, overflowWrap: 'anywhere' }}>
-                        {value}
-                    </Typography>
-                </Box>
-            ))}
+            {shown.map((row) => {
+                if (typeof row === 'string') {
+                    return (
+                        <Typography key={row} component="dt" variant="caption" color="text.secondary" sx={{ gridColumn: '1 / -1', mt: 1, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.4 }}>
+                            {row}
+                        </Typography>
+                    );
+                }
+                const [label, value] = row;
+                return (
+                    <Box key={label} sx={{ display: 'contents' }}>
+                        <Typography component="dt" variant="body2" color="text.secondary">
+                            {label}
+                        </Typography>
+                        <Typography component="dd" variant="body2" sx={{ m: 0, minWidth: 0, overflowWrap: 'anywhere' }}>
+                            {value}
+                        </Typography>
+                    </Box>
+                );
+            })}
         </Box>
     );
 }
@@ -74,6 +88,8 @@ interface ThreatDrawerProps {
     onNavigate: (threat: Threat) => void;
     /** Omitted when the user cannot change alerts. */
     onSetStatus?: (threat: Threat, status: ThreatStatus) => void;
+    /** Opens the TheHive question for an alert that is suspected or confirmed and has no ticket. */
+    onSendTheHive?: (threat: Threat, preview: TheHiveCheck['preview'], hasTicket: boolean) => void;
     onEdit?: (threat: Threat) => void;
     /** Export targets the user may use. */
     exports: ExportTarget[];
@@ -83,15 +99,33 @@ interface ThreatDrawerProps {
 }
 
 /** One detected domain: what was found, why, what to do with it, and its history (alert + domain merged). */
-export function ThreatDrawer({ open, id, initial, onClose, previous, next, onNavigate, onSetStatus, onEdit, exports, onExport, pending, onAssetClick }: ThreatDrawerProps) {
+export function ThreatDrawer({ open, id, initial, onClose, previous, next, onNavigate, onSetStatus, onSendTheHive, onEdit, exports, onExport, pending, onAssetClick }: ThreatDrawerProps) {
     const { data: threat, error } = useThreat(id, initial);
     const [menu, setMenu] = useState<HTMLElement | null>(null);
     const d = threat?.technical_details;
+    // Asked when the sheet opens, and only by someone who can change the alert (the same right as the check)
+    const { data: hive } = useTheHiveTicket(id, open && !!onSetStatus);
+    const hiveOff = !hive || (!hive.ticket && /\boff\b/.test(hive.reason ?? ''));
     const uuids = parseEventUuids(threat?.misp_event_uuid);
     const pick = (target: ExportTarget) => {
         setMenu(null);
         if (threat) onExport(threat, target);
     };
+
+    // The TheHive entry of the Export menu: open the ticket, send the alert, or say what to do first
+    const sendable = threat?.status === 'suspected' || threat?.status === 'confirmed';
+    const ticketLabel = hive?.ticket ? `${hive.ticket.type === 'case' ? 'Case' : 'Alert'} ${hive.ticket.id.replace(/^~/, '#')}` : '';
+    let hiveEntry: { primary: string; secondary?: string; hint?: string; disabled?: boolean; onClick?: () => void } | null = null;
+    if (threat && !hiveOff && hive && onSendTheHive) {
+        const ticket = !!hive.ticket;
+        hiveEntry = sendable && (ticket || hive.can_create)
+            ? {
+                primary: 'To TheHive',
+                secondary: ticket ? `Already in TheHive (${ticketLabel}), comment it again` : 'Create the alert, the status stays',
+                onClick: () => { setMenu(null); onSendTheHive(threat, hive.preview, ticket); },
+            }
+            : { primary: 'To TheHive', disabled: true, hint: 'Set Suspected or Confirmed first' };
+    }
 
     return (
         <SideDrawer open={open} onClose={onClose} labelledBy="threat-drawer-title" width={600}>
@@ -161,12 +195,21 @@ export function ThreatDrawer({ open, id, initial, onClose, previous, next, onNav
                                 Edit
                             </Button>
                         )}
-                        {exports.length > 0 && (
+                        {(exports.length > 0 || hiveEntry) && (
                             <>
                                 <Button size="small" variant="outlined" startIcon={<IosShareOutlined />} onClick={(e) => setMenu(e.currentTarget)} aria-haspopup="menu">
                                     Export
                                 </Button>
                                 <Menu anchorEl={menu} open={menu !== null} onClose={() => setMenu(null)}>
+                                    {hiveEntry && (
+                                        <Tooltip title={hiveEntry.hint} disableHoverListener={!hiveEntry.hint} placement="left">
+                                            <span>
+                                                <MenuItem disabled={hiveEntry.disabled} onClick={hiveEntry.onClick} data-testid="export-thehive">
+                                                    <ListItemText primary={hiveEntry.primary} secondary={hiveEntry.secondary} />
+                                                </MenuItem>
+                                            </span>
+                                        </Tooltip>
+                                    )}
                                     {exports.includes('misp') && (
                                         <MenuItem onClick={() => pick('misp')}>
                                             <ListItemText primary="To MISP" secondary={uuids.length ? `Already in ${uuids.length} event${uuids.length === 1 ? '' : 's'}` : 'Share the indicator'} />
@@ -214,17 +257,6 @@ export function ThreatDrawer({ open, id, initial, onClose, previous, next, onNav
                                         ),
                                     ],
                                     ['Technique', d.fuzzer],
-                                    ['Certificate issuer', d.issuer],
-                                    [
-                                        'Names on the certificate',
-                                        d.san_list && d.san_list.length > 0 && (
-                                            <CopyValue value={d.san_list.join('\n')} label="Certificate names">
-                                                <Box component="span" sx={{ fontFamily: fonts.mono, fontSize: 12, whiteSpace: 'pre-line' }}>
-                                                    {d.san_list.join('\n')}
-                                                </Box>
-                                            </CopyValue>
-                                        ),
-                                    ],
                                     ['Provider', d.provider],
                                     ['CNAME target', d.cname_target && <CopyValue value={d.cname_target} label="CNAME target"><Box component="span" sx={{ fontFamily: fonts.mono, fontSize: 12 }}>{d.cname_target}</Box></CopyValue>],
                                     ['HTTP status', d.http_status_code],
@@ -240,6 +272,21 @@ export function ThreatDrawer({ open, id, initial, onClose, previous, next, onNav
                                     ['Last checked', d.last_checked_at && dateAgo(d.last_checked_at)],
                                     ['Detected', dateAgo(threat.created_at)],
                                     [
+                                        'TheHive',
+                                        !hiveOff && hive && (
+                                            <Box component="span" data-testid="thehive-indicator" sx={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+                                                {hive.ticket ? (
+                                                    <TheHiveLink
+                                                        url={hive.ticket.url ?? ''}
+                                                        label={hive.ticket.url ? undefined : `${hive.ticket.type === 'case' ? 'Case' : 'Alert'} ${hive.ticket.id.replace(/^~/, '#')}`}
+                                                    />
+                                                ) : (
+                                                    <Chip size="small" label="Not sent" />
+                                                )}
+                                            </Box>
+                                        ),
+                                    ],
+                                    [
                                         'MISP events',
                                         uuids.length > 0 && (
                                             <Box component="span" sx={{ fontFamily: fonts.mono, fontSize: 12, whiteSpace: 'pre-line' }}>
@@ -247,6 +294,7 @@ export function ThreatDrawer({ open, id, initial, onClose, previous, next, onNav
                                             </Box>
                                         ),
                                     ],
+                                    ...certificateRows(threat),
                                 ]}
                             />
                         </Section>

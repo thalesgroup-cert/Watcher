@@ -18,6 +18,7 @@ logger = logging.getLogger('watcher.access')
 
 _READS = ('GET', 'HEAD', 'OPTIONS')
 _LOOPBACK = ('127.0.0.1', '::1', '::ffff:127.0.0.1')
+_HEALTH_PATHS = ('/', '/api/common/health/')  # what the health check of Docker asks, every 30 seconds
 _LOGIN_PATHS = ('/api/auth/login', '/api/auth/oidc/callback/')
 
 
@@ -49,7 +50,7 @@ class AccessLogMiddleware:
     def _log(self, request, response, duration):
         path = request.path
         address = request.META.get('REMOTE_ADDR', '-')
-        if path.startswith('/static/') or (path == '/' and address in _LOOPBACK):
+        if path.startswith('/static/') or (path in _HEALTH_PATHS and address in _LOOPBACK):
             return
         status = response.status_code
         level = self._level(request, status)
@@ -73,7 +74,7 @@ class HealthCheckFilter(logging.Filter):
 
     def filter(self, record):
         message = record.getMessage()
-        if not message.startswith('"GET / HTTP/'):
+        if not message.startswith(('"GET / HTTP/', '"GET /api/common/health/ HTTP/')):
             return True
         try:
             return record.request.getpeername()[0] not in _LOOPBACK

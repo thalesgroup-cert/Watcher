@@ -1,92 +1,222 @@
 [
   {
     "provider": "Amazon S3",
-    "cname_pattern": "s3.amazonaws.com",
-    "http_body_signature": "NoSuchBucket",
-    "nxdomain_is_vulnerable": false
+    "cname_patterns": ["s3.amazonaws.com", "s3.*.amazonaws.com", "s3.dualstack.*.amazonaws.com", "s3-*.amazonaws.com", "s3-website.*.amazonaws.com"],
+    "http_body_signatures": ["NoSuchBucket", "The specified bucket does not exist"],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "vulnerable"
   },
   {
     "provider": "GitHub Pages",
-    "cname_pattern": "github.io",
-    "http_body_signature": "There isn't a GitHub Pages site here",
-    "nxdomain_is_vulnerable": false
+    "cname_patterns": ["github.io"],
+    "http_body_signatures": ["There isn't a GitHub Pages site here"],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "edge_case"
   },
   {
     "provider": "Heroku",
-    "cname_pattern": "herokuapp.com",
-    "http_body_signature": "No such app",
-    "nxdomain_is_vulnerable": false
+    "cname_patterns": ["herokuapp.com"],
+    "http_body_signatures": ["No such app"],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "edge_case"
   },
   {
-    "provider": "Microsoft Azure Web App",
-    "cname_pattern": "azurewebsites.net",
-    "http_body_signature": "404 Web Site not found",
-    "nxdomain_is_vulnerable": true
+    "provider": "Microsoft Azure",
+    "cname_patterns": ["azurewebsites.net", "cloudapp.net", "cloudapp.azure.com", "blob.core.windows.net", "azure-api.net", "azurehdinsight.net", "azureedge.net", "azurecontainer.io", "database.windows.net", "azuredatalakestore.net", "search.windows.net", "azurecr.io", "redis.cache.windows.net", "servicebus.windows.net", "visualstudio.com"],
+    "http_body_signatures": ["404 Web Site not found"],
+    "nxdomain_is_vulnerable": true,
+    "exploitability": "vulnerable"
+  },
+  {
+    "provider": "AWS Elastic Beanstalk",
+    "cname_patterns": ["elasticbeanstalk.com"],
+    "http_body_signatures": [],
+    "nxdomain_is_vulnerable": true,
+    "exploitability": "vulnerable"
+  },
+  {
+    "provider": "Discourse",
+    "cname_patterns": ["trydiscourse.com"],
+    "http_body_signatures": [],
+    "nxdomain_is_vulnerable": true,
+    "exploitability": "vulnerable"
   },
   {
     "provider": "Fastly",
-    "cname_pattern": "fastly.net",
-    "http_body_signature": "Fastly error: unknown domain",
-    "nxdomain_is_vulnerable": false
+    "cname_patterns": ["fastly.net"],
+    "http_body_signatures": ["Fastly error: unknown domain"],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "not_vulnerable",
+    "informational": true
   },
   {
     "provider": "Shopify",
-    "cname_pattern": "myshopify.com",
-    "http_body_signature": "Sorry, this shop is currently unavailable",
-    "nxdomain_is_vulnerable": false
+    "cname_patterns": ["myshopify.com"],
+    "http_body_signatures": ["Sorry, this shop is currently unavailable"],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "edge_case"
   },
   {
     "provider": "Surge.sh",
-    "cname_pattern": "surge.sh",
-    "http_body_signature": "project not found",
-    "nxdomain_is_vulnerable": false
+    "cname_patterns": ["surge.sh"],
+    "http_body_signatures": ["project not found"],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "vulnerable"
   },
   {
     "provider": "Tumblr",
-    "cname_pattern": "domains.tumblr.com",
-    "http_body_signature": "Whatever you were looking for doesn't currently exist",
-    "nxdomain_is_vulnerable": false
+    "cname_patterns": ["domains.tumblr.com"],
+    "http_body_signatures": ["Whatever you were looking for doesn't currently exist"],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "edge_case"
   },
   {
     "provider": "Pantheon",
-    "cname_pattern": "pantheonsite.io",
-    "http_body_signature": "The gods are wise",
-    "nxdomain_is_vulnerable": false
+    "cname_patterns": ["pantheonsite.io"],
+    "http_body_signatures": ["404 error unknown site!", "The gods are wise"],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "vulnerable"
   },
   {
     "provider": "Zendesk",
-    "cname_pattern": "zendesk.com",
-    "http_body_signature": "Help Center Closed",
-    "nxdomain_is_vulnerable": false
+    "cname_patterns": ["zendesk.com"],
+    "http_body_signatures": ["Help Center Closed"],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "not_vulnerable",
+    "informational": true
   },
   {
     "provider": "UserVoice",
-    "cname_pattern": "uservoice.com",
-    "http_body_signature": "This UserVoice subdomain is currently available",
-    "nxdomain_is_vulnerable": false
+    "cname_patterns": ["uservoice.com"],
+    "http_body_signatures": ["This UserVoice subdomain is currently available"],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "not_vulnerable",
+    "informational": true
   },
   {
     "provider": "Ghost",
-    "cname_pattern": "ghost.io",
-    "http_body_signature": "The thing you were looking for is no longer here",
-    "nxdomain_is_vulnerable": false
+    "cname_patterns": ["ghost.io"],
+    "http_body_signatures": ["re:Site unavailable\\.|Failed to resolve DNS path for this host"],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "vulnerable"
   },
   {
     "provider": "Bitbucket",
-    "cname_pattern": "bitbucket.io",
-    "http_body_signature": "Repository not found",
-    "nxdomain_is_vulnerable": false
+    "cname_patterns": ["bitbucket.io"],
+    "http_body_signatures": ["Repository not found"],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "vulnerable"
   },
   {
     "provider": "Netlify",
-    "cname_pattern": "netlify.app",
-    "http_body_signature": "Not Found - Request ID",
-    "nxdomain_is_vulnerable": false
+    "cname_patterns": ["netlify.app"],
+    "http_body_signatures": ["re:Not Found - Request ID: [0-9A-Za-z]{20,}"],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "edge_case"
   },
   {
     "provider": "Help Scout Docs",
-    "cname_pattern": "helpscoutdocs.com",
-    "http_body_signature": "No settings were found for this company",
-    "nxdomain_is_vulnerable": false
+    "cname_patterns": ["helpscoutdocs.com"],
+    "http_body_signatures": ["No settings were found for this company"],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "vulnerable"
+  },
+  {
+    "provider": "Agile CRM",
+    "cname_patterns": ["agilecrm.com"],
+    "http_body_signatures": ["Sorry, this page is no longer available."],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "vulnerable"
+  },
+  {
+    "provider": "Airee.ru",
+    "cname_patterns": ["airee.ru"],
+    "http_body_signatures": ["Ошибка 402. Сервис Айри.рф не оплачен"],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "vulnerable"
+  },
+  {
+    "provider": "Anima",
+    "cname_patterns": ["animaapp.io"],
+    "http_body_signatures": ["The page you were looking for does not exist."],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "vulnerable"
+  },
+  {
+    "provider": "Gemfury",
+    "cname_patterns": ["furyns.com"],
+    "http_body_signatures": ["404: This page could not be found."],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "vulnerable"
+  },
+  {
+    "provider": "HatenaBlog",
+    "cname_patterns": ["hatenablog.com"],
+    "http_body_signatures": ["404 Blog is not found"],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "vulnerable"
+  },
+  {
+    "provider": "Help Juice",
+    "cname_patterns": ["helpjuice.com"],
+    "http_body_signatures": ["We could not find what you're looking for."],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "vulnerable"
+  },
+  {
+    "provider": "JetBrains YouTrack",
+    "cname_patterns": ["youtrack.cloud"],
+    "http_body_signatures": ["is not a registered InCloud YouTrack"],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "vulnerable"
+  },
+  {
+    "provider": "Ngrok",
+    "cname_patterns": ["ngrok.io"],
+    "http_body_signatures": ["re:Tunnel .*\\.ngrok\\.io not found"],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "vulnerable"
+  },
+  {
+    "provider": "Readme.io",
+    "cname_patterns": ["readme.io"],
+    "http_body_signatures": ["The creators of this project are still working on making everything perfect!"],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "vulnerable"
+  },
+  {
+    "provider": "Strikingly",
+    "cname_patterns": ["s.strikinglydns.com"],
+    "http_body_signatures": ["PAGE NOT FOUND."],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "vulnerable"
+  },
+  {
+    "provider": "SurveySparrow",
+    "cname_patterns": ["surveysparrow.com"],
+    "http_body_signatures": ["Account not found."],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "vulnerable"
+  },
+  {
+    "provider": "Uberflip",
+    "cname_patterns": ["read.uberflip.com"],
+    "http_body_signatures": ["The URL you've accessed does not provide a hub."],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "vulnerable"
+  },
+  {
+    "provider": "Uptimerobot",
+    "cname_patterns": ["stats.uptimerobot.com"],
+    "http_body_signatures": ["page not found"],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "vulnerable"
+  },
+  {
+    "provider": "WordPress.com",
+    "cname_patterns": ["wordpress.com"],
+    "http_body_signatures": ["re:Do you want to register .*\\.wordpress\\.com?"],
+    "nxdomain_is_vulnerable": false,
+    "exploitability": "vulnerable"
   }
 ]

@@ -10,9 +10,14 @@ import logging
 import threading
 from urllib.parse import urlparse
 import websocket
+from django.utils import timezone
 from connectors.core import get_certstream_config
 
 logger = logging.getLogger('watcher.dns_finder')
+
+
+# When the last certificate came in: read by the health check of Watcher
+last_certificate_at = None
 
 
 class CertStreamClient:
@@ -118,6 +123,8 @@ class CertStreamClient:
         try:
             data = json.loads(message)
             if data.get('message_type') == 'certificate_update':
+                global last_certificate_at
+                last_certificate_at = timezone.now()
                 self._messages_received += 1
                 if self.callback:
                     self.callback(data, None)

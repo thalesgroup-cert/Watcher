@@ -28,7 +28,10 @@ import { formatDateTime } from '../timeline/format';
 import { type PendingAction, usePendingActions, useResolvePendingAction, useResolvePendingActions } from './hooks';
 
 // Metadata the dialog shows elsewhere (the comment) or that only means something to the backend.
-const HIDDEN_META = new Set(['site_id', 'domain_id', 'source_id', 'comment', 'legitimacy', 'new_legitimacy']);
+const HIDDEN_META = new Set([
+    'site_id', 'domain_id', 'source_id', 'comment', 'legitimacy', 'new_legitimacy',
+    'key', 'kind', 'connector', 'detail', 'opened_at', 'last_seen', 'notified_at', 'ok_streak',
+]);
 
 /** What approving does, in two words on the button: a UDRP transfer or a lost domain moves it, a failed health check is only acknowledged. */
 const APPROVE_LABELS: Record<string, string> = {
@@ -37,6 +40,7 @@ const APPROVE_LABELS: Record<string, string> = {
     site_domain_available: 'Mark as available',
     legitimate_domain_lost: 'Move to monitoring',
     source_failing: 'Delete the source',
+    health_issue: 'Acknowledge',
 };
 const approveLabel = (action: PendingAction) => APPROVE_LABELS[action.action_type] ?? 'Approve';
 const metaLabel = (key: string) => key.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());

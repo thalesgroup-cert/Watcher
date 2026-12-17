@@ -12,6 +12,7 @@ import { toast } from '../../../lib/toast';
 import { useInstanceConfig } from '../../config/useInstanceConfig';
 import { useLogin } from '../hooks';
 import { selectIsAuthenticated, useAuthStore } from '../store';
+import { WatcherLogo } from '../../../styles/WatcherLogo';
 
 const drift = keyframes`
     0%, 100% { transform: translate(0, 0) scale(1); }
@@ -175,7 +176,7 @@ function StatusPill() {
 function Brand() {
     return (
         <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
-            <img src="/static/img/round-logo-fav.png" width={40} height={40} alt="" />
+            <WatcherLogo size={40} />
             <Box>
                 <Typography sx={{ fontWeight: 800, fontSize: 19, letterSpacing: '-0.02em', lineHeight: 1.1 }}>Watcher</Typography>
                 <Typography variant="caption" color="text.secondary">

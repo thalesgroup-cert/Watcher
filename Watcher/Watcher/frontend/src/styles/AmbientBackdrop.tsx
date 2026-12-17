@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react';
 import { alpha, Box, keyframes, useTheme } from '@mui/material';
 import { prefersReducedMotion, type Effects } from './effects';
 import { eyeMarkup, raysMarkup, WatcherMark } from './WatcherMark';
+import { BACKDROP_LAYERS, backdropLayerSx, burstActiveSx, burstSx, groundSx } from './snow';
+import { useSnowGlobe } from './useSnowGlobe';
 
 // Three glows, a spotlight under the pointer, an eye of the logo that follows it and springs out of every click.
 // Kept light, as it is under every page: radial gradients moved with `transform` only, one passive pointer listener
@@ -41,13 +43,14 @@ const mark = keyframes`
 
 let rippleCount = 0;
 
-export function AmbientBackdrop({ level }: { level: Exclude<Effects, 'off'> }) {
+export function AmbientBackdrop({ level, snow = false }: { level: Exclude<Effects, 'off'>; snow?: boolean }) {
     const theme = useTheme();
     const layer = useRef<HTMLDivElement>(null);
     // The system asking for less motion gives the still version, whatever the choice.
     const moving = level === 'full' && !prefersReducedMotion();
-    const { primary, warning, info } = theme.palette;
+    const { primary, secondary, warning, info } = theme.palette;
     const strength = theme.palette.mode === 'dark' ? 1 : 0.75;
+    useSnowGlobe(layer, snow, moving);
 
     useEffect(() => {
         const node = layer.current;
@@ -124,8 +127,14 @@ export function AmbientBackdrop({ level }: { level: Exclude<Effects, 'off'> }) {
                 '&[data-paused="true"] *': { animationPlayState: 'paused !important' },
                 '& .glow': { position: 'absolute', width: '62vmax', height: '62vmax', borderRadius: '50%', willChange: moving ? 'transform' : 'auto' },
                 '& .glow-1': { left: '-18vmax', top: '-24vmax', background: glow(primary.main, 0.28), ...(moving && { animation: `${drift1} 38s ease-in-out infinite alternate` }) },
-                '& .glow-2': { right: '-22vmax', top: '10vmax', background: glow(warning.main, 0.16), ...(moving && { animation: `${drift2} 46s ease-in-out infinite alternate` }) },
+                '& .glow-2': { right: '-22vmax', top: '10vmax', background: glow(snow ? secondary.main : warning.main, snow ? 0.2 : 0.16), ...(moving && { animation: `${drift2} 46s ease-in-out infinite alternate` }) },
                 '& .glow-3': { left: '18vmax', bottom: '-34vmax', background: glow(info.main, 0.14), ...(moving && { animation: `${drift3} 52s ease-in-out infinite alternate` }) },
+                // Christmas: three depths of snow under the panels
+                ...(snow && Object.fromEntries(BACKDROP_LAYERS.map((layer) => [`& .${layer.className}`, backdropLayerSx(layer, moving)]))),
+                '& .snow-burst': burstSx,
+                '&[data-shake="true"] .snow-burst': burstActiveSx,
+                '& .snow-ground': groundSx,
+                '@media (prefers-reduced-motion: reduce)': { '& .snow-far, & .snow-mid, & .snow-near': { animation: 'none' } },
                 '& .spot': {
                     position: 'absolute',
                     left: 0,
@@ -174,7 +183,10 @@ export function AmbientBackdrop({ level }: { level: Exclude<Effects, 'off'> }) {
             <span className="glow glow-1" />
             <span className="glow glow-2" />
             <span className="glow glow-3" />
+            {snow && BACKDROP_LAYERS.map((layer) => <span key={layer.className} className={layer.className} />)}
             {moving && <span className="spot" />}
+            {snow && <span className="snow-burst" />}
+            {snow && <span className="snow-ground" />}
             <span className="watermark">
                 <WatcherMark />
             </span>

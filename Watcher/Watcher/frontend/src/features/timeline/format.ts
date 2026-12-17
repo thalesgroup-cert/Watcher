@@ -1,4 +1,5 @@
 import { displayName } from '../../components/common/UserAvatar';
+import { isTheHiveCreation } from './catalog';
 import type { TimelineEvent } from './types';
 
 export const isAutomated = (e: Pick<TimelineEvent, 'username'>) => !e.username || e.username === 'system';
@@ -75,6 +76,8 @@ const appLabel = (contentType: string) => contentType.split('.')[0];
 const sameBurst = (a: TimelineEvent, b: TimelineEvent) =>
     a.username === b.username &&
     a.action === b.action &&
+    // A TheHive alert opened by hand is not folded into the status changes around it
+    isTheHiveCreation(a) === isTheHiveCreation(b) &&
     appLabel(a.content_type) === appLabel(b.content_type) &&
     Math.abs(new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()) <= GROUP_WINDOW_MS;
 

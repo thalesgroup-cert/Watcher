@@ -1,4 +1,5 @@
 import os
+import re
 import requests as requests_module
 from unittest.mock import patch, MagicMock
 from django.test import SimpleTestCase, TestCase, TransactionTestCase, RequestFactory, override_settings
@@ -215,7 +216,9 @@ class NotificationSystemTest(TestCase):
             provider='Amazon S3',
             cname_target='mybucket.s3.amazonaws.com',
         )
-        alert = Alert.objects.create(dns_twisted=dangling, source=Alert.SOURCE_SUBDOMAIN_TAKEOVER, trigger='certstream')
+        alert = Alert.objects.create(
+            dns_twisted=dangling, source=Alert.SOURCE_SUBDOMAIN_TAKEOVER, trigger='certstream', status=Alert.STATUS_CONFIRMED,
+        )
 
         subscribers = Subscriber.objects.filter(id=subscriber.id)
         context_data = {'alert': alert}
@@ -1325,7 +1328,8 @@ class ChatMessagesTest(TestCase):
                     continue
                 with self.subTest(type=ntype.id, channel=channel):
                     message = render_text(ntype, channel, ntype.sample())
-                    self.assertIn(' in Watcher', message)
+                    self.assertIn('https://watcher.example.com/', message)  # the title links to Watcher
+                    self.assertNotIn(' in Watcher', message)
                     self.assertNotIn('Dear team', message)
                     self.assertNotIn('find more details', message)
 
@@ -1334,7 +1338,7 @@ class ChatMessagesTest(TestCase):
                    new_mx_records=None, old_mx_records=None, new_ip_second=None, old_ip_second=None,
                    new_mail_A_record_ip=None, old_mail_A_record_ip=None, new_server_banner=None, old_server_banner=None,
                    new_x_powered_by=None, old_x_powered_by=None, new_registrar=None, old_registrar=None,
-                   new_expiry_date=None, old_expiry_date=None)
+                   new_expiry_date=None, old_expiry_date=None, new_ssl_expiry=None, old_ssl_expiry=None)
         message = render_text(get_type('website_monitoring'), 'slack', ctx)
         self.assertIn('• *New IP address:* 203.0.113.7', message)
         self.assertNotIn('None', message)
@@ -1343,15 +1347,15 @@ class ChatMessagesTest(TestCase):
     def test_a_slack_message_is_a_list_of_bullets(self):
         message = render_text(get_type('dns_finder'), 'slack', get_type('dns_finder').sample())
         bullets = [line for line in message.split('\n') if line.startswith('• ')]
-        self.assertEqual(len(bullets), 5)
+        self.assertEqual(len(bullets), 6)  # the alert number is a line of its own
         self.assertIn('• *Matches corporate domain:* example[.]com', bullets)
 
     def test_a_citadel_message_is_a_headline_and_a_line_per_fact(self):
         message = render_text(get_type('data_leak'), 'citadel', get_type('data_leak').sample())
-        self.assertTrue(message.startswith('<h4>🔔 Data leak detected: example.com</h4><p><em>Data Leak · alert #42 · '))
+        self.assertTrue(message.startswith("<h4><a href='https://watcher.example.com/#data_leak'>🟠 🔑 Data leak detected: example.com</a></h4>"))
         self.assertNotIn('<table>', message)
-        self.assertIn('<strong>Source</strong>: https://pastebin.com/abc123<br>', message)
-        self.assertTrue(message.endswith("<p><a href='https://watcher.example.com/#data_leak'>Open the leak alert in Watcher</a></p>"))
+        self.assertIn('<strong>Source</strong>: hxxps://pastebin[.]com/abc123<br>', message)
+        self.assertNotIn('Open the leak alert', message)
 
     def test_the_link_goes_to_the_object_when_it_is_known(self):
         ctx = dict(get_type('data_leak').sample(), object_url='https://w.example/#/data_leak?alert=7')
@@ -1363,7 +1367,7 @@ class ChatMessagesTest(TestCase):
         self.assertNotIn('<table>', content['formatted_body'])
         self.assertNotIn('<', content['body'])
         self.assertIn('Keyword: example.com', content['body'])
-        self.assertIn('Source: https://pastebin.com/abc123', content['body'])
+        self.assertIn('Source: hxxps://pastebin[.]com/abc123', content['body'])
         self.assertNotIn('Incident Alert', content['body'])
 
 
@@ -1373,7 +1377,7 @@ class SendersTest(SimpleTestCase):
     def test_slack_sends_the_text_as_it_is(self, post, _config):
         post.return_value = MagicMock(status_code=200, json=lambda: {'ok': True})
         send_slack_message('hello', 'C1', 'test')
-        self.assertEqual(post.call_args.kwargs['json'], {'channel': 'C1', 'text': 'hello'})
+        self.assertEqual(post.call_args.kwargs['json'], {'channel': 'C1', 'text': 'hello', 'unfurl_links': False, 'unfurl_media': False})
 
     @patch('common.utils.send_slack_messages.get_slack_config', return_value={'token': 't', 'channel': 'C1'})
     @patch('common.utils.send_slack_messages.requests.post')
@@ -1714,6 +1718,12 @@ class HealthCheckFilterTest(SimpleTestCase):
     def test_the_same_request_from_elsewhere_is_kept(self):
         from common.access_log import HealthCheckFilter
         self.assertTrue(HealthCheckFilter().filter(self._record(self.HEALTH_LINE, '172.21.0.1')))
+
+    def test_the_health_point_of_watcher_is_dropped_like_the_home_page(self):
+        from common.access_log import HealthCheckFilter
+        line = '"GET /api/common/health/ HTTP/1.1" 200 33'
+        self.assertFalse(HealthCheckFilter().filter(self._record(line)))
+        self.assertTrue(HealthCheckFilter().filter(self._record(line, '172.21.0.1')))
 
     def test_another_request_from_the_container_is_kept(self):
         from common.access_log import HealthCheckFilter
@@ -2166,7 +2176,7 @@ class OptionalLinesTest(SimpleTestCase):
             with self.subTest(empty=empty):
                 self.assertNotIn('Detection method', render_text(get_type('dns_finder'), 'thehive', {
                     'subdomain_sanitized': 'a[.]b', 'parent_domain_sanitized': 'b[.]c', 'keyword': None,
-                    'corporate_dns': None, 'fuzzer': empty, 'details_url': 'u'}))
+                    'corporate_dns': None, 'fuzzer': empty, 'created_by': 'x', 'details_url': 'u'}))
 
     def test_the_way_back_to_watcher_ends_every_description(self):
         self.assertTrue(self._site_message().rstrip().endswith('[Open in Watcher](https://w.example/#/x)'))
@@ -2317,6 +2327,55 @@ class NewAlertTest(TestCase):
         self.assertEqual(body['externalLink'], 'https://w.example/#data_leak')
         self.assertEqual(body['sourceRef'], 'REF-1')
 
+    @patch('common.utils.update_thehive.requests.post')
+    def test_an_empty_or_relative_link_is_left_out_and_the_alert_is_sent(self, post):
+        post.return_value.json.return_value = {'_id': '~1'}
+        for link in ('', None, '/#/data_leak', 'ftp://w.example/', 'https://', 'https://w.example/' + 'a' * 4100):
+            post.reset_mock()
+            alert = create_new_alert('REF-1', 'title', 'description', 2, 2, 2, ['Watcher'], 'data_leak', [], None, None,
+                                     'http://thehive', 'key', external_link=link)
+            self.assertIsNotNone(alert)
+            self.assertNotIn('externalLink', post.call_args.kwargs['json'])
+
+    @patch('common.utils.update_thehive.requests.post')
+    def test_a_link_that_thehive_refuses_does_not_lose_the_alert(self, post):
+        refused = MagicMock(status_code=400, text='{"type":"InvalidFormatAttributeError","message":"Invalid format for externalLink"}')
+        accepted = MagicMock(status_code=201)
+        accepted.json.return_value = {'_id': '~1'}
+        bodies = []
+
+        def fake_post(*args, **kwargs):
+            bodies.append(dict(kwargs['json']))
+            return (refused, accepted)[len(bodies) - 1]
+
+        post.side_effect = fake_post
+        alert = create_new_alert('REF-1', 'title', 'description', 2, 2, 2, ['Watcher'], 'data_leak', [], None, None,
+                                 'http://thehive', 'key', external_link='https://w.example/#/data_leak')
+        self.assertEqual(alert, {'_id': '~1'})
+        self.assertEqual(len(bodies), 2)
+        self.assertIn('externalLink', bodies[0])
+        self.assertNotIn('externalLink', bodies[1])
+
+    @patch('common.utils.update_thehive.requests.post')
+    def test_another_400_is_logged_and_not_sent_again(self, post):
+        import requests
+        refused = MagicMock(status_code=400, text='{"message":"Invalid tlp"}')
+        refused.raise_for_status.side_effect = requests.exceptions.HTTPError('400')
+        post.return_value = refused
+        alert = create_new_alert('REF-1', 'title', 'description', 2, 2, 2, ['Watcher'], 'data_leak', [], None, None,
+                                 'http://thehive', 'key', external_link='https://w.example/#/data_leak')
+        self.assertIsNone(alert)
+        self.assertEqual(post.call_count, 1)
+
+    def test_the_link_follows_watcher_url_and_is_dropped_when_it_is_not_set(self):
+        from common.utils.update_thehive import valid_external_link
+        with override_settings(WATCHER_URL='https://watcher.example'):
+            link = watcher_object_url('data_leak', {'alert': SimpleNamespace(pk=7)})
+            self.assertEqual(valid_external_link(link), link)
+            self.assertTrue(link.startswith('https://watcher.example/'))
+        with override_settings(WATCHER_URL=''):
+            self.assertIsNone(valid_external_link(watcher_object_url('data_leak', {'alert': SimpleNamespace(pk=7)})))
+
 
 @override_settings(WATCHER_URL='http://localhost:9002/')
 class ObjectLinkTest(SimpleTestCase):
@@ -2354,7 +2413,7 @@ class ObjectLinkTest(SimpleTestCase):
     def test_nothing_found_means_no_link(self, cves):
         cves.filter.return_value.first.return_value = None
         self.assertIsNone(watcher_object_url('cyber_watch', {'notification_type': 'new_cve', 'cve_id': 'CVE-0'}))
-        self.assertIsNone(watcher_object_url('threats_watcher', {}))
+        self.assertIsNone(watcher_object_url('unknown_module', {}))
 
     def test_the_description_ends_with_the_link_and_falls_back_to_the_module_page(self):
         ntype = get_type('data_leak')
@@ -3330,6 +3389,278 @@ class ExpiryAlertsTest(TestCase):
                 self.assertFalse(is_enabled(type_id, channel))
 
 
+class ExpiredAlertsTest(TestCase):
+    """The "expired" notification: which answer of the registry makes it, once per level and date, never by surprise."""
+
+    def setUp(self):
+        from datetime import timedelta
+        self.today = timezone.now().date()
+        self.timedelta = timedelta
+
+    def _domain(self, days_ago, **extra):
+        values = dict(domain_name='lapsed.example', expiry=self.today - self.timedelta(days=days_ago), expiry_source='RDAP',
+                      expiry_check='ok', expiry_checked_at=timezone.now())
+        values.update(extra)
+        return LegitimateDomain.objects.create(**values)
+
+    def _level(self, domain, statuses):
+        from common.utils import expiry_alerts
+        return expiry_alerts.registry_level(domain, statuses, self.today)
+
+    def _notify(self, domain, level, **kwargs):
+        from common.utils import expiry_alerts
+        with patch('common.utils.expiry_alerts._send', return_value=True) as send:
+            return expiry_alerts.notify_expired(domain, level, **kwargs), send
+
+    def test_a_grace_redemption_or_pending_delete_status_is_expired_not_renewed(self):
+        for status in ('redemption period', 'pendingDelete', 'pending delete', 'auto renew period', 'renewPeriod'):
+            with self.subTest(status=status):
+                self.assertEqual(self._level(self._domain(1), ['client transfer prohibited', status]), 'expired')
+                LegitimateDomain.objects.all().delete()
+
+    def test_the_day_after_the_date_is_the_first_day_and_the_thirtieth_the_last(self):
+        self.assertIsNone(self._level(self._domain(0), ['redemption period']))
+        LegitimateDomain.objects.all().delete()
+        self.assertEqual(self._level(self._domain(30), ['redemption period']), 'expired')
+        LegitimateDomain.objects.all().delete()
+        self.assertIsNone(self._level(self._domain(31), ['redemption period']))
+
+    def test_active_only_means_nothing_for_six_days_then_a_low_alert(self):
+        self.assertIsNone(self._level(self._domain(6), ['active']))
+        LegitimateDomain.objects.all().delete()
+        self.assertEqual(self._level(self._domain(7), ['client transfer prohibited', 'active']), 'passed')
+        LegitimateDomain.objects.all().delete()
+        # Neither active nor a grace status ("inactive", nothing at all): the answer is not sure
+        domain = self._domain(9)
+        self.assertIsNone(self._level(domain, ['inactive']))
+        self.assertIsNone(self._level(domain, []))
+
+    def test_an_unsure_or_unreachable_registry_says_nothing(self):
+        for check in ('unreachable', 'unsupported', 'no_date', 'contradicted', 'vanished', None):
+            with self.subTest(check=check):
+                domain = self._domain(2, expiry_check=check)
+                self.assertIsNone(self._level(domain, ['redemption period']))
+                domain.delete()
+
+    def test_a_date_typed_by_hand_is_not_enough(self):
+        self.assertIsNone(self._level(self._domain(2, expiry_source='manual'), ['redemption period']))
+
+    def test_a_domain_the_registry_denied_twice_is_available_only_if_it_was_registered(self):
+        self.assertEqual(self._level(self._domain(3, expiry_check='not_registered'), []), 'available')
+        LegitimateDomain.objects.all().delete()
+        # A name typed by hand that no registry ever confirmed has nothing to announce
+        self.assertIsNone(self._level(self._domain(3, expiry_check='not_registered', expiry_source='manual'), []))
+
+    def test_each_level_goes_out_once_per_date_and_in_rising_order(self):
+        domain = self._domain(8)
+        self.assertTrue(self._notify(domain, 'passed')[0])
+        sent, send = self._notify(domain, 'passed')
+        self.assertFalse(sent)
+        send.assert_not_called()
+        # A worse level is a new alert, once
+        self.assertTrue(self._notify(domain, 'expired')[0])
+        self.assertFalse(self._notify(domain, 'expired')[0])
+        self.assertTrue(self._notify(domain, 'available')[0])
+        self.assertFalse(self._notify(domain, 'available')[0])
+        # And never a step back: "passed" after "available" says nothing
+        self.assertFalse(self._notify(domain, 'passed')[0])
+        stored = LegitimateDomain.objects.get(pk=domain.pk)
+        self.assertEqual((stored.expired_alerted, stored.expired_alerted_as), (domain.expiry, 'available'))
+
+    def test_a_new_date_starts_again(self):
+        domain = self._domain(2)
+        self.assertTrue(self._notify(domain, 'available')[0])
+        domain.expiry = self.today - self.timedelta(days=1)
+        self.assertTrue(self._notify(domain, 'passed')[0])
+
+    def test_a_pass_with_every_channel_off_marks_nothing(self):
+        from common.utils import expiry_alerts
+        domain = self._domain(2)
+        with patch('common.utils.expiry_alerts._send', return_value=False):
+            self.assertFalse(expiry_alerts.notify_expired(domain, 'expired'))
+        self.assertIsNone(LegitimateDomain.objects.get(pk=domain.pk).expired_alerted)
+
+    def test_five_alerts_per_pass_and_the_rest_wait(self):
+        budget = [5]
+        results = []
+        for i in range(7):
+            domain = self._domain(2, domain_name=f'late-{i}.example')
+            results.append(self._notify(domain, 'expired', budget=budget)[0])
+        self.assertEqual(results, [True] * 5 + [False] * 2)
+        waiting = LegitimateDomain.objects.filter(expired_alerted__isnull=True)
+        self.assertEqual(waiting.count(), 2)
+        # The next pass has its own five
+        self.assertTrue(self._notify(waiting.first(), 'expired', budget=[5])[0])
+
+    def test_the_message_has_the_dates_the_status_the_registrar_and_the_source(self):
+        from common.utils import expiry_alerts
+        ctx = expiry_alerts.expired_context(self._domain(2), 'expired', self.today, ['redemption period'], 'Example Registrar')
+        self.assertEqual(ctx['headline'], 'Expired, not renewed')
+        self.assertEqual((ctx['days_since'], ctx['severity_level']), ('2', 2))
+        self.assertEqual((ctx['rdap_status'], ctx['registrar'], ctx['source']), ('redemption period', 'Example Registrar', 'RDAP'))
+        self.assertEqual(ctx['created_by'], 'Watcher (automatic detection)')
+        self.assertEqual(ctx['domain_name_sanitized'], 'lapsed[.]example')
+
+    def test_the_levels_have_the_severity_one_two_three(self):
+        from common.utils import expiry_alerts
+        domain = self._domain(8)
+        self.assertEqual([expiry_alerts.expired_context(domain, level, self.today)['severity_level']
+                          for level in ('passed', 'expired', 'available')], [1, 2, 3])
+        self.assertEqual(expiry_alerts.expired_context(domain, 'available', self.today)['headline'],
+                         'Domain available, can be registered by anyone')
+        self.assertEqual(expiry_alerts.expired_context(domain, 'passed', self.today)['headline'],
+                         'Expiry date passed, renewal not confirmed')
+
+    def test_it_is_off_by_default_on_the_four_channels(self):
+        from connectors.notifications import is_enabled
+        for channel in ('slack', 'citadel', 'email', 'thehive'):
+            self.assertFalse(is_enabled('legitimate_domain_expired', channel))
+
+
+class ExpiredAlertsOnTheChannelsTest(TestCase):
+    """What goes out on each channel: only this notification opens a TheHive alert, and what a registry wrote is escaped."""
+
+    def setUp(self):
+        from datetime import timedelta
+        from connectors.models import NotificationSetting
+        self.today = timezone.now().date()
+        self.domain = LegitimateDomain.objects.create(
+            domain_name='lapsed.example', expiry=self.today - timedelta(days=2), expiry_source='RDAP', expiry_check='ok',
+            expiry_checked_at=timezone.now())
+        for channel in ('slack', 'citadel', 'email', 'thehive'):
+            NotificationSetting.objects.update_or_create(notification_type='legitimate_domain_expired', channel=channel,
+                                                         defaults={'enabled': True})
+
+    def _notify(self, level='expired', statuses=('redemption period',), registrar='Example Registrar', created=True):
+        from common.utils import expiry_alerts
+        with patch('common.utils.update_thehive.create_new_alert', return_value={'_id': '~1'} if created else None) as create, \
+                patch('common.utils.send_slack_messages.send_slack_message') as slack, \
+                patch('common.utils.send_citadel_messages.send_citadel_message') as citadel, \
+                patch('connectors.core.get_slack_config', return_value={'channel': 'c'}), \
+                patch('connectors.core.get_citadel_config', return_value={'room_id': 'r'}), \
+                patch('connectors.core.get_thehive_config', return_value={'url': 'https://thehive.example', 'key': 'k', 'tags': ['Watcher']}), \
+                patch('connectors.core.is_paused', return_value=False):
+            sent = expiry_alerts.notify_expired(self.domain, level, today=self.today, statuses=list(statuses), registrar=registrar)
+        return sent, create, slack, citadel
+
+    def test_a_thehive_alert_is_opened_with_the_facts_and_the_creator(self):
+        sent, create, slack, _ = self._notify()
+        self.assertTrue(sent)
+        kwargs = create.call_args.kwargs
+        self.assertEqual(kwargs['title'], 'Legitimate domain: Expired, not renewed - lapsed[.]example')
+        self.assertEqual(kwargs['severity'], 2)
+        self.assertIsNone(kwargs['ticket_id'])
+        description = kwargs['description']
+        for expected in ('| **Expiry date** |', '| **RDAP status** | redemption period |', '| **Registrar** | Example Registrar |',
+                         '| **Date source** | RDAP |', '| **Created by** | Watcher (automatic detection) |'):
+            self.assertIn(expected, description)
+        self.assertIn('module:legitimate_domains', kwargs['tags'])
+        slack.assert_called_once()
+
+    def test_the_available_level_is_a_more_severe_alert(self):
+        _, create, _, _ = self._notify('available', statuses=(), registrar='')
+        self.assertEqual(create.call_args.kwargs['severity'], 3)
+        self.assertIn('Domain available, can be registered by anyone', create.call_args.kwargs['title'])
+        self.assertNotIn('Registrar', create.call_args.kwargs['description'])
+
+    def test_a_refused_thehive_alert_marks_nothing_when_it_was_the_only_channel(self):
+        from connectors.models import NotificationSetting
+        NotificationSetting.objects.filter(notification_type='legitimate_domain_expired').exclude(channel='thehive').update(enabled=False)
+        sent, _, _, _ = self._notify(created=False)
+        self.assertFalse(sent)
+        self.assertIsNone(LegitimateDomain.objects.get(pk=self.domain.pk).expired_alerted)
+
+    def test_what_a_registry_wrote_is_escaped_for_each_channel(self):
+        sent, create, slack, citadel = self._notify(registrar='<b>Evil</b> | [x](http://e.example) & Co')
+        self.assertIn('\\<b\\>Evil\\</b\\> \\| \\[x\\]\\(http://e.example\\) &amp; Co', create.call_args.kwargs['description'])
+        self.assertIn('&lt;b&gt;Evil&lt;/b&gt; | [x](http://e.example) &amp; Co', slack.call_args.args[0])
+        self.assertNotIn('<b>', citadel.call_args.kwargs['content']['body'])
+
+    def test_the_other_notifications_still_open_no_thehive_alert(self):
+        from common.utils import expiry_alerts
+        with patch('common.utils.update_thehive.create_new_alert') as create:
+            expiry_alerts._send('legitimate_domain_expiring', expiry_alerts.expiring_context(
+                LegitimateDomain(domain_name='soon.example', expiry=self.today, expiry_source='RDAP'), self.today), 'soon.example')
+        create.assert_not_called()
+
+
+class ExpiredAlertsInTheJobTest(TestCase):
+    """The scheduled job: it asks the registry, and the answer decides."""
+
+    def setUp(self):
+        from datetime import timedelta
+        self.today = timezone.now().date()
+        self.timedelta = timedelta
+
+    def _run(self, expiry, statuses=('redemption period',), status='ok', domain=None, registrar='Example Registrar'):
+        from common.core import update_legitimate_domains_rdap_data
+        with patch('common.core.close_old_connections'), patch('common.utils.rdap.RDAPDiscovery') as rdap, \
+                patch('common.utils.expiry_alerts._send', return_value=True) as send:
+            rdap.return_value.status = status
+            rdap.return_value.fetch_rdap_data.return_value = status == 'ok'
+            rdap.return_value.get_expiration_date.return_value = expiry.isoformat() if expiry else None
+            rdap.return_value.get_registration_date.return_value = None
+            rdap.return_value.get_statuses.return_value = list(statuses)
+            rdap.return_value.get_registrar.return_value = registrar
+            update_legitimate_domains_rdap_data()
+        return [c.args[0] for c in send.call_args_list if c.args[0] == 'legitimate_domain_expired'], send
+
+    def _stored(self, days_ago, **extra):
+        return LegitimateDomain.objects.create(
+            domain_name='lapsed.example', expiry=self.today - self.timedelta(days=days_ago), expiry_source='RDAP',
+            expiry_check='ok', expiry_checked_at=timezone.now(), **extra)
+
+    def test_a_still_expired_domain_in_grace_is_alerted_once(self):
+        domain = self._stored(1)
+        sent, send = self._run(domain.expiry)
+        self.assertEqual(sent, ['legitimate_domain_expired'])
+        ctx = [c.args[1] for c in send.call_args_list if c.args[0] == 'legitimate_domain_expired'][0]
+        self.assertEqual((ctx['headline'], ctx['registrar'], ctx['rdap_status']), ('Expired, not renewed', 'Example Registrar', 'redemption period'))
+        self.assertEqual(self._run(domain.expiry)[0], [])
+
+    def test_a_renewed_domain_is_not_alerted_and_gets_its_new_date(self):
+        domain = self._stored(1)
+        new_date = self.today + self.timedelta(days=365)
+        sent, _ = self._run(new_date)
+        self.assertEqual(sent, [])
+        self.assertEqual(LegitimateDomain.objects.get(pk=domain.pk).expiry, new_date)
+
+    def test_active_for_seven_days_is_a_low_alert_that_does_not_block_the_next_level(self):
+        domain = self._stored(7)
+        sent, send = self._run(domain.expiry, statuses=['active'])
+        self.assertEqual(sent, ['legitimate_domain_expired'])
+        self.assertEqual([c.args[1]['headline'] for c in send.call_args_list if c.args[0] == 'legitimate_domain_expired'],
+                         ['Expiry date passed, renewal not confirmed'])
+        again, send = self._run(domain.expiry, statuses=['pending delete'])
+        self.assertEqual(again, ['legitimate_domain_expired'])
+        self.assertEqual(send.call_args_list[-1].args[1]['headline'], 'Expired, not renewed')
+
+    def test_an_unreachable_registry_sends_nothing_and_the_next_pass_tries_again(self):
+        domain = self._stored(2)
+        self.assertEqual(self._run(None, status='error')[0], [])
+        self.assertEqual(self._run(domain.expiry)[0], ['legitimate_domain_expired'])
+
+    def test_the_registry_that_does_not_know_the_domain_alerts_at_the_second_answer(self):
+        self._stored(3)
+        self.assertEqual(self._run(None, status='not_found')[0], [])
+        sent, send = self._run(None, status='not_found')
+        self.assertEqual(sent, ['legitimate_domain_expired'])
+        ctx = [c.args[1] for c in send.call_args_list if c.args[0] == 'legitimate_domain_expired'][0]
+        self.assertEqual((ctx['headline'], ctx['severity_level']), ('Domain available, can be registered by anyone', 3))
+
+    def test_a_domain_expired_for_a_long_time_is_not_alerted_at_the_deployment(self):
+        domain = self._stored(200)
+        self.assertEqual(self._run(domain.expiry)[0], [])
+        self.assertIsNone(LegitimateDomain.objects.get(pk=domain.pk).expired_alerted)
+
+    def test_a_pass_sends_five_at_most(self):
+        for i in range(7):
+            LegitimateDomain.objects.create(domain_name=f'late-{i}.example', expiry=self.today - self.timedelta(days=2),
+                                            expiry_source='RDAP', expiry_check='ok', expiry_checked_at=timezone.now())
+        self.assertEqual(len(self._run(self.today - self.timedelta(days=2))[0]), 5)
+        self.assertEqual(len(self._run(self.today - self.timedelta(days=2))[0]), 2)
+
+
 class ExpiryAlertsInTheJobTest(TestCase):
     """What the scheduled job hands to the notifications."""
 
@@ -3371,6 +3702,130 @@ class ExpiryAlertsInTheJobTest(TestCase):
             self._run((today + timedelta(days=9)).isoformat())
         for name in ('one.example', 'two.example'):
             self.assertIsNotNone(LegitimateDomain.objects.get(domain_name=name).expiry)
+
+
+class ExpiryAlertsOnePerDomainTest(TestCase):
+    """One message per domain and per pass, the bursts told together, and nothing that is not news."""
+
+    def _run(self, rdap_answer, status='ok'):
+        from common.core import update_legitimate_domains_rdap_data
+        with patch('common.core.close_old_connections'), patch('common.utils.rdap.RDAPDiscovery') as rdap:
+            rdap.return_value.status = status
+            rdap.return_value.fetch_rdap_data.return_value = status == 'ok'
+            rdap.return_value.get_expiration_date.return_value = rdap_answer
+            rdap.return_value.get_registration_date.return_value = None
+            rdap.return_value.get_statuses.return_value = ['active']
+            rdap.return_value.get_registrar.return_value = 'Example Registrar'
+            update_legitimate_domains_rdap_data()
+
+    def _in(self, days):
+        from datetime import timedelta
+        return timezone.now().date() + timedelta(days=days)
+
+    def test_an_earlier_date_and_close_to_expiry_in_one_pass_make_one_message(self):
+        domain = LegitimateDomain.objects.create(domain_name='both.example', expiry=self._in(300))
+        earlier = self._in(5).isoformat()
+        with patch('common.utils.expiry_alerts._send', return_value=True) as send:
+            self._run(earlier)
+            self._run(earlier)  # the second answer writes the date: it is both "earlier" and "close to expiry"
+        self.assertEqual([c.args[0] for c in send.call_args_list], ['legitimate_domain_expiry_regression'])
+        # The message stands for the "close to expiry" one of this date: it does not follow on the next pass
+        self.assertEqual(LegitimateDomain.objects.get(pk=domain.pk).expiry_alerted, self._in(5))
+        with patch('common.utils.expiry_alerts._send', return_value=True) as send:
+            self._run(earlier)
+        send.assert_not_called()
+
+    def test_more_than_two_domains_in_one_pass_go_out_as_one_grouped_message(self):
+        for name in ('a', 'b', 'c', 'd'):
+            LegitimateDomain.objects.create(domain_name=f'{name}.example')
+        with patch('common.utils.expiry_alerts._send', return_value=True) as send:
+            self._run(self._in(9).isoformat())
+        self.assertEqual([c.args[0] for c in send.call_args_list], ['legitimate_domain_expiring_group'])
+        ctx = send.call_args.args[1]
+        self.assertEqual(ctx['domains_number'], '4')
+        self.assertEqual(len(ctx['items']), 4)
+        self.assertEqual(LegitimateDomain.objects.filter(expiry_alerted=self._in(9)).count(), 4)
+
+    def test_one_or_two_domains_keep_their_own_message(self):
+        for name in ('a', 'b'):
+            LegitimateDomain.objects.create(domain_name=f'{name}.example')
+        with patch('common.utils.expiry_alerts._send', return_value=True) as send:
+            self._run(self._in(9).isoformat())
+        self.assertEqual([c.args[0] for c in send.call_args_list], ['legitimate_domain_expiring'] * 2)
+
+    def test_a_grouped_message_that_does_not_go_out_leaves_the_domains_to_tell_next_time(self):
+        for name in ('a', 'b', 'c'):
+            LegitimateDomain.objects.create(domain_name=f'{name}.example')
+        with patch('common.utils.expiry_alerts._send', return_value=False):
+            self._run(self._in(9).isoformat())
+        self.assertEqual(LegitimateDomain.objects.filter(expiry_alerted__isnull=False).count(), 0)
+
+    def test_the_group_names_the_ten_closest_and_counts_the_others(self):
+        from common.utils import expiry_alerts
+        domains = [LegitimateDomain.objects.create(domain_name=f'd{n:02d}.example', expiry=self._in(29 - n)) for n in range(13)]
+        ctx = expiry_alerts.expiring_group_context(domains, timezone.now().date())
+        self.assertEqual(ctx['domains_number'], '13')
+        self.assertEqual([item['label'] for item in ctx['items'][:2]], ['d12[.]example', 'd11[.]example'])  # closest first
+        self.assertEqual(len(ctx['items']), 11)
+        self.assertEqual(ctx['items'][-1]['label'], '+3 more')
+        self.assertIn(f'legitimate_domains?domain={domains[12].pk}', ctx['items'][0]['url'])
+
+    def test_a_date_that_is_not_strictly_earlier_is_not_news(self):
+        from common.utils import expiry_alerts
+        domain = LegitimateDomain.objects.create(domain_name='same.example', expiry=self._in(40))
+        for old in (self._in(40), self._in(10)):
+            with patch('common.utils.expiry_alerts._send', return_value=True) as send:
+                self.assertFalse(expiry_alerts.notify_regression(domain, old))
+            send.assert_not_called()
+        with patch('common.utils.expiry_alerts._send', return_value=True):
+            self.assertTrue(expiry_alerts.notify_regression(domain, self._in(100)))
+
+    def test_nothing_is_told_about_a_domain_expired_for_more_than_the_window(self):
+        from common.utils import expiry_alerts
+        today = timezone.now().date()
+        for days in (0, 31, 70):
+            domain = LegitimateDomain(domain_name='late.example', expiry=self._in(-days), expiry_check='ok', expiry_source='RDAP')
+            self.assertIsNone(expiry_alerts.registry_level(domain, ['redemption period'], today), days)
+        domain = LegitimateDomain(domain_name='late.example', expiry=self._in(-3), expiry_check='ok', expiry_source='RDAP')
+        self.assertEqual(expiry_alerts.registry_level(domain, ['redemption period'], today), 'expired')
+
+    def test_not_registered_with_an_expiry_no_registration_can_have_is_not_announced(self):
+        from datetime import date
+        from common.models import PendingAction
+        LegitimateDomain.objects.create(domain_name='gone.example', expiry=date(2108, 6, 25))
+        for _ in range(3):
+            self._run(None, status='not_found')
+        self.assertFalse(PendingAction.objects.filter(action_type='legitimate_domain_lost').exists())
+        self.assertEqual(LegitimateDomain.objects.get(domain_name='gone.example').expiry_check, 'vanished')
+
+    def test_the_longest_registration_sets_what_a_possible_date_is(self):
+        from common.utils import expiry_alerts
+        today = timezone.now().date()
+        self.assertFalse(expiry_alerts.implausible_expiry(None))
+        self.assertFalse(expiry_alerts.implausible_expiry(self._in(365 * 10)))
+        self.assertTrue(expiry_alerts.implausible_expiry(self._in(366 * 10 + 1), today))
+
+
+class ShortenAndDefangTest(SimpleTestCase):
+    def test_a_long_text_is_cut_on_a_whole_word_with_an_ellipsis(self):
+        from common.utils.text import shorten
+        text = 'Remote code execution in the example product allows an attacker to run commands as the service account'
+        cut = shorten(text, 40)
+        self.assertEqual(cut, 'Remote code execution in the example…')
+        self.assertLessEqual(len(cut), 40)
+        self.assertEqual(shorten('Short text', 40), 'Short text')
+        self.assertEqual(shorten('line one\n\nline   two', 40), 'line one line two')
+        self.assertEqual(shorten(None), '')
+
+    def test_a_word_longer_than_the_limit_is_cut_where_it_stands(self):
+        from common.utils.text import shorten
+        self.assertEqual(shorten('x' * 100, 10), 'x' * 9 + '…')
+
+    def test_an_address_is_written_so_that_no_client_follows_it(self):
+        from common.utils.text import defang_url
+        self.assertEqual(defang_url('https://pastebin.example/abc.txt'), 'hxxps://pastebin[.]example/abc[.]txt')
+        self.assertEqual(defang_url('http://a.example'), 'hxxp://a[.]example')
+        self.assertEqual(defang_url(None), '')
 
 
 class RegistrationActionsTest(APITestCase):
@@ -4309,3 +4764,497 @@ class PopulateDbTest(TestCase):
         before = group.permissions.count()
         self.run_command()
         self.assertEqual(group.permissions.count(), before)  # and it is the same when it runs again
+
+
+@override_settings(WATCHER_URL='https://watcher.example.com/')
+class CompactNotificationTest(TestCase):
+    """Slack and Citadel get the short version of the summaries, and links to what Watcher has."""
+
+    def test_the_new_object_links(self):
+        word = SimpleNamespace(pk=4)
+        base = 'https://watcher.example.com/#/'
+        self.assertEqual(watcher_object_url('threats_watcher', {'notification_type': 'weeklysummary'}), base + 'threats_watcher?read=weekly')
+        self.assertEqual(watcher_object_url('threats_watcher', {'notification_type': 'breakingnews'}), base + 'threats_watcher?read=breaking')
+        self.assertEqual(watcher_object_url('dns_finder_group', {'dns_monitored': word}), base + 'dns_finder?tab=threats&asset=d:4')
+        self.assertEqual(watcher_object_url('data_leak_group', {'keyword': 'missing'}), None)
+        keyword = LeakKeyword.objects.create(name='example.com')
+        self.assertEqual(watcher_object_url('data_leak_group', {'keyword': 'example.com'}), f'{base}data_leak?keyword={keyword.pk}')
+
+    def test_the_words_carry_their_id_and_a_foreign_link_is_dropped(self):
+        from common.core import trendy_words
+        mine = "<a href=https://watcher.example.com/#/threats_watcher?word=9>Police</a> :<b> 6</b>"
+        foreign = "<a href=https://evil.example/x>Police</a> :<b> 2</b>"
+        words = trendy_words([mine, foreign, 'plain'])
+        self.assertEqual(words[0], {'name': 'Police', 'occurrences': '6', 'url': 'https://watcher.example.com/#/threats_watcher?word=9'})
+        self.assertIsNone(words[1]['url'])
+        self.assertEqual(words[2]['name'], 'plain')
+
+    def test_the_weekly_summary_is_short_and_links_only_the_known_cves(self):
+        from common.core import html_to_citadel_html, html_to_slack_attachments
+        known = CVEAlert.objects.create(cve_id='CVE-2023-1111', description='x')
+        citadel = html_to_citadel_html(CLUSTER_SUMMARY_HTML, compact=True)
+        self.assertIn(f"<a href='https://watcher.example.com/#/cyber_watch?tab=cves&amp;cve={known.pk}'>CVE-2023-1111</a>", citadel)
+        self.assertIn('CVE-2023-2222', citadel)
+        self.assertEqual(citadel.count('<a '), 1)
+        self.assertLess(len(citadel), len(html_to_citadel_html(CLUSTER_SUMMARY_HTML)) + 300)
+        slack = html_to_slack_attachments(CLUSTER_SUMMARY_HTML, compact=True)
+        self.assertEqual(len(slack), 2)
+        self.assertIn(f'cve={known.pk}|CVE-2023-1111>', slack[1]['blocks'][0]['text']['text'])
+
+    def test_the_breaking_news_keeps_the_start_the_impact_and_the_cves(self):
+        from common.core import html_to_citadel_html, html_to_slack_attachments
+        citadel = html_to_citadel_html(BREAKING_NEWS_HTML, compact=True)
+        self.assertIn('A DDoS attack disrupted Ubuntu.', citadel)
+        self.assertIn('Impact Level', citadel)
+        self.assertNotIn('<a ', citadel)  # no CVE is known
+        text = html_to_slack_attachments(BREAKING_NEWS_HTML, compact=True)[0]['blocks'][0]['text']['text']
+        self.assertIn('A DDoS attack disrupted Ubuntu.', text)
+        self.assertIn('CVE-2026-1', text)
+
+    def test_every_link_of_the_summaries_leads_to_watcher(self):
+        from common.core import html_to_citadel_html
+        CVEAlert.objects.create(cve_id='CVE-2026-1', description='x')
+        out = html_to_citadel_html(BREAKING_NEWS_HTML, compact=True) + html_to_citadel_html(CLUSTER_SUMMARY_HTML, compact=True)
+        for href in re.findall(r"href='([^']+)'", out):
+            self.assertTrue(href.startswith('https://watcher.example.com/'))
+
+
+class WatcherHealthTest(TestCase):
+    """Watcher's own health: what is measured, and how the problems are opened, repeated, resolved and sent."""
+
+    def setUp(self):
+        from common.utils import health, job_log
+        self.health, self.job_log = health, job_log
+        job_log.reset_breakers()
+        self.now = timezone.now()
+        self.enterContext(patch.object(health, 'STARTED', self.now - timedelta(days=10)))
+        self.enterContext(patch.dict(health._red, clear=True))
+
+    def _job(self, name, period):
+        from apscheduler.triggers.interval import IntervalTrigger
+
+        def func():
+            pass
+        func.__name__, func.__module__, func.job_label = name, 'common.fake', f'Job {name}'
+        return SimpleNamespace(func=func, trigger=IntervalTrigger(minutes=period))
+
+    def _run(self, key, ago_minutes, failed=False, error=''):
+        from common.models import JobRun
+        return JobRun.objects.create(job=key, label=key, started_at=self.now - timedelta(minutes=ago_minutes), duration=0,
+                                     failed=failed, error=error)
+
+    def _problems(self, jobs):
+        with patch.object(self.job_log, 'scheduled_jobs', return_value=jobs):
+            return {p.key: p for p in self.health.check_jobs(self.now)}
+
+    def test_a_job_is_late_after_two_periods_and_the_margin(self):
+        job = self._job('slow', 30)
+        self._run('common.slow', 60)
+        self.assertEqual(self._problems([job]), {})
+        self._run('common.slow', 75)  # older: the latest run still counts
+        self.assertEqual(self._problems([job]), {})
+        from common.models import JobRun
+        JobRun.objects.all().delete()
+        self._run('common.slow', 80)
+        problem = self._problems([job])['job_late:common.slow']
+        self.assertIn('No run for 80 min', problem.detail)
+        self.assertIn('every 30 min', problem.detail)
+
+    def test_the_period_of_the_triggers_the_scheduler_really_uses(self):
+        import tzlocal
+        from apscheduler.triggers.cron import CronTrigger
+        tz = tzlocal.get_localzone()
+        cron = lambda **kw: self.health._period(CronTrigger(timezone=tz, **kw), self.now)
+        self.assertEqual(cron(minute='11-59/30'), timedelta(minutes=30))
+        self.assertEqual(cron(hour='*/6'), timedelta(hours=6))
+        self.assertEqual(cron(day_of_week='mon', hour=6, minute=0), timedelta(days=7))
+
+    def test_a_restart_does_not_make_a_job_late(self):
+        job = self._job('slow', 30)
+        self._run('common.slow', 600)
+        with patch.object(self.health, 'STARTED', self.now - timedelta(minutes=5)):
+            self.assertEqual(self._problems([job]), {})
+
+    def test_a_job_that_is_running_or_not_tracked_is_not_late(self):
+        job = self._job('slow', 30)
+        self._run('common.slow', 600)
+        with patch.object(self.job_log, 'running_jobs', return_value={'common.slow': self.now}):
+            self.assertEqual(self._problems([job]), {})
+        del job.func.job_label
+        self.assertEqual(self._problems([job]), {})
+
+    def test_three_failed_runs_in_a_row_are_a_problem_and_two_are_not(self):
+        job = self._job('bad', 30)
+        self._run('common.bad', 10, failed=True, error='ValueError: boom')
+        self._run('common.bad', 40, failed=True)
+        self.assertNotIn('job_failing:common.bad', self._problems([job]))
+        self._run('common.bad', 70, failed=True)
+        problem = self._problems([job])['job_failing:common.bad']
+        self.assertIn('boom', problem.detail)
+        self._run('common.bad', 1)  # the last one went well
+        self.assertNotIn('job_failing:common.bad', self._problems([job]))
+
+    def _events(self, connector, n, ok=False, kind='notification', message='failed (timeout)', minutes=5):
+        from connectors.models import ConnectorEvent
+        for i in range(n):
+            ConnectorEvent.objects.create(connector_id=connector, kind=kind, ok=ok, message=message,
+                                          created_at=self.now - timedelta(minutes=minutes + i))
+
+    def test_a_connector_that_fails_three_times_in_a_row(self):
+        self._events('slack', 3)
+        problems = self.health.check_connectors(self.now)
+        self.assertEqual([p.key for p in problems], ['connector_failing:slack'])
+        self.assertEqual(problems[0].connector, 'slack')
+
+    def test_a_skipped_or_old_or_paused_connector_is_not_a_problem(self):
+        self._events('thehive', 3, message='skipped (a TheHive case exists)')
+        self._events('citadel', 3, minutes=60 * 30)
+        self._events('smtp', 3)
+        with patch('connectors.core.is_paused', side_effect=lambda cid: cid == 'smtp'):
+            self.assertEqual(self.health.check_connectors(self.now), [])
+
+    def test_two_failures_and_a_success_are_not_a_streak(self):
+        self._events('slack', 2)
+        self._events('slack', 1, ok=True, minutes=30)
+        self.assertEqual(self.health.check_connectors(self.now), [])
+
+    def test_no_ai_answers_when_the_last_three_calls_failed(self):
+        self._events('openai', 2, kind='ai', message='ConnectionError')
+        self.assertEqual(self.health.check_ai(self.now), [])
+        self._events('anthropic', 1, kind='ai', message='ConnectionError', minutes=20)
+        self.assertEqual([p.key for p in self.health.check_ai(self.now)], ['ai_unavailable'])
+        self._events('ollama', 1, ok=True, kind='ai', minutes=1)
+        self.assertEqual(self.health.check_ai(self.now), [])
+
+    def _problem(self, key='job_late:common.x', connector=None):
+        return self.health.Problem(key, 'job_late', 'X is late', 'No run for 3 h', connector)
+
+    def _open(self, problems, ran=('jobs', 'connectors', 'ai')):
+        """Two red checks in a row, ten minutes apart: the second one opens the problem."""
+        self._reconcile(problems, minutes=-10, ran=ran)
+        return self._reconcile(problems, ran=ran)
+
+    def _reconcile(self, problems, minutes=0, ran=('jobs', 'connectors', 'ai')):
+        now = self.now + timedelta(minutes=minutes)
+        return self.health.reconcile({p.key: p for p in problems}, set(ran), now)
+
+    def test_a_problem_opens_once_in_the_bell_then_is_only_refreshed(self):
+        from common.models import PendingAction
+        new, reminded, recovered = self._open([self._problem()])
+        self.assertEqual((len(new), reminded, recovered), (1, [], []))
+        action = PendingAction.objects.get()
+        self.assertEqual((action.action_type, action.status, action.metadata['key']), ('health_issue', 'pending', 'job_late:common.x'))
+        new, reminded, _ = self._reconcile([self._problem()], minutes=10)
+        self.assertEqual((new, reminded), ([], []))
+        self.assertEqual(PendingAction.objects.count(), 1)
+
+    def test_a_single_red_check_opens_nothing(self):
+        from common.models import PendingAction
+        new, reminded, recovered = self._reconcile([self._problem()])
+        self.assertEqual((new, reminded, recovered), ([], [], []))
+        self.assertFalse(PendingAction.objects.exists())
+
+    def test_the_second_red_check_in_a_row_opens_it(self):
+        from common.models import PendingAction
+        self._reconcile([self._problem()])
+        new = self._reconcile([self._problem()], minutes=10)[0]
+        self.assertEqual([n['title'] for n in new], ['X is late'])
+        self.assertEqual(PendingAction.objects.count(), 1)
+
+    def test_a_green_check_between_two_red_ones_starts_the_count_again(self):
+        from common.models import PendingAction
+        self._reconcile([self._problem()])
+        self._reconcile([], minutes=10)
+        self.assertEqual(self._reconcile([self._problem()], minutes=20)[0], [])
+        self.assertFalse(PendingAction.objects.exists())
+
+    def test_a_check_that_did_not_run_keeps_the_count(self):
+        self._reconcile([self._problem()])
+        self._reconcile([], minutes=10, ran=('connectors', 'ai'))
+        self.assertEqual(len(self._reconcile([self._problem()], minutes=20)[0]), 1)
+
+    def test_every_kind_of_problem_waits_for_two_red_checks(self):
+        for kind, check in self.health._CHECK_OF_KIND.items():
+            with self.subTest(kind=kind):
+                problem = self.health.Problem(f'{kind}:x', kind, 'T', 'D')
+                self.assertEqual(self._reconcile([problem], ran=(check,))[0], [])
+
+    def test_it_is_repeated_after_twenty_four_hours_while_it_lasts(self):
+        self._open([self._problem()])
+        self.assertEqual(self._reconcile([self._problem()], minutes=23 * 60)[1], [])
+        reminded = self._reconcile([self._problem()], minutes=25 * 60)[1]
+        self.assertEqual([r['title'] for r in reminded], ['X is late'])
+        self.assertEqual(self._reconcile([self._problem()], minutes=26 * 60)[1], [])  # and then the clock starts again
+
+    def test_it_is_resolved_after_two_green_checks_and_says_so(self):
+        from common.models import PendingAction
+        self._open([self._problem()])
+        self.assertEqual(self._reconcile([], minutes=10)[2], [])
+        self.assertEqual(PendingAction.objects.get().status, 'pending')
+        recovered = self._reconcile([], minutes=20)[2]
+        self.assertEqual([r['title'] for r in recovered], ['X is late'])
+        action = PendingAction.objects.get()
+        self.assertEqual((action.status, action.resolved_by), ('approved', None))
+        self.assertIsNotNone(action.resolved_at)
+
+    def test_a_green_check_in_between_starts_the_count_again(self):
+        self._open([self._problem()])
+        self._reconcile([], minutes=10)
+        self._reconcile([self._problem()], minutes=20)
+        self.assertEqual(self._reconcile([], minutes=30)[2], [])
+
+    def test_a_check_that_did_not_run_resolves_nothing(self):
+        self._open([self._problem()])
+        for minutes in (10, 20, 30):
+            self.assertEqual(self._reconcile([], minutes=minutes, ran=('connectors', 'ai'))[2], [])
+
+    def test_a_problem_acknowledged_in_the_bell_stays_quiet_for_a_day(self):
+        from common.models import PendingAction
+        self._open([self._problem()])
+        PendingAction.objects.update(status='approved', resolved_at=self.now,
+                                     resolved_by=User.objects.create_user('admin1', password='x'))
+        self.assertEqual(self._reconcile([self._problem()], minutes=60)[0], [])
+        self._reconcile([self._problem()], minutes=25 * 60 - 10)
+        self.assertEqual(len(self._reconcile([self._problem()], minutes=25 * 60)[0]), 1)
+
+    def _channels(self, enabled=('slack', 'citadel', 'email'), paused=()):
+        slack = self.enterContext(patch('common.utils.send_slack_messages.send_slack_message'))
+        citadel = self.enterContext(patch('common.utils.send_citadel_messages.send_citadel_message'))
+        email = self.enterContext(patch('common.utils.send_email_notifications.send_email_notifications'))
+        self.enterContext(patch('connectors.core.get_slack_config', return_value={'token': 't', 'channel': 'C1'}))
+        self.enterContext(patch('connectors.core.get_citadel_config', return_value={'url': 'https://c', 'token': 't', 'room_id': '!r'}))
+        self.enterContext(patch('connectors.notifications.is_enabled', side_effect=lambda t, c: c in enabled and c not in paused))
+        return slack, citadel, email
+
+    def _admin(self, name, email, health=True, superuser=True):
+        from accounts.models import UserProfile
+        user = User.objects.create_user(name, email=email, password='x', is_superuser=superuser)
+        UserProfile.objects.update_or_create(user=user, defaults={'preferences': {'health': {'email': health}}})
+        return user
+
+    def test_one_grouped_message_per_channel(self):
+        slack, citadel, email = self._channels()
+        self._admin('root1', 'root1@example.com')
+        items = [{'title': f'Job {i} is late', 'detail': 'No run for 3 h', 'connector': None} for i in range(3)]
+        self.assertTrue(self.health.notify(items, [], []))
+        slack.assert_called_once()
+        citadel.assert_called_once()
+        email.assert_called_once()
+        text = slack.call_args[0][0]
+        self.assertIn('3 new', text)
+        self.assertEqual(text.count('•'), 3)
+
+    def test_a_problem_about_a_connector_does_not_travel_through_it(self):
+        slack, citadel, email = self._channels()
+        self._admin('root1', 'root1@example.com')
+        about_slack = {'title': 'Slack keeps failing', 'detail': 'failed (x)', 'connector': 'slack'}
+        other = {'title': 'Job is late', 'detail': 'No run', 'connector': None}
+        self.health.notify([about_slack, other], [], [])
+        self.assertNotIn('Slack keeps failing', slack.call_args[0][0])
+        self.assertIn('Job is late', slack.call_args[0][0])
+        self.assertIn('Slack keeps failing', citadel.call_args.kwargs['content']['formatted_body'])
+        self.health.notify([about_slack], [], [])  # nothing else to say: Slack stays silent
+        self.assertEqual(slack.call_count, 1)
+
+    def test_the_email_connector_is_not_used_for_its_own_problem(self):
+        slack, citadel, email = self._channels()
+        self._admin('root1', 'root1@example.com')
+        self.health.notify([{'title': 'SMTP keeps failing', 'detail': 'failed', 'connector': 'smtp'}], [], [])
+        email.assert_not_called()
+        slack.assert_called_once()
+
+    def test_a_paused_or_unwanted_channel_gets_nothing(self):
+        slack, citadel, email = self._channels(enabled=('slack', 'email'), paused=('slack',))
+        self._admin('root1', 'root1@example.com')
+        self.health.notify([{'title': 'T', 'detail': 'D', 'connector': None}], [], [])
+        slack.assert_not_called()
+        citadel.assert_not_called()
+        email.assert_called_once()
+
+    def test_the_email_goes_to_the_superusers_who_asked_and_have_an_address(self):
+        slack, citadel, email = self._channels(enabled=('email',))
+        self._admin('root1', 'root1@example.com')
+        self._admin('root2', 'root2@example.com', health=False)
+        self._admin('root3', '')
+        self._admin('analyst', 'analyst@example.com', superuser=False)
+        self.health.notify([{'title': 'T', 'detail': 'D', 'connector': None}], [], [])
+        self.assertEqual(email.call_args[0][2], ['root1@example.com'])
+
+    def test_what_a_problem_says_is_escaped_for_each_channel(self):
+        slack, citadel, email = self._channels()
+        self._admin('root1', 'root1@example.com')
+        item = {'title': 'Job <b>x</b> & co', 'detail': 'failed (<script>)', 'connector': None}
+        self.health.notify([item], [], [])
+        self.assertIn('&lt;b&gt;x&lt;/b&gt; &amp; co', slack.call_args[0][0])
+        self.assertIn('&lt;script&gt;', citadel.call_args.kwargs['content']['formatted_body'])
+        self.assertNotIn('<script>', email.call_args[0][1])
+
+    @override_settings(WATCHER_URL='https://watcher.example.com/')
+    def test_the_message_has_the_recovered_part_and_every_link_leads_to_watcher(self):
+        slack, citadel, email = self._channels()
+        self._admin('root1', 'root1@example.com')
+        self.health.notify([], [], [{'title': 'Job is late', 'detail': '', 'connector': None}])
+        self.assertIn('1 recovered', slack.call_args[0][0])
+        hrefs = re.findall(r"href='([^']+)'", citadel.call_args.kwargs['content']['formatted_body']) + \
+            re.findall(r'href="([^"]+)"', email.call_args[0][1])
+        links = [h for h in hrefs if 'github.com' not in h]  # the footer of every e-mail
+        self.assertEqual(len(links), 2)
+        for href in links:
+            self.assertTrue(href.startswith('https://watcher.example.com'), href)
+
+    @override_settings(WATCHER_URL='https://watcher.example.com/')
+    def test_the_job_sends_nothing_when_every_channel_is_off(self):
+        from common.models import PendingAction
+        slack = self.enterContext(patch('common.utils.send_slack_messages.send_slack_message'))
+        email = self.enterContext(patch('common.utils.send_email_notifications.send_email_notifications'))
+        self._events('slack', 3)
+        with patch.object(self.job_log, 'scheduled_jobs', return_value=[]), patch.object(self.health, 'CHECKS', self.health.CHECKS[:3]):
+            self.health.run_health_checks(self.now)
+            self.health.run_health_checks(self.now)
+        self.assertEqual(PendingAction.objects.filter(action_type='health_issue').count(), 1)  # still in the bell
+        slack.assert_not_called()
+        email.assert_not_called()
+
+    def test_a_check_that_breaks_does_not_stop_the_others(self):
+        broken = lambda now: 1 / 0
+        with patch.object(self.health, 'CHECKS', (('jobs', broken), ('ai', self.health.check_ai))):
+            problems, ran = self.health.collect(self.now)
+        self.assertEqual((problems, ran), ({}, {'ai'}))
+
+    def _certstream(self, last=None, paused=False):
+        from dns_finder import certstream_client
+        self.enterContext(patch.object(certstream_client, 'last_certificate_at', last))
+        self.enterContext(patch('connectors.core.is_paused', side_effect=lambda cid: paused and cid == 'certstream'))
+
+    def test_certstream_silent_for_fifteen_minutes_is_a_problem(self):
+        self._certstream(last=self.now - timedelta(minutes=14))
+        self.assertEqual(self.health.check_certstream(self.now), [])
+        self._certstream(last=self.now - timedelta(minutes=16))
+        problem = self.health.check_certstream(self.now)[0]
+        self.assertEqual(problem.key, 'certstream_silent')
+        self.assertIn('16 min', problem.detail)
+
+    def test_certstream_gets_a_grace_after_a_restart_for_the_listener_to_start(self):
+        self._certstream(last=None)
+        with patch.object(self.health, 'STARTED', self.now - timedelta(minutes=60)):
+            self.assertEqual(self.health.check_certstream(self.now), [])
+        with patch.object(self.health, 'STARTED', self.now - timedelta(minutes=85)):
+            self.assertEqual(len(self.health.check_certstream(self.now)), 1)
+
+    def test_a_certificate_from_before_the_restart_does_not_count(self):
+        self._certstream(last=self.now - timedelta(days=11))
+        with patch.object(self.health, 'STARTED', self.now - timedelta(minutes=3)):
+            self.assertEqual(self.health.check_certstream(self.now), [])
+
+    def test_a_job_slower_than_its_interval_is_not_late(self):
+        job = self._job('slow', 15)
+        self._run('common.slow', 85)  # started 85 min ago and ran for 80 min: it ended 5 min ago
+        from common.models import JobRun
+        JobRun.objects.update(duration=80 * 60)
+        self.assertEqual(self._problems([job]), {})
+        JobRun.objects.update(duration=10 * 60)  # ended 75 min ago: now it is late
+        self.assertIn('job_late:common.slow', self._problems([job]))
+
+    def test_certstream_that_never_spoke_counts_from_the_start_and_a_pause_is_no_problem(self):
+        self._certstream(last=None)
+        self.assertEqual(len(self.health.check_certstream(self.now)), 1)  # started 10 days ago, nothing since
+        with patch.object(self.health, 'STARTED', self.now - timedelta(minutes=3)):
+            self.assertEqual(self.health.check_certstream(self.now), [])
+        self._certstream(last=None, paused=True)
+        self.assertEqual(self.health.check_certstream(self.now), [])
+
+    def _runs(self, key, counts_list):
+        from common.models import JobRun
+        for i, counts in enumerate(counts_list):
+            JobRun.objects.create(job=key, label=key, started_at=self.now - timedelta(hours=i), duration=1, counts=counts)
+
+    def test_rdap_that_answers_nothing_three_runs_in_a_row(self):
+        key = self.health.RDAP_JOBS[0][0]
+        self._runs(key, [{'errors': 4}, {'errors': 2}, {'errors': 9}])
+        self.assertEqual([p.key for p in self.health.check_rdap(self.now)], [f'rdap_failing:{key}'])
+
+    def test_rdap_with_one_answer_or_too_few_runs_is_fine(self):
+        key, other = self.health.RDAP_JOBS[0][0], self.health.RDAP_JOBS[1][0]
+        self._runs(key, [{'errors': 4}, {'errors': 2, 'via_rdap': 1}, {'errors': 9}])
+        self._runs(other, [{'errors': 4}, {'errors': 2}])
+        self.assertEqual(self.health.check_rdap(self.now), [])
+
+    def test_no_new_article_for_a_day_is_a_problem(self):
+        from threats_watcher.models import PostUrl, Source
+        self.assertEqual(self.health.check_rss(self.now), [])  # no source: nothing to wait for
+        Source.objects.create(url='https://feed1.example/rss')
+        Source.objects.create(url='https://feed2.example/rss', failing_since=self.now - timedelta(days=2))
+        PostUrl.objects.create(url='https://feed1.example/a', created_at=self.now - timedelta(hours=23))
+        self.assertEqual(self.health.check_rss(self.now), [])
+        PostUrl.objects.update(created_at=self.now - timedelta(hours=30))
+        problem = self.health.check_rss(self.now)[0]
+        self.assertEqual(problem.key, 'rss_stalled')
+        self.assertIn('1 of 2 sources are failing', problem.detail)
+
+    def test_a_restart_does_not_make_the_rss_silent(self):
+        from threats_watcher.models import Source
+        Source.objects.create(url='https://feed1.example/rss')
+        with patch.object(self.health, 'STARTED', self.now - timedelta(hours=2)):
+            self.assertEqual(self.health.check_rss(self.now), [])
+
+    def test_the_dangling_recheck_that_never_catches_up(self):
+        self._runs(self.health.DANGLING_JOB, [{'left_for_next_run': 40}, {'left_for_next_run': 35}, {'left_for_next_run': 30}])
+        self.assertEqual([p.key for p in self.health.check_dangling(self.now)], ['dangling_backlog'])
+
+    def test_the_dangling_recheck_that_catches_up_or_finishes_is_fine(self):
+        from common.models import JobRun
+        self._runs(self.health.DANGLING_JOB, [{'left_for_next_run': 10}, {'left_for_next_run': 20}, {'left_for_next_run': 30}])
+        self.assertEqual(self.health.check_dangling(self.now), [])
+        JobRun.objects.all().delete()
+        self._runs(self.health.DANGLING_JOB, [{'left_for_next_run': 0}, {'left_for_next_run': 20}, {'left_for_next_run': 30}])
+        self.assertEqual(self.health.check_dangling(self.now), [])
+
+    def test_every_kind_of_problem_has_the_check_that_resolves_it(self):
+        names = {name for name, _ in self.health.CHECKS}
+        self.assertEqual(set(self.health._CHECK_OF_KIND.values()), names)
+
+    def test_the_new_problems_resolve_after_two_green_checks(self):
+        from common.models import PendingAction
+        problem = self.health.Problem('certstream_silent', 'certstream_silent', 'CertStream sends nothing', 'x')
+        self._open([problem], ran=('certstream',))
+        self._reconcile([], minutes=10, ran=('certstream',))
+        self._reconcile([], minutes=20, ran=('certstream',))
+        self.assertEqual(PendingAction.objects.get().status, 'approved')
+
+    def test_the_test_for_the_listener_records_the_last_certificate(self):
+        from dns_finder import certstream_client
+        client = certstream_client.CertStreamClient(url='ws://127.0.0.1:1/')
+        with patch.object(certstream_client, 'last_certificate_at', None):
+            client._on_message(None, '{"message_type": "heartbeat"}')
+            self.assertIsNone(certstream_client.last_certificate_at)
+            client._on_message(None, '{"message_type": "certificate_update", "data": {}}')
+            self.assertLess(timezone.now() - certstream_client.last_certificate_at, timedelta(seconds=5))
+
+    def test_the_health_point_of_docker(self):
+        from common.models import PendingAction
+        with patch.object(self.job_log, 'schedulers_running', return_value=True):
+            response = self.client.get('/api/common/health/')
+            self.assertEqual((response.status_code, response.json()), (200, {'status': 'ok', 'problems': 0}))
+            PendingAction.objects.create(action_type='health_issue', title='T', description='D', metadata={'key': 'k'})
+            self.assertEqual(self.client.get('/api/common/health/').json(), {'status': 'degraded', 'problems': 1})
+        with patch.object(self.job_log, 'schedulers_running', return_value=False):
+            response = self.client.get('/api/common/health/')
+            self.assertEqual((response.status_code, response.json()['status']), (503, 'down'))
+
+    def test_the_health_point_gives_no_detail_and_needs_no_login(self):
+        from common.models import PendingAction
+        PendingAction.objects.create(action_type='health_issue', title='Secret job is late', description='D', metadata={'key': 'k'})
+        with patch.object(self.job_log, 'schedulers_running', return_value=True):
+            response = self.client.get('/api/common/health/')
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('Secret', response.content.decode())
+
+    def test_the_job_is_scheduled_every_ten_minutes_once_at_a_time(self):
+        from apscheduler.schedulers.background import BackgroundScheduler
+        from common import core as common_core
+        added = []
+        with patch.object(BackgroundScheduler, 'add_job', lambda self, *a, **k: added.append((a, k))), \
+                patch.object(BackgroundScheduler, 'start'):
+            common_core.start_scheduler()
+        job = next(k for a, k in added if k.get('id') == 'health_check_job')
+        self.assertEqual((job['minute'], job['max_instances']), ('*/10', 1))

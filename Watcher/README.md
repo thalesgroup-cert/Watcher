@@ -508,7 +508,7 @@ To add a subscriber, follow these steps:
 
 Make sure to configure the necessary settings for each channel in your `.env` file.
 
-The weekly report and breaking news have dedicated layouts for each channel: colored attachments in Slack, formatted HTML in Citadel, and a clean HTML version for emails. Summaries regenerated manually from the interface never send notifications.
+The weekly report and breaking news have dedicated layouts for each channel: colored attachments in Slack, formatted HTML in Citadel, and a clean HTML version for emails. Summaries regenerated manually from the interface never send notifications. On Slack and Citadel every message stays short: its title is the link to the object in Watcher (a trendy word by its id, an alert, a site, a page), with no date line and no "Open in Watcher" link under it; a defanged domain is never a link, and a CVE of a summary is a link only when Watcher knows it. The e-mail keeps its date and its button.
 
 ### Configure your Email notifications
 
@@ -699,7 +699,8 @@ From the **Website Monitoring** module:
 
 Watcher automatically monitors RDAP changes for legitimate domains:
 - **Registrar changes**: Alerts when domain ownership transfers
-- **Expiry date updates**: Notifications 30/15/7 days before expiration
+- **Expiry date updates**: one notification per expiry date, when it is 30 days away or less (a date the registry gave lately); a renewal re-arms it
+- **Expired domains** (`legitimate_domain_expired`, off by default, on Slack, Citadel, e-mail and TheHive): from the day after the expiry date and for 30 days, each pass of the registry check (every 30 minutes) decides: a new date means no alert; a domain still registered in a grace, redemption or pending-delete status is *Expired, not renewed* (severity 2); a domain the registry no longer knows, twice in a row, is *Domain available, can be registered by anyone* (severity 3); a date passed for 7 days or more with the registry saying only `active` is *Expiry date passed, renewal not confirmed* (severity 1). An unreachable or unsure registry sends nothing and is asked again. Each level goes out once per expiry date (so at most three alerts, in rising order), at most 5 per pass, and a domain expired for more than 30 days is not alerted
 - **Status changes**: Tracks available/disabled/registered transitions
 
 Expiring domains and certificates are counted at the top of `/#/legitimate_domains` (a click filters the list) and on the Overview.
@@ -716,6 +717,11 @@ To compare a stored expiry date with what the registries say now (nothing is wri
 
     docker compose exec watcher python manage.py check_expiry_dates <domain>
 
+
+## Bulk add and bulk actions
+
+- **Add many items at once.** The add windows have a *One item per line* toggle, and accept a `.txt` or `.csv` file. A **Preview** shows what would happen without writing anything, then the summary lists each item as created, skipped or in error. **Undo this import** removes what the import created.
+- **Act on several rows.** Tick rows in any table to edit, delete or export them in one go: to Legitimate Domains (the exported sites leave Website Monitoring and appear in the legitimate list), or to MISP.
 
 ## API Key Creation & Management
 
@@ -1181,7 +1187,14 @@ In fact, if you are using an outdated MISP instance, the client API version will
 - Give the **domains** and the **keywords** of your organisation (**Monitored domains** and **Keywords** tabs).
 - Watcher tries the look-alikes of each domain (dnstwist permutations, every two hours) and listens to the **Certificate Transparency** stream for new certificates that contain one of your keywords.
 - Each look-alike that exists is a **threat**: open it to see why it was found, its DNS records and its history, set its status, and send it to MISP or TheHive.
-- A **dangling DNS** check and a **subdomain takeover** check report the names of your domains that point to a service nobody owns anymore.
+- A **dangling DNS** check and a **subdomain takeover** check report the names of your domains that point to a service nobody owns anymore. Every name of the CNAME chain is matched against known providers. An alert is **confirmed** when the provider's 'not claimed' page is found, or when the target is gone where it can be claimed, and **suspected** on a weak sign. A probe that cannot tell changes nothing. The alert shows how exploitable the provider is. The re-check runs every 6 hours and can be tuned in `.env`:
+
+```bash
+DANGLING_PROBE_PROXY=env              # env, direct or a proxy URL
+DANGLING_DNS_RESOLVERS=               # comma separated, empty for the system resolver
+DANGLING_PENDING_RECHECK_HOURS=24     # hours before a pending name without CNAME is checked again
+DANGLING_RECHECK_MAX_MINUTES=300      # a run stops after this many minutes
+```
 
 ## Data Leak
 
@@ -1189,9 +1202,10 @@ In fact, if you are using an outdated MISP instance, the client API version will
     <img alt="Data Leak" src="static/data-leak-detection.gif" width="90%">
 </p>
 
-**Data Leak** searches the paste sites and the code registries (Pastebin, GitHub, GitLab, Bitbucket, npm, StackOverflow...) for the **patterns** you give it: a domain, an internal name, a regular expression.
+**Data Leak** searches the paste sites and the code registries (Pastebin, StackOverflow, GitHub, GitLab, Bitbucket, APKMirror, npm...) for the **patterns** you give it: a domain, an internal name, a regular expression.
 
 - Each page that matches becomes an **alert**: open it to read where it was found, take a **screenshot** of it (a leaked page is often deleted afterwards) and archive it once it is handled.
+- To use the **Pastebin** scraping API you need a Pastebin pro account, and Watcher's public IP must be whitelisted (see [Pastebin scraping API](https://pastebin.com/doc_scraping_api)).
 - The search runs every five minutes through SearxNG; the alerts go to the channels set in [Notifications](#connectors).
 
 ## Remove & Add to Blocklist
@@ -1285,6 +1299,7 @@ For each page you give the address, a name, the share of the text that has to ch
 - Watcher extracts the text of the page and leaves out scripts, menus, footers, forms, hidden elements, **dates, hours and counters** ("3 hours ago", "1,204 views"), so that what changes by itself does not count.
 - The first check keeps a first version and notifies nothing. Each later check that finds a different text keeps a new **version** (50 by default, the oldest are deleted); a change at least as big as the threshold is notified.
 - A page opens in a drawer with its versions and a **diff** between any two of them (added lines in green, removed lines in red). *Check now* runs a check at once.
+- The monitoring of suspicious domains (Website Monitoring > Websites) follows the IP addresses, the mail (MX) records and the content of each domain, and spots a change of content with [TLSH](https://github.com/trendmicro/tlsh) fuzzy hashing; a precise page below follows its text instead.
 - Only public `http(s)` addresses are visited: private, loopback and link-local addresses are refused, and so is a redirect that leads to one.
 
 The notification **Monitored page change** goes to Slack, Citadel and e-mail (the Website Monitoring subscribers who ticked *E-mail*) and shows a few shortened lines of the change. It is **off until a superuser switches it on** in **Connectors > Notifications**.
@@ -1346,6 +1361,8 @@ A dedicated `/connectors` page (**superusers**; everyone else only sees their ow
 - **Test** runs a real connectivity check (an SMTP handshake, an authenticated API call...) using the values currently saved for that connector, and reports success or failure directly on its card.
 - **Two independent statuses** are shown per connector: **Configured** / **Incomplete** / **Disabled** reflects whether the required fields are filled in, while **Healthy** / **Unhealthy** / **Not tested yet** reflects the outcome of the last connectivity test. A connector can be fully configured and still unhealthy if the external service itself is unreachable.
 - **A scheduled job tests every connector automatically every Monday at 06:00.** A Pending Action alert is only queued for connectors marked **Configured** that fail - a connector nobody has set up yet is still tested (to keep its health badge current) but doesn't raise noise. Repeated failures for the same connector don't create duplicate alerts - the existing pending one has to be resolved first. Manually clicking **Test** never creates an alert; only the scheduled run does.
+- **Watcher watches itself every 10 minutes** (`health_check`, no network call): a job late by more than twice its period (plus 10 minutes) or failing 3 runs in a row, a connector whose last 3 calls failed, an AI that answers nothing, a CertStream listener that received no certificate for 15 minutes (unless the connector is paused), a RDAP job whose every lookup failed 3 runs in a row, no new article for 24 hours, and a Dangling DNS re-check that never catches up with its time budget. Each problem is one Pending Action (the bell), opened once, repeated every 24 hours while it lasts and resolved after 2 green checks. What is new, still open and recovered goes out as one message: Slack and Citadel through the **Watcher health problem** notification (off by default, and never through a paused connector), the e-mail to the superusers who ticked **E-mail me when Watcher itself has a problem** in the Administration card of their Profile (refused by the server to anyone else; a superuser without an e-mail address only sees the problems in the bell). A problem about a connector is never sent through that connector.
+- **Health point.** `GET /api/common/health/` answers `200` with `{"status": "ok"}` or `{"status": "degraded", "problems": N}` when a health problem is open, and `503` (`down`) when the database or the jobs of Watcher are gone. The point is public and gives a status and a count only, never the detail of a problem. It can serve as the health check of the `watcher` container.
 - Each connector shows its **plugin version** (e.g. `v1.0.0`) next to its category in the **Edit** window - a static, manually-maintained value for the connector definition itself, unrelated to the version of the external service it talks to.
 - **MySQL, LDAP, and OIDC/SSO are read-only/informational**: their configuration always comes from `settings.py` and can't be changed from this page. For LDAP and OIDC this isn't a UI limitation - Django builds its authentication backends from `settings.py` once, at process startup, so an override wouldn't take effect without a restart anyway.
 
@@ -1493,14 +1510,17 @@ Entity extraction is performed by the LLM as part of each summary. When no LLM i
     <img alt="The themes" src="static/themes.gif" width="90%">
 </p>
 
+The global search opens with <kbd>Ctrl</kbd>+<kbd>K</kbd>; the filters and the sort of every page are kept in the address, so a link shares a view.
+
 ### Themes
 
-Watcher offers **13 themes**, kept on your account and applied on every page. Open **User Profile > Appearance**:
+Watcher offers **14 themes**, kept on your account and applied on every page. Open **User Profile > Appearance**:
 
 - **Light**: Light, Paper, Sunrise, Clay Light.
-- **Dark**: Darkly (the default), Clay, Graphite, Midnight, Slate, High contrast, Cyber, The One, Metal.
+- **Dark**: Darkly (the default), Clay, Christmas, Graphite, Midnight, Slate, High contrast, Cyber, The One, Metal.
 
-The picker can be filtered by mode (light or dark) or by kind: standard, glass effects, high contrast, ambience. A badge says what sets a theme apart. Clay and Clay Light are glass panels over a backdrop; **Background effects** sets how much of it is shown (Full, Calm or Off).
+The picker can be filtered by mode (light or dark) or by kind: standard, glass effects, high contrast, ambience. A badge says what sets a theme apart.Clay, Clay Light and Christmas are glass panels over a backdrop; Christmas adds snow that falls over the page and on the cards, with a cap of snow on each card.; 
+**Background effects** sets how much of it is shown (Full, Calm or Off).
 
 ### Display
 
@@ -1789,6 +1809,75 @@ Then, follow the steps below:
     ```
 
     It answers on http://localhost:8000.
+
+## Architecture and credits
+
+```mermaid
+flowchart LR
+    subgraph SRC["External sources"]
+        RSS["RSS / CERT advisories"]
+        CVE["CVE, CISA KEV, EPSS & ransomware feeds"]
+        CT["Certificate Transparency"]
+        WEB["Paste sites & code registries"]
+        RSS ~~~ CVE ~~~ CT ~~~ WEB
+    end
+
+    subgraph HOST["Host server (Docker)"]
+        TRAEFIK["Traefik<br/>TLS reverse proxy"]
+        subgraph WATCHER["Watcher (Django)"]
+            UI["React UI / Django admin"]
+            API["Django REST API"]
+            JOBS["Scheduled jobs (APScheduler)<br/>Threats · CyberWatch · DNS Threats<br/>Data Leak · Website Monitoring"]
+            LLM["AI gateway (LiteLLM)"]
+            CONN["Connectors"]
+        end
+        CERTSTREAM["CertStream"]
+        SEARX["SearXNG"]
+        SHOTS["Screenshotter<br/>isolated headless browser"]
+        DB[("MySQL")]
+    end
+
+    AI["AI providers<br/>OpenAI · Anthropic · Gemini · Ollama"]
+
+    subgraph OUT["Outputs"]
+        HIVE["TheHive"]
+        MISP["MISP"]
+        CHAT["Slack / Citadel"]
+        MAIL["Email (SMTP)"]
+    end
+
+    ANALYST(["Analyst"]) --> TRAEFIK --> UI
+    UI <--> API
+    API <--> DB
+    JOBS <--> DB
+    RSS & CVE --> JOBS
+    CT --> CERTSTREAM --> JOBS
+    WEB --> SEARX --> JOBS
+    JOBS --> SHOTS
+    JOBS --> LLM --> AI
+    JOBS --> CONN
+    API --> CONN
+    CONN --> HIVE & MISP & CHAT & MAIL
+```
+
+Everything runs in one Django process, scheduler included: no Celery, no Redis.
+
+Watcher leverages open source tools and libraries:
+
+- [**LiteLLM**](https://github.com/BerriAI/litellm) - Unified gateway to the LLM providers powering threat intelligence summaries and entity extraction
+- [**llama.cpp**](https://github.com/ggml-org/llama.cpp) - Runs the small local model (Qwen2.5-0.5B) in its own container, used when no LLM provider answers
+- [**dslim/bert-base-NER**](https://huggingface.co/dslim/bert-base-NER) - Local Named Entity Recognition fallback for automatic IOC extraction
+- [**certstream**](https://github.com/CaliDog/certstream-python) - Certificate Transparency monitoring
+- [**dnstwist**](https://github.com/elceef/dnstwist) - Domain name permutation engine
+- [**SearxNG**](https://github.com/searxng/searxng) - Privacy-respecting metasearch engine
+- [**PyMISP**](https://github.com/MISP/PyMISP) - MISP threat intelligence platform integration
+- [**TLSH**](https://github.com/trendmicro/tlsh) - Fuzzy hashing for content similarity detection
+- [**mozilla-django-oidc**](https://github.com/mozilla/mozilla-django-oidc) - OpenID Connect authentication backend
+- [**drf-spectacular**](https://github.com/tfranzel/drf-spectacular) - OpenAPI 3 schema generation and Swagger UI
+- [**d3-geo**](https://d3js.org/d3-geo) and [**TopoJSON**](https://github.com/topojson/topojson-client) - World map and globe of the ransomware victims and of the sources
+- [**MUI (Material UI)**](https://mui.com/) - React component library for KPI cards and charts
+- [**DiceBear**](https://www.dicebear.com/) - Avatars of the profile. The "Fun Emoji" style is by [Davis Uche](https://www.instagram.com/davedirect3/), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- [**Playwright**](https://playwright.dev/) - Headless browser of the screenshotter, in its own isolated container
 
 ## Deploy a simple SMTP server to test the email notifications
 If you are working on a test environment and willing to have email alerts, here is a simple way to configure the SMTP settings to make it work.

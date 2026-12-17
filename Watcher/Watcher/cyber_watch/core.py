@@ -17,6 +17,7 @@ from .models import CVEAlert, RansomwareGroup, RansomwareVictim, WatchRule, Watc
 from common.core import retention_days, send_app_specific_notifications
 from django.db.models import Case, F, IntegerField, Q, When
 from common.utils import job_log
+from common.utils.text import shorten
 
 # Configure logger
 logger = logging.getLogger('watcher.cyber_watch')
@@ -264,6 +265,17 @@ def _match_keyword_against_fields(keyword, exceptions, fields):
     return False
 
 
+_FIELD_LABELS = {'victim_name': 'victim name', 'group_name': 'group', 'country': 'country', 'sector': 'sector',
+                 'cve_id': 'CVE ID', 'description': 'description', 'severity': 'severity'}
+
+
+def _where_found(keywords, fields):
+    """Where the keywords of a rule were found in an object, in words: "victim name, sector"."""
+    found = [label for name, label in _FIELD_LABELS.items()
+             if any(k.lower() in (fields.get(name) or '').lower() for k in keywords)]
+    return ', '.join(found)
+
+
 def _record_hit(rule, kind, object_id, keywords, display):
     """
     The hit of a rule on an object: one for all the keywords of the rule that matched it (a keyword that matches later is
@@ -309,6 +321,7 @@ def _check_watch_rules_for_cve(cve):
                         'rule_name': rule.name,
                         'cve_id': cve.cve_id,
                         'keyword': ', '.join(matched),
+                        'found_in': _where_found(matched, fields),
                         'severity': cve.severity or 'N/A',
                         **hit_facts(cve),
                     })
@@ -352,6 +365,7 @@ def _check_watch_rules_for_victim(victim):
                         'victim_name': victim.victim_name,
                         'group_name': fields['group_name'],
                         'keyword': ', '.join(matched),
+                        'found_in': _where_found(matched, fields),
                         'sector': victim.sector or 'N/A',
                         'country': victim.country or 'N/A',
                     })
@@ -471,7 +485,7 @@ def fetch_latest_cves():
                         'cve_id': obj.cve_id,
                         'severity': obj.severity or 'N/A',
                         'cvss_score': obj.cvss_score or 'N/A',
-                        'description': (obj.description or '')[:300],
+                        'description': shorten(obj.description),
                     })
                 except Exception as e:
                     logger.error(f"New CVE notification error: {e}")
@@ -646,7 +660,7 @@ def exploited_content(cve):
         'epss': epss_text(cve.epss),
         'fix_by': str(cve.kev_due) if cve.kev_due else 'N/A',
         'ransomware': 'Known to be used by ransomware groups' if cve.kev_ransomware else 'N/A',
-        'description': (cve.description or '')[:300],
+        'description': shorten(cve.description),
     }
 
 
@@ -856,7 +870,7 @@ def fetch_ransomware_data():
                 attacked_at=attacked_at,
                 defaults={
                     'country': v.get('country') or '',
-                    'sector': v.get('activity') or v.get('sector') or '',
+                    'sector': (v.get('activity') or v.get('sector') or '')[:150],
                     'url': v.get('url', ''),
                     'description': (v.get('description') or '')[:2000],
                     'domain': (v.get('domain') or '')[:255],
@@ -983,7 +997,7 @@ def fetch_ransomlook_data():
                 attacked_at=attacked_at,
                 defaults={
                     'country': v.get('country') or '',
-                    'sector': v.get('industry') or v.get('sector') or v.get('description') or '',
+                    'sector': (v.get('industry') or v.get('sector') or v.get('description') or '')[:150],
                     'url': v.get('url') or '',
                     'fetched_at': timezone.now(),
                 }

@@ -243,7 +243,11 @@ def _record_not_registered(site):
         expiry_check.record_check(site, 'subdomain', answered=False, prefix='domain_expiry')
         return
     before = site.domain_expiry_check
-    if before == 'vanished':
+    if before == 'vanished' and expiry_alerts.implausible_expiry(site.domain_expiry):
+        # "Not registered" with an expiry date of 2108: the registry contradicts itself. Nothing is announced; the next pass asks again.
+        job_log.job_count('contradicted')
+        logger.warning(f"The registry says {site.domain_name} is not registered, but its expiry date is {site.domain_expiry}: not announced")
+    elif before == 'vanished':
         expiry_check.record_check(site, 'not_registered', prefix='domain_expiry')
         job_log.job_count('became_available')
         logger.warning(f"{site.domain_name} is no longer registered: the registry said so twice in a row")
@@ -1199,6 +1203,13 @@ def compile_ignore_patterns(source):
     return patterns
 
 
+# A line of the text is a block of the page: an inline tag (a link, bold text) does not cut it
+_BLOCK_TAGS = ('address', 'article', 'aside', 'blockquote', 'body', 'caption', 'dd', 'details', 'dialog', 'div', 'dl', 'dt',
+               'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr',
+               'html', 'li', 'main', 'nav', 'ol', 'option', 'p', 'pre', 'section', 'summary', 'table', 'tbody', 'td',
+               'tfoot', 'th', 'thead', 'tr', 'ul')
+
+
 def extract_page_text(body, css_selector='', ignore_patterns=''):
     """
     The text of a page, one line per block, without what changes by itself.
@@ -1221,9 +1232,15 @@ def extract_page_text(body, css_selector='', ignore_patterns=''):
     for tag in root.find_all(attrs={'hidden': True}):
         tag.decompose()
 
+    for tag in root.find_all('br'):
+        tag.replace_with('\n')
+    for tag in root.find_all(_BLOCK_TAGS):
+        tag.insert_before('\n')
+        tag.insert_after('\n')
+
     patterns = _NOISE + compile_patterns_quietly(ignore_patterns)
     lines = []
-    for raw in root.get_text('\n').splitlines():
+    for raw in root.get_text().splitlines():
         line = ' '.join(raw.split())
         for pattern in patterns:
             line = pattern.sub('', line)
@@ -1346,6 +1363,10 @@ def check_page(page):
     previous = page.versions.first()
     if previous and previous.content_hash == content_hash:
         return None
+    if previous and re.sub(r'\s+', '', previous.text) == re.sub(r'\s+', '', text):
+        # Same words, cut into lines another way (the text of a page used to be cut at every tag): not a change
+        PageVersion.objects.filter(pk=previous.pk).update(text=text, content_hash=content_hash, size=len(text))
+        return None
 
     ratio, added, removed = compare_texts(previous.text, text) if previous else (None, [], [])
     version = PageVersion.objects.create(page=page, text=text, content_hash=content_hash, size=len(text),
@@ -1432,6 +1453,7 @@ def _page_context(page, version, summary, channel):
         'added_lines': summary['added'], 'removed_lines': summary['removed'],
         'more_added': summary['more_added'], 'more_removed': summary['more_removed'],
         'details_url': getattr(settings, 'WATCHER_URL', '') + get_type(PAGE_NOTIFICATION).url_suffix,
+        'object_url': f"{settings.WATCHER_URL.rstrip('/')}/#/website_monitoring?tab=pages&webpage={page.pk}",
     }
 
 

@@ -33,17 +33,20 @@ def _dns_alert(status='confirmed'):
 
 
 def threats_watcher():
-    return {'words_list': 'ransomware\nphishing kit', 'details_url': URL + '#/', 'app_name': 'threats_watcher'}
+    words = [{'name': 'ransomware', 'occurrences': 6, 'url': URL + '#/threats_watcher?word=11'},
+             {'name': 'phishing kit', 'occurrences': 3, 'url': URL + '#/threats_watcher?word=12'}]
+    return {'words_list': 'ransomware\nphishing kit', 'words': words, 'details_url': URL + '#/', 'app_name': 'threats_watcher'}
 
 
 def threats_watcher_weeklysummary():
-    return {'summary_text': SUMMARY, 'details_url': URL + '#/', 'app_name': 'threats_watcher'}
+    return {'summary_text': SUMMARY, 'details_url': URL + '#/threats_watcher?read=weekly', 'app_name': 'threats_watcher'}
 
 
 def threats_watcher_breakingnews():
     return {
         'keyword': 'ransomware', 'occurrences': 12, 'summary_text': SUMMARY,
-        'details_url': URL + '#/', 'app_name': 'threats_watcher',
+        'word_url': URL + '#/threats_watcher?word=11',
+        'details_url': URL + '#/threats_watcher?read=breaking', 'app_name': 'threats_watcher',
     }
 
 
@@ -55,7 +58,13 @@ def data_leak():
 
 
 def data_leak_group():
-    return {'alerts_number': 5, 'keyword': 'example.com', 'details_url': URL + '#data_leak', 'app_name': 'data_leak_group'}
+    return {
+        'alerts_number': 5, 'keyword': 'example.com', 'details_url': URL + '#/data_leak', 'app_name': 'data_leak_group',
+        'breakdown': 'pastebin[.]example 3 · code[.]example 2',
+        'items': [{'label': '#41', 'url': URL + '#/data_leak?alert=41', 'detail': 'hxxps://pastebin[.]example/abc123'},
+                  {'label': '#42', 'url': URL + '#/data_leak?alert=42', 'detail': 'hxxps://code[.]example/repo/file'},
+                  {'label': '#43', 'url': URL + '#/data_leak?alert=43', 'detail': 'hxxps://pastebin[.]example/def456'}],
+    }
 
 
 def website_monitoring():
@@ -71,6 +80,7 @@ def website_monitoring():
         'new_mail_A_record_ip': '203.0.113.20', 'old_mail_A_record_ip': '198.51.100.20',
         'new_server_banner': 'nginx/1.27.1', 'old_server_banner': 'nginx/1.24.0', 'new_x_powered_by': 'PHP/8.3', 'old_x_powered_by': 'PHP/8.1',
         'new_registrar': 'NameCheap', 'old_registrar': 'GoDaddy', 'new_expiry_date': '2028-01-01', 'old_expiry_date': '2027-01-01',
+        'new_ssl_expiry': '2027-06-30', 'old_ssl_expiry': '2026-12-30',
         'details_url': URL + '#/website_monitoring/', 'app_name': 'website_monitoring', 'alert_data': alert_data,
     }
 
@@ -81,7 +91,8 @@ def dns_finder():
         'subdomain': 'examp1e.com', 'subdomain_sanitized': 'examp1e[.]com', 'parent_domain': 'example.com',
         'parent_domain_sanitized': 'example[.]com', 'keyword': 'example',
         'corporate_dns': 'example.com', 'corporate_dns_sanitized': 'example[.]com', 'fuzzer': 'homoglyph',
-        'source_label': 'Look-alike', 'details_url': URL + '#/dns_finder/', 'app_name': 'dns_finder',
+        'source_label': 'Look-alike', 'created_by': 'Watcher (automatic detection)',
+        'details_url': URL + '#/dns_finder/', 'app_name': 'dns_finder',
     }
 
 
@@ -89,6 +100,10 @@ def dns_finder_group():
     return {
         'alerts_number': 8, 'dns_domain_name_sanitized_group': 'example[.]com',
         'dns_monitored': _Domain(domain_name='example.com'),
+        'breakdown': 'Pending 6 · Suspected 2',
+        'items': [{'label': 'examp1e[.]com', 'url': URL + '#/dns_finder?tab=threats&threat=21', 'detail': 'Pending'},
+                  {'label': 'exarnple[.]com', 'url': URL + '#/dns_finder?tab=threats&threat=22', 'detail': 'Suspected'},
+                  {'label': 'example-login[.]com', 'url': URL + '#/dns_finder?tab=threats&threat=23', 'detail': 'Pending'}],
         'details_url': URL + '#/dns_finder/', 'app_name': 'dns_finder_group',
     }
 
@@ -98,7 +113,8 @@ def dns_finder_dangling():
         'alert': _dns_alert(), 'subdomain': 'old.example.com', 'subdomain_sanitized': 'old[.]example[.]com',
         'parent_domain': 'example.com', 'parent_domain_sanitized': 'example[.]com',
         'cname_target': 'bucket.s3.amazonaws.com', 'cname_target_sanitized': 'bucket[.]s3[.]amazonaws[.]com', 'provider': 'Amazon S3', 'takeover_status': 'Confirmed',
-        'takeover_status_detail': 'Confirmed - takeover verified (NXDOMAIN or provider signature found)',
+        'takeover_status_detail': "Confirmed - provider error page found, or the target does not exist and can be claimed. Exploitability: vulnerable.",
+        'created_by': 'Watcher (automatic detection)', 'gravity_dot': '🔴 ',
         'details_url': URL + '#/dns_finder/', 'app_name': 'dns_finder_dangling',
     }
 
@@ -107,7 +123,7 @@ def _cyber_watch(notification_type):
     return {
         'notification_type': notification_type, 'cve_id': 'CVE-2026-12345', 'severity': 'CRITICAL', 'cvss_score': 9.8,
         'description': 'Remote code execution in the example product.', 'rule_name': 'Our stack',
-        'keyword': 'example', 'victim_name': 'Example Corp', 'group_name': 'LockBit', 'country': 'FR',
+        'keyword': 'example', 'found_in': 'description', 'victim_name': 'Example Corp', 'group_name': 'LockBit', 'country': 'FR',
         'sector': 'Manufacturing', 'details_url': URL + '#/cyber_watch', 'app_name': 'cyber_watch',
         'severity_dot': '🔴 ', 'severity_suffix': ' (CRITICAL)', 'severity_bracket': ' [CRITICAL]', 'severity_part': ' | Severity: CRITICAL',
         'cvss_part': ' | CVSS: 9.8', 'epss': '94 %', 'kev': 'Yes', 'products': 'Example, Example Server', 'fix_by': '2026-12-01', 'ransomware': 'Known to be used by ransomware groups',
@@ -131,7 +147,7 @@ def cyber_watch_new_victim():
 
 
 def cyber_watch_victim_hit():
-    return _cyber_watch('victim_hit')
+    return {**_cyber_watch('victim_hit'), 'found_in': 'victim name, sector'}
 
 
 def udrp_decision():
@@ -243,11 +259,38 @@ def legitimate_domain_expiring():
     }
 
 
+def legitimate_domain_expiring_group():
+    items = [{'label': 'example[.]com', 'url': URL + '#/legitimate_domains?domain=1', 'detail': 'in 3 days (2026-12-04)'},
+             {'label': 'example[.]net', 'url': URL + '#/legitimate_domains?domain=2', 'detail': 'in 12 days (2026-12-13)'},
+             {'label': 'example[.]org', 'url': URL + '#/legitimate_domains?domain=3', 'detail': 'in 27 days (2026-12-28)'}]
+    return {'domains_number': '12', 'items': items + [{'label': '+9 more', 'url': URL + '#/legitimate_domains'}],
+            'details_url': URL + '#/legitimate_domains'}
+
+
+def email_legitimate_domain_expiring_group(ctx):
+    from common.mail_template.expiry_template import get_expiring_group_template
+    return get_expiring_group_template(ctx)
+
+
 def legitimate_domain_expiry_regression():
     return {
         'domain_name_sanitized': 'example[.]com', 'old_expiry': '2027-03-04', 'new_expiry': '2026-11-02',
         'status_text': 'Expired', 'details_url': URL + '#/legitimate_domains',
     }
+
+
+def legitimate_domain_expired():
+    return {
+        'domain_name_sanitized': 'example[.]com', 'headline': 'Expired, not renewed', 'severity_level': 2,
+        'expiry': '2026-12-01', 'days_since': '1', 'rdap_status': 'redemption period', 'registrar': 'Example Registrar',
+        'source': 'RDAP', 'checked': 'RDAP, 2 h ago', 'created_by': 'Watcher (automatic detection)', 'gravity_dot': '🟠 ',
+        'details_url': URL + '#/legitimate_domains',
+    }
+
+
+def email_legitimate_domain_expired(ctx):
+    from common.mail_template.expiry_template import get_expired_template
+    return get_expired_template(ctx)
 
 
 def email_legitimate_domain_expiring(ctx):
@@ -284,3 +327,19 @@ def site_domain_available():
 def email_site_domain_available(ctx):
     from common.mail_template.expiry_template import get_site_available_template
     return get_site_available_template(ctx)
+
+
+def watcher_health():
+    new = [{'title': 'Dangling DNS re-check is late', 'detail': 'No run for 14 h; it should run every 6 h.', 'connector': None}]
+    still = [{'title': 'Slack keeps failing', 'detail': 'Its last 3 calls failed: failed (channel_not_found)', 'connector': 'slack'}]
+    recovered = [{'title': 'No AI answers', 'detail': '', 'connector': None}]
+    return {
+        'headline': 'Watcher health: 1 new, 1 still open, 1 recovered',
+        'new': new, 'still': still, 'recovered': recovered,
+        'details_url': URL + '#/connectors?tab=jobs', 'app_name': 'common',
+    }
+
+
+def email_watcher_health(ctx):
+    from common.mail_template.health_template import get_health_template
+    return get_health_template(ctx)

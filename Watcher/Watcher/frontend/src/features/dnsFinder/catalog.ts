@@ -27,7 +27,7 @@ export function threatDetail(t: Threat): string {
     if (t.source === 'subdomain_takeover') return [d.provider, d.cname_target && `CNAME ${d.cname_target}`].filter(Boolean).join(' - ');
     if (t.source === 'dnstwist') return d.fuzzer ? `${d.fuzzer} variant` : '';
     const sans = d.san_list?.length ?? 0;
-    return [d.issuer, sans > 1 && `${sans} names on the certificate`].filter(Boolean).join(' - ');
+    return [d.issuer ?? d.cert_info?.current?.issuer, sans > 1 && `${sans} names on the certificate`].filter(Boolean).join(' - ');
 }
 
 /** The asset a threat was matched on. */

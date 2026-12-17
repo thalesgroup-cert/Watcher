@@ -120,6 +120,41 @@ describe('Profile Page - E2E Test Suite', () => {
     });
   });
 
+  describe('Health alerts, in the Administration card', () => {
+    const adminCard = () => cy.contains('p', 'Administration').parents('.MuiCard-root').first();
+
+    it('lets a superuser subscribe to the e-mail, and keeps the other preferences', () => {
+      cy.intercept('GET', '/api/auth/profile', { statusCode: 200, body: { ...PROFILE, preferences: { effects: 'calm' } } });
+      visitProfile('/#/profile');
+      adminCard().within(() => {
+        cy.contains('E-mail me when Watcher itself has a problem').should('be.visible');
+        cy.get('input[type="checkbox"]').should('not.be.checked').check();
+      });
+      cy.wait('@patchProfile').its('request.body').should('deep.equal', { preferences: { effects: 'calm', health: { email: true } } });
+    });
+
+    it('shows the subscription as saved, and unsubscribes', () => {
+      cy.intercept('GET', '/api/auth/profile', { statusCode: 200, body: { ...PROFILE, preferences: { health: { email: true } } } });
+      visitProfile('/#/profile');
+      adminCard().find('input[type="checkbox"]').should('be.checked').uncheck();
+      cy.wait('@patchProfile').its('request.body.preferences.health').should('deep.equal', { email: false });
+    });
+
+    it('says so when the account has no e-mail address', () => {
+      cy.intercept('GET', '/api/auth/user', { statusCode: 200, body: { ...USER, email: '' } });
+      visitProfile('/#/profile');
+      adminCard().should('contain', 'has no e-mail address');
+    });
+
+    it('is not shown to the others', () => {
+      cy.intercept('GET', '/api/auth/user', { statusCode: 200, body: { ...USER, is_superuser: false } });
+      visitProfile('/#/profile');
+      cy.contains('h2', 'Access', { timeout: 20000 }).should('be.visible');
+      cy.contains('Administration').should('not.exist');
+      cy.contains('E-mail me when Watcher itself has a problem').should('not.exist');
+    });
+  });
+
   describe('Profile', () => {
     beforeEach(() => {
       visitProfile();
@@ -177,34 +212,35 @@ describe('Profile Page - E2E Test Suite', () => {
       cy.get('[role="radiogroup"][aria-label="Theme"]', { timeout: 20000 }).should('be.visible');
     });
 
-    it('lists the thirteen themes and marks the active one', () => {
-      cy.get('[role="radiogroup"][aria-label="Theme"] [role="radio"]').should('have.length', 13);
+    it('lists the fourteen themes and marks the active one', () => {
+      cy.get('[role="radiogroup"][aria-label="Theme"] [role="radio"]').should('have.length', 14);
       cy.get('[role="radiogroup"][aria-label="Theme"] [role="radio"][aria-checked="true"]').should('have.length', 1);
     });
 
     it('keeps the light and the dark themes in their own section', () => {
       cy.get('[data-testid="themes-light"]').should('contain', 'Light - 4').find('[role="radio"]').should('have.length', 4);
-      cy.get('[data-testid="themes-dark"]').should('contain', 'Dark - 9').find('[role="radio"]').should('have.length', 9);
+      cy.get('[data-testid="themes-dark"]').should('contain', 'Dark - 10').find('[role="radio"]').should('have.length', 10);
       cy.get('[data-testid="themes-light"] [data-testid="theme-paper"]').should('exist');
       cy.get('[data-testid="themes-dark"] [data-testid="theme-midnight"]').should('exist');
     });
 
     it('filters the themes by mode and by kind', () => {
-      cy.get('[data-testid="theme-filter-all"]').should('contain', '13');
+      cy.get('[data-testid="theme-filter-all"]').should('contain', '14');
       cy.get('[data-testid="theme-filter-light"]').click();
       cy.get('[role="radiogroup"][aria-label="Theme"] [role="radio"]').should('have.length', 4);
       cy.get('[data-testid="themes-dark"]').should('not.exist');
       cy.get('[data-testid="theme-filter-glass"]').click();
-      cy.get('[role="radiogroup"][aria-label="Theme"] [role="radio"]').should('have.length', 2);
+      cy.get('[role="radiogroup"][aria-label="Theme"] [role="radio"]').should('have.length', 3);
       cy.get('[data-testid="theme-clay"]').should('exist');
       cy.get('[data-testid="theme-clay_light"]').should('exist');
+      cy.get('[data-testid="theme-christmas"]').should('exist');
       cy.get('[data-testid="theme-filter-accessible"]').click();
       cy.get('[role="radiogroup"][aria-label="Theme"] [role="radio"]').should('have.length', 1);
       cy.get('[data-testid="theme-high_contrast"]').should('exist');
       cy.get('[data-testid="theme-filter-ambience"]').click();
       cy.get('[role="radiogroup"][aria-label="Theme"] [role="radio"]').should('have.length', 3);
       cy.get('[data-testid="theme-filter-all"]').click();
-      cy.get('[role="radiogroup"][aria-label="Theme"] [role="radio"]').should('have.length', 13);
+      cy.get('[role="radiogroup"][aria-label="Theme"] [role="radio"]').should('have.length', 14);
     });
 
     it('names what sets a theme apart', () => {
