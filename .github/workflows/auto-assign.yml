@@ -3,7 +3,7 @@ name: Auto-assign Issues and PRs
 on:
   issues:
     types: [opened]
-  pull_request:
+  pull_request_target:
     types: [opened, reopened]
 
 jobs:
@@ -20,7 +20,7 @@ jobs:
           assignees: ygalnezri
           
       - name: 'Auto-assign PR'
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request_target'
         uses: pozil/auto-assign-issue@v2
         with:
           assignees: ygalnezri
