@@ -4,6 +4,7 @@ from .api import (
     CVEAlertViewSet, CyberWatchStatisticsView, RansomwareGroupViewSet, RansomwareVictimViewSet, WatchRuleViewSet,
     WatchRuleHitViewSet,
 )
+from common.utils.schedulers import schedulers_enabled
 from .core import start_scheduler
 
 router = routers.DefaultRouter()
@@ -17,4 +18,5 @@ urlpatterns = [
     path('api/cyber_watch/statistics/', CyberWatchStatisticsView.as_view(), name='cyber-watch-statistics'),
 ] + router.urls
 
-start_scheduler()
+if schedulers_enabled():
+    start_scheduler()

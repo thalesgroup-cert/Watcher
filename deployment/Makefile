@@ -1,7 +1,8 @@
 # --- Makefile ---
-include .env
+# With make, the values of deployment/.env win over the variables of your shell (an empty HTTP_PROXY= too).
+-include .env
 
-.PHONY: help netcheck up down build pull deploy migrate backup populate-db superuser create-certs init
+.PHONY: help netcheck up dev down build pull deploy migrate back-test front-build front-lint front-test docs docs-serve backup populate-db superuser create-certs init
 
 NETCHECK_CMD = ./scripts/check-network.sh
 REPLACE_TLS_CMD = ./scripts/replace-tls.sh
@@ -9,11 +10,18 @@ REPLACE_TLS_CMD = ./scripts/replace-tls.sh
 help:
 	@echo "Available commands:"
 	@echo "  up            - Start services"
+	@echo "  dev           - Start services from the local sources, reloaded at each change (Ctrl+C, then make down)"
 	@echo "  down          - Stop services"
 	@echo "  build         - Build Docker images"
 	@echo "  pull          - Pull Docker images"
 	@echo "  deploy        - Deploy application"
 	@echo "  migrate       - Run database migrations"
+	@echo "  back-test     - Run the Django unit tests in the running stack (one app: make back-test APP=dns_finder)"
+	@echo "  front-build   - Type check and build the frontend (npm run build), as the CI"
+	@echo "  front-lint    - Lint the frontend (npm run lint)"
+	@echo "  front-test    - Run the Cypress e2e tests in the running stack (SPEC=cypress/e2e/Overview.cy.js, TIMEOUT=15000)"
+	@echo "  docs          - Build the documentation site into ../Watcher/docs/site"
+	@echo "  docs-serve    - Serve the documentation on http://localhost:8000 (DOCS_PORT)"
 	@echo "  backup        - Backup the database"
 	@echo "  populate-db   - Populate database with sample data"
 	@echo "  superuser     - Create a superuser account"
@@ -25,6 +33,12 @@ up:
 	$(REPLACE_TLS_CMD)
 	@echo "Starting services..."
 	@docker compose --env-file .env up -d
+
+dev:
+	$(NETCHECK_CMD)
+	$(REPLACE_TLS_CMD)
+	@echo "Starting services in development mode..."
+	@DEV_UID=$$(id -u) DEV_GID=$$(id -g) docker compose --env-file .env -f docker-compose.yml -f compose.dev.yaml up --build --watch
 
 down:
 	@echo "Stopping services..."
@@ -45,8 +59,27 @@ deploy:
 	@./scripts/deploy.sh
 
 migrate:
+	$(NETCHECK_CMD)
 	@echo "Running migrations..."
 	@./scripts/migrate.sh
+
+back-test:
+	@./scripts/test.sh $(APP)
+
+front-build:
+	@./scripts/frontend.sh build
+
+front-lint:
+	@./scripts/frontend.sh lint
+
+front-test:
+	@TIMEOUT=$(TIMEOUT) ./scripts/frontend.sh test $(SPEC)
+
+docs:
+	@./scripts/docs.sh
+
+docs-serve:
+	@./scripts/docs.sh serve
 
 backup:
 	@echo "Backing up database..."

@@ -7,6 +7,11 @@ import ldap
 from django_auth_ldap.config import LDAPSearch
 from datetime import timedelta
 
+# LiteLLM reads the price list it ships with, instead of downloading it at each start of Django (each
+# manage.py command): behind a proxy or offline, the download times out and fills the output with warnings.
+# LITELLM_LOCAL_MODEL_COST_MAP=False in .env downloads the latest one.
+os.environ.setdefault('LITELLM_LOCAL_MODEL_COST_MAP', 'True')
+
 # LDAP Setup
 AUTH_LDAP_SERVER_URI = os.environ.get('AUTH_LDAP_SERVER_URI', "")
 
@@ -148,8 +153,9 @@ if CA_PATH and os.path.exists(CA_PATH):
 # CertStream URL
 CERT_STREAM_URL = os.environ.get('CERT_STREAM_URL', 'wss://certstream.calidog.io')
 
-# Link to SearxNG Server API
-DATA_LEAK_SEARX_URL = os.environ.get('DATA_LEAK_SEARX_URL', 'http://searxng:8080/')
+# Link to SearxNG Server API. An empty value (left by older deployment/.env files, loaded after
+# the root .env) falls back to the default instead of switching Data Leak off.
+DATA_LEAK_SEARX_URL = os.environ.get('DATA_LEAK_SEARX_URL') or 'http://searxng:8080/'
 
 # Suspicious, the phishing analysis platform of the CERT (read only; an empty address switches it off)
 SUSPICIOUS_URL = os.environ.get('SUSPICIOUS_URL', '')

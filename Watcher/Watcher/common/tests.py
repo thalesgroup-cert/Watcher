@@ -1280,12 +1280,37 @@ class GunicornConfigTest(SimpleTestCase):
             config['post_worker_init'](None)
         import_module.assert_called_once_with(settings.ROOT_URLCONF)
 
+    def test_gunicorn_runs_the_scheduled_jobs(self):
+        with patch.dict(os.environ, {}):
+            os.environ.pop('WATCHER_SCHEDULERS', None)
+            self._config()['on_starting'](None)
+            self.assertEqual(os.environ['WATCHER_SCHEDULERS'], '1')
+
     def test_the_image_starts_gunicorn(self):
         dockerfile = os.path.join(os.path.dirname(settings.BASE_DIR), 'Dockerfile')
         if not os.path.exists(dockerfile):  # inside the image, the Dockerfile is not copied
             self.skipTest('no Dockerfile next to the project')
         with open(dockerfile) as source:
             self.assertIn('CMD ["gunicorn", "watcher.wsgi:application"]', source.read())
+
+
+class SchedulersEnabledTest(SimpleTestCase):
+    """The scheduled jobs run in the web server, not in the other manage.py commands."""
+
+    def _enabled(self, argv, env=None):
+        from common.utils.schedulers import schedulers_enabled
+        with patch.dict(os.environ, env or {}), patch('sys.argv', argv):
+            if not env:
+                os.environ.pop('WATCHER_SCHEDULERS', None)
+            return schedulers_enabled()
+
+    def test_the_web_server_runs_the_jobs(self):
+        self.assertTrue(self._enabled(['gunicorn'], {'WATCHER_SCHEDULERS': '1'}))
+        self.assertTrue(self._enabled(['manage.py', 'runserver']))
+
+    def test_the_other_commands_do_not(self):
+        for command in ('migrate', 'createsuperuser', 'test', 'shell', 'populate_db'):
+            self.assertFalse(self._enabled(['manage.py', command]), command)
 
 
 class RequestWarningsTest(SimpleTestCase):
