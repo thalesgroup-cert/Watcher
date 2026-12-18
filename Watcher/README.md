@@ -8,7 +8,12 @@ Developed by [Thales Group CERT](https://github.com/thalesgroup-cert).
 - [Docker](https://docs.docker.com/install/) with Docker Compose v2 (`docker compose`): version 2.22 or later and Docker Buildx for `make dev`
 - Your user in the `docker` group (`sudo usermod -aG docker $USER`, then log in again): run the `make` targets without `sudo`
 - About 8 GB of RAM: the stack runs a local AI model, a MySQL database and a headless browser
-- For an installation on a server: `make` (each target is a script of `deployment/scripts/` or a `docker compose` command, see [deployment/Makefile](https://github.com/thalesgroup-cert/Watcher/blob/master/deployment/Makefile)), `git` and `openssl` (`make init` generates the secrets and the TLS certificates with it). The [quick trial](#quick-trial-on-your-machine) needs Docker only.
+- For an installation on a server: `make` (each target is a script of `deployment/scripts/` or a `docker compose` command, see [deployment/Makefile](https://github.com/thalesgroup-cert/Watcher/blob/master/deployment/Makefile)), `git` and `openssl` (`make init` generates the secrets and the TLS certificates with it). The [quick trial](#quick-trial-on-your-machine) needs Docker only. To install them:
+
+    ```bash
+    sudo apt-get update && sudo apt-get install -y make git openssl   # Debian, Ubuntu, WSL 2
+    sudo dnf install -y make git openssl                              # Fedora, RHEL, Rocky Linux
+    ```
 
 ## Launch watcher
 
@@ -67,6 +72,14 @@ Watcher is installed on a server from the `deployment/` directory of the reposit
     ```
 
 2. **Initialize**
+
+    `make init` needs `make` and `openssl` (see [Prerequisites](#prerequisites)). If your shell answers `make: command not found`, install them first:
+
+    ```bash
+    sudo apt-get install -y make openssl    # Debian, Ubuntu, WSL 2 (Fedora, RHEL: sudo dnf install -y make openssl)
+    ```
+
+    Then:
 
     ```bash
     make init
@@ -1950,7 +1963,13 @@ python manage.py test --verbosity=2       # verbose output
 
 The specs are in `Watcher/cypress/e2e/`. Most of them mock the API; three of them (`Connectors`, `Errors`, `Profile`) sign in for real with the test account (see [The test account](#the-test-account)).
 
-**With Docker**, Watcher started (`make dev` tests your local frontend, `make up` the one of the image), from the `deployment/` directory:
+**With Docker**, Watcher started (`make dev` tests your local frontend, `make up` the one of the image), from the `deployment/` directory. Create [the test account](#the-test-account) first, once (**development instance only**):
+
+```bash
+docker compose exec watcher python manage.py shell -c "from django.contrib.auth.models import User; User.objects.filter(username='Watcher').exists() or User.objects.create_superuser('Watcher', 'cypress@watcher.com', 'Watcher')"
+```
+
+Then:
 
 ```bash
 make front-test                                   # all the specs
@@ -2096,18 +2115,11 @@ It opens on http://localhost:8000. The site is built and published to GitHub Pag
     git commit -m "fix: short title" -m "Description"
     ```
 
-- **Bring your branch up to date** with `test` before you push, if it moved meanwhile:
-
-    ```bash
-    git fetch upstream
-    git rebase upstream/test
-    ```
-
 - **Push** your branch to your fork:
 
     ```bash
     git push origin feature/<name_of_the_new_feature>
     ```
 
-- **Open the Pull Request** on GitHub, from your fork: **Contribute > Open pull request**, with **`test`** of `thalesgroup-cert/Watcher` as the base branch. Fill the template, and link the issue (`Fixes #123`).
+- **Open the Pull Request** on GitHub, from your fork: **Contribute > Open pull request**, with `thalesgroup-cert/Watcher` as the base branch. Fill the template, and link the issue (`Fixes #123`).
 - The CI runs the tests (back end and Cypress) on your Pull Request, then the team reviews it. Once approved, it is merged into `test`, then later into `master`.
