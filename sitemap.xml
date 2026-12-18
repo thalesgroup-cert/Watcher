@@ -7,19 +7,25 @@
         <loc>https://thalesgroup-cert.github.io/Watcher/guide/developers/</loc>
       </url>
       <url>
+        <loc>https://thalesgroup-cert.github.io/Watcher/guide/developers/architecture-and-credits/</loc>
+      </url>
+      <url>
         <loc>https://thalesgroup-cert.github.io/Watcher/guide/developers/build-the-documentation/</loc>
       </url>
       <url>
+        <loc>https://thalesgroup-cert.github.io/Watcher/guide/developers/commit-push-and-open-a-pull-request/</loc>
+      </url>
+      <url>
         <loc>https://thalesgroup-cert.github.io/Watcher/guide/developers/deploy-a-simple-smtp-server-to-test-the-email-notifications/</loc>
+      </url>
+      <url>
+        <loc>https://thalesgroup-cert.github.io/Watcher/guide/developers/get-the-code/</loc>
       </url>
       <url>
         <loc>https://thalesgroup-cert.github.io/Watcher/guide/developers/migrations-change-the-database-schema/</loc>
       </url>
       <url>
         <loc>https://thalesgroup-cert.github.io/Watcher/guide/developers/modify-the-frontend/</loc>
-      </url>
-      <url>
-        <loc>https://thalesgroup-cert.github.io/Watcher/guide/developers/open-a-pull-request-pr-to-contribute-to-this-project/</loc>
       </url>
       <url>
         <loc>https://thalesgroup-cert.github.io/Watcher/guide/developers/setup-watcher-environment/</loc>
@@ -29,6 +35,9 @@
       </url>
       <url>
         <loc>https://thalesgroup-cert.github.io/Watcher/guide/install-watcher/launch-watcher/</loc>
+      </url>
+      <url>
+        <loc>https://thalesgroup-cert.github.io/Watcher/guide/install-watcher/prerequisites/</loc>
       </url>
       <url>
         <loc>https://thalesgroup-cert.github.io/Watcher/guide/install-watcher/static-configuration/</loc>
@@ -44,6 +53,9 @@
       </url>
       <url>
         <loc>https://thalesgroup-cert.github.io/Watcher/guide/update-watcher/managing-breaking-changes-optional/</loc>
+      </url>
+      <url>
+        <loc>https://thalesgroup-cert.github.io/Watcher/guide/update-watcher/moving-from-the-quick-trial-to-deployment/</loc>
       </url>
       <url>
         <loc>https://thalesgroup-cert.github.io/Watcher/guide/update-watcher/update-process/</loc>

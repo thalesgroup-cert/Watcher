@@ -221,7 +221,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../../install-watcher/launch-watcher/" class="md-tabs__link">
+        <a href="../../install-watcher/prerequisites/" class="md-tabs__link">
           
   
   Install Watcher
@@ -448,6 +448,33 @@
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install-watcher/prerequisites/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Prerequisites
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
               
                 
                   
@@ -1364,6 +1391,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../../update-watcher/moving-from-the-quick-trial-to-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Moving from the quick trial to deployment/
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../update-watcher/managing-breaking-changes-optional/" class="md-nav__link">
         
   
@@ -1477,14 +1531,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../developers/open-a-pull-request-pr-to-contribute-to-this-project/" class="md-nav__link">
+      <a href="../../developers/get-the-code/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-  Open a Pull Request (PR) to contribute to this project
+  Get the code
 
     
   </span>
@@ -1512,6 +1566,33 @@
     
   
   Setup Watcher environment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../developers/architecture-and-credits/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Architecture and credits
 
     
   </span>
@@ -1647,6 +1728,33 @@
     
   
   Build the documentation
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../developers/commit-push-and-open-a-pull-request/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Commit, push and open a Pull Request
 
     
   </span>
@@ -2306,10 +2414,12 @@
 <li><strong>Editing a value</strong> from the dashboard (click <strong>Edit</strong> on a connector's card, which opens its <strong>Configuration</strong>) stores an override in the database, which takes effect immediately across the whole app - not just this page's own <strong>Test</strong> button. SMTP, Slack, Citadel, TheHive, MISP, CertStream, SearxNG, and the CyberWatch feeds all read their live configuration through this same override system, so changing a value here changes real app behaviour immediately, with no restart required.</li>
 <li><strong>Once a field has been saved here - even cleared to empty - it stops following <code>.env</code>/<code>settings.py</code>, for good.</strong> Clearing a field is a deliberate "leave this blank" action, not a way to fall back to the environment default. Each field shows a <strong>"From .env"</strong> or <strong>"Manually set"</strong> badge so you always know which state it's in, and a <strong>reset button</strong> appears on manually-set fields to drop the override and resume following <code>.env</code>/<code>settings.py</code> live.</li>
 <li><strong>The base URL of the OpenAI, Anthropic and Gemini connectors</strong> shows the official API URL known by LiteLLM, with a <strong>"LiteLLM default"</strong> badge, when neither the dashboard nor <code>.env</code> sets one. Resetting the field brings back the <code>.env</code> value, or this default URL.</li>
-<li><strong>Sensitive fields</strong> (passwords, tokens, API keys) are encrypted at rest with Fernet and shown masked by default. Click the eye icon to decrypt and reveal the stored value, or the crossed-out eye to hide it again.</li>
+<li><strong>Sensitive fields</strong> (passwords, tokens, API keys) are encrypted at rest with Fernet and shown masked by default. Click the eye icon to show the value: a value you have just typed is shown as typed, a stored one is decrypted. The crossed-out eye hides it again.</li>
 <li><strong>Test</strong> runs a real connectivity check (an SMTP handshake, an authenticated API call...) using the values currently saved for that connector, and reports success or failure directly on its card.</li>
 <li><strong>Two independent statuses</strong> are shown per connector: <strong>Configured</strong> / <strong>Incomplete</strong> / <strong>Disabled</strong> reflects whether the required fields are filled in, while <strong>Healthy</strong> / <strong>Unhealthy</strong> / <strong>Not tested yet</strong> reflects the outcome of the last connectivity test. A connector can be fully configured and still unhealthy if the external service itself is unreachable.</li>
 <li><strong>A scheduled job tests every connector automatically every Monday at 06:00.</strong> A Pending Action alert is only queued for connectors marked <strong>Configured</strong> that fail - a connector nobody has set up yet is still tested (to keep its health badge current) but doesn't raise noise. Repeated failures for the same connector don't create duplicate alerts - the existing pending one has to be resolved first. Manually clicking <strong>Test</strong> never creates an alert; only the scheduled run does.</li>
+<li><strong>Watcher watches itself every 10 minutes</strong> (<code>health_check</code>, no network call): a job late by more than twice its period (plus 10 minutes) or failing 3 runs in a row, a connector whose last 3 calls failed, an AI that answers nothing, a CertStream listener that received no certificate for 15 minutes (unless the connector is paused), a RDAP job whose every lookup failed 3 runs in a row, no new article for 24 hours, and a Dangling DNS re-check that never catches up with its time budget. Each problem is one Pending Action (the bell), opened once, repeated every 24 hours while it lasts and resolved after 2 green checks. What is new, still open and recovered goes out as one message: Slack and Citadel through the <strong>Watcher health problem</strong> notification (off by default, and never through a paused connector), the e-mail to the superusers who ticked <strong>E-mail me when Watcher itself has a problem</strong> in the Administration card of their Profile (refused by the server to anyone else; a superuser without an e-mail address only sees the problems in the bell). A problem about a connector is never sent through that connector.</li>
+<li><strong>Health point.</strong> <code>GET /api/common/health/</code> answers <code>200</code> with <code>{"status": "ok"}</code> or <code>{"status": "degraded", "problems": N}</code> when a health problem is open, and <code>503</code> (<code>down</code>) when the database or the jobs of Watcher are gone. The point is public and gives a status and a count only, never the detail of a problem. It can serve as the health check of the <code>watcher</code> container.</li>
 <li>Each connector shows its <strong>plugin version</strong> (e.g. <code>v1.0.0</code>) next to its category in the <strong>Edit</strong> window - a static, manually-maintained value for the connector definition itself, unrelated to the version of the external service it talks to.</li>
 <li><strong>MySQL, LDAP, and OIDC/SSO are read-only/informational</strong>: their configuration always comes from <code>settings.py</code> and can't be changed from this page. For LDAP and OIDC this isn't a UI limitation - Django builds its authentication backends from <code>settings.py</code> once, at process startup, so an override wouldn't take effect without a restart anyway.</li>
 </ul>
@@ -2322,9 +2432,11 @@
 <h2 id="ai-connectors--default-ai">AI Connectors &amp; Default AI<a class="headerlink" href="#ai-connectors--default-ai" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Each LLM connector (OpenAI, Anthropic, Gemini, Ollama, Generic LLM Provider) has a <strong>Use as the default AI</strong> switch. The selected connector shows a <strong>Default</strong> badge and is used by every AI feature of Watcher.</li>
-<li>Only one connector can be the Default AI at a time: selecting a new one replaces the previous choice.</li>
-<li><strong>A Default AI must be selected</strong> for the summaries to use your provider. Without one, Watcher uses the <strong>local AI</strong> (the <code>llm</code> container).</li>
-<li>If the Default AI fails (service unreachable, invalid key...), the fallback of <code>FALLBACK_LLM_PROVIDER</code> is tried, then the <strong>Local AI</strong> connector (the <code>llm</code> container, downloaded at the first start).</li>
+<li>Only one connector can be the Default AI at a time: selecting a new one replaces the previous choice, which takes rank 1 of the AI fallback order when it works.</li>
+<li><strong>Select a Default AI</strong> to choose which provider writes the summaries. Without one, the AI at rank 1 of the fallback order is used (an AI joins the order once its test succeeds); with no AI configured and tested, Watcher uses the <strong>local AI</strong> (the <code>llm</code> container).</li>
+<li>If the Default AI fails (service unreachable, invalid key, quota...), the AIs of the <strong>AI fallback order</strong> take over one after the other, then the <strong>Local AI</strong> connector (the <code>llm</code> container, downloaded at the first start).</li>
+<li>The <strong>AI fallback order</strong> panel, at the top of the Artificial Intelligence section, shows that order. An AI joins it at the end once its <strong>Test</strong> succeeds, and leaves it when it is paused, when a test fails, or when its settings change (until a new test succeeds); the weekly automatic check never changes it. Move an AI up or down with the arrows: moving rank 1 up makes it the Default AI, and the former Default AI takes rank 1. The down arrow of the Default AI makes the same swap. Each fallback gets <code>LLM_FALLBACK_TIMEOUT</code> seconds (60 by default) before the next one is tried. The panel folds with its arrow; folded, it shows the whole chain on one line.</li>
+<li>While no AI is ranked, the fallback of <code>FALLBACK_LLM_PROVIDER</code> is used instead, as before.</li>
 <li>The <strong>Overview</strong> of an AI connector shows its <strong>usage</strong> over 7, 30 or 90 days (calls, tokens in and out, and an estimated cost from the LiteLLM price list), and the settings of the AI summaries: the typewriter effect and the waiting time between two regenerations.</li>
 </ul>
 <h2 id="notifications-tab">Notifications Tab<a class="headerlink" href="#notifications-tab" title="Permanent link">&para;</a></h2>
@@ -2468,6 +2580,8 @@
     
       <script src="../../../assets/javascripts/bundle.9e76c64c.min.js"></script>
       
+      
+        <script src="../../../assets/external-links.js"></script>
       
     
   </body>

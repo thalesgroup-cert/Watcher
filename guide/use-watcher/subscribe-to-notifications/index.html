@@ -221,7 +221,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../../install-watcher/launch-watcher/" class="md-tabs__link">
+        <a href="../../install-watcher/prerequisites/" class="md-tabs__link">
           
   
   Install Watcher
@@ -448,6 +448,33 @@
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install-watcher/prerequisites/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Prerequisites
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
               
                 
                   
@@ -1298,6 +1325,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../../update-watcher/moving-from-the-quick-trial-to-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Moving from the quick trial to deployment/
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../update-watcher/managing-breaking-changes-optional/" class="md-nav__link">
         
   
@@ -1411,14 +1465,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../developers/open-a-pull-request-pr-to-contribute-to-this-project/" class="md-nav__link">
+      <a href="../../developers/get-the-code/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-  Open a Pull Request (PR) to contribute to this project
+  Get the code
 
     
   </span>
@@ -1446,6 +1500,33 @@
     
   
   Setup Watcher environment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../developers/architecture-and-credits/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Architecture and credits
 
     
   </span>
@@ -1581,6 +1662,33 @@
     
   
   Build the documentation
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../developers/commit-push-and-open-a-pull-request/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Commit, push and open a Pull Request
 
     
   </span>
@@ -2177,7 +2285,7 @@
 <li><strong>CITADEL</strong></li>
 </ol>
 <p>Make sure to configure the necessary settings for each channel in your <code>.env</code> file.</p>
-<p>The weekly report and breaking news have dedicated layouts for each channel: colored attachments in Slack, formatted HTML in Citadel, and a clean HTML version for emails. Summaries regenerated manually from the interface never send notifications.</p>
+<p>The weekly report and breaking news have dedicated layouts for each channel: colored attachments in Slack, formatted HTML in Citadel, and a clean HTML version for emails. Summaries regenerated manually from the interface never send notifications. On Slack and Citadel every message stays short: its title is the link to the object in Watcher (a trendy word by its id, an alert, a site, a page), with no date line and no "Open in Watcher" link under it; a defanged domain is never a link, and a CVE of a summary is a link only when Watcher knows it. The e-mail keeps its date and its button.</p>
 <h2 id="configure-your-email-notifications">Configure your Email notifications<a class="headerlink" href="#configure-your-email-notifications" title="Permanent link">&para;</a></h2>
 <p>To configure Email, you need the following variables, in the <code>.env</code> file:</p>
 <pre><code># DJANGO EMAIL Configuration
@@ -2206,8 +2314,9 @@ EMAIL_FROM=
 <li><code>EMAIL_FROM</code> </li>
 </ol>
 <p>Now, you can restart your instance and the parameters will be taken into account:</p>
-<pre><code>docker compose down
-docker compose up
+<pre><code># from the deployment/ directory
+make down
+make up
 </code></pre>
 <h2 id="configure-your-thehive-notifications">Configure your TheHive notifications<a class="headerlink" href="#configure-your-thehive-notifications" title="Permanent link">&para;</a></h2>
 <p>To configure TheHive, you need the following variables, in the <code>.env</code> file:</p>
@@ -2238,8 +2347,9 @@ THE_HIVE_EMAIL_SENDER=watcher@watcher.com
 <li>The <strong>second custom</strong> field is used to track the email sender and is defined as <code>THE_HIVE_EMAIL_SENDER</code>. By default, this is set to watcher@watcher.com. You can update this value in your .env file as needed.</li>
 </ol>
 <p>Now, you can restart your instance and the parameters will be taken into account:</p>
-<pre><code>docker compose down
-docker compose up
+<pre><code># from the deployment/ directory
+make down
+make up
 </code></pre>
 <h2 id="configure-your-slack-notifications">Configure your Slack notifications<a class="headerlink" href="#configure-your-slack-notifications" title="Permanent link">&para;</a></h2>
 <p>To configure Slack, you need the following variables, in the <code>.env</code> file:</p>
@@ -2260,8 +2370,9 @@ SLACK_CHANNEL=
 <li>Lastly, create the channel in Slack if you haven’t already and save its name as <code>SLACK_CHANNEL</code> in the <code>.env</code> file.</li>
 </ol>
 <p>Now, you can restart your instance and the parameters will be taken into account:</p>
-<pre><code>docker compose down
-docker compose up
+<pre><code># from the deployment/ directory
+make down
+make up
 </code></pre>
 <h2 id="configure-your-citadel-notifications">Configure your Citadel notifications<a class="headerlink" href="#configure-your-citadel-notifications" title="Permanent link">&para;</a></h2>
 <p>To configure Citadel, you need the following variables, in the <code>.env</code> file:</p>
@@ -2279,8 +2390,9 @@ CITADEL_URL=
 <li>For the <code>CITADEL_URL</code> variable, if you're using a public instance, the URL should be: <a href="https://join.citadel.team/">https://join.citadel.team/</a>. Otherwise, enter your customized instance URL.</li>
 </ol>
 <p>Now, you can restart your instance and the parameters will be taken into account:</p>
-<pre><code>docker compose down
-docker compose up
+<pre><code># from the deployment/ directory
+make down
+make up
 </code></pre>
 
 
@@ -2392,6 +2504,8 @@ docker compose up
     
       <script src="../../../assets/javascripts/bundle.9e76c64c.min.js"></script>
       
+      
+        <script src="../../../assets/external-links.js"></script>
       
     
   </body>

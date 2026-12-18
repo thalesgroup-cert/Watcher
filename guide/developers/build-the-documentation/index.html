@@ -20,7 +20,7 @@
         <link rel="prev" href="../migrations-change-the-database-schema/">
       
       
-        <link rel="next" href="../../../reference/">
+        <link rel="next" href="../commit-push-and-open-a-pull-request/">
       
       
         
@@ -221,7 +221,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../../install-watcher/launch-watcher/" class="md-tabs__link">
+        <a href="../../install-watcher/prerequisites/" class="md-tabs__link">
           
   
   Install Watcher
@@ -448,6 +448,33 @@
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install-watcher/prerequisites/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Prerequisites
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
               
                 
                   
@@ -1222,6 +1249,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../../update-watcher/moving-from-the-quick-trial-to-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Moving from the quick trial to deployment/
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../update-watcher/managing-breaking-changes-optional/" class="md-nav__link">
         
   
@@ -1340,14 +1394,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../open-a-pull-request-pr-to-contribute-to-this-project/" class="md-nav__link">
+      <a href="../get-the-code/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-  Open a Pull Request (PR) to contribute to this project
+  Get the code
 
     
   </span>
@@ -1375,6 +1429,33 @@
     
   
   Setup Watcher environment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture-and-credits/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Architecture and credits
 
     
   </span>
@@ -1529,6 +1610,33 @@
 
       </a>
       
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../commit-push-and-open-a-pull-request/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Commit, push and open a Pull Request
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -2080,7 +2188,13 @@
 <li>The pages of the code reference and the home page are written by <code>docs/build_pages.py</code> (the <code>MODULES</code> list holds one line per module). Write docstrings in the <code>:param x:</code> / <code>:return:</code> style.</li>
 <li>The menu is made by <code>docs/build_pages.py</code> from <code>docs/mkdocs.template.yml</code>.</li>
 </ul>
-<p>To see the site while you write:</p>
+<p>To see the site while you write, with Docker, from the <code>deployment/</code> directory (nothing to install):</p>
+<pre><code>make docs-serve    # to write and review: http://localhost:8000, rebuilt when a page changes (Ctrl+C to stop)
+make docs          # to check: builds the site once, into Watcher/docs/site/, then gives the hand back
+</code></pre>
+<p>After a change of this <code>README.md</code>, run the command again: the pages are cut from it when it starts.</p>
+<p>Before a commit that changes the documentation, run <code>make docs</code>: it reports the problems of the site (a broken link, a missing page) and ends with <code>No issues found</code> when there are none. The <code>github-pages</code> workflow builds the site the same way.</p>
+<p>Without Docker, from <code>/Watcher/</code>:</p>
 <pre><code>pip install -r requirements-docs.txt
 cd docs
 python build_pages.py
@@ -2141,13 +2255,13 @@ zensical serve
         
         
           
-          <a href="../../../reference/" class="md-footer__link md-footer__link--next" aria-label="Next: Overview">
+          <a href="../commit-push-and-open-a-pull-request/" class="md-footer__link md-footer__link--next" aria-label="Next: Commit, push and open a Pull Request">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                Overview
+                Commit, push and open a Pull Request
               </div>
             </div>
             <div class="md-footer__button md-icon">
@@ -2197,6 +2311,8 @@ zensical serve
     
       <script src="../../../assets/javascripts/bundle.9e76c64c.min.js"></script>
       
+      
+        <script src="../../../assets/external-links.js"></script>
       
     
   </body>

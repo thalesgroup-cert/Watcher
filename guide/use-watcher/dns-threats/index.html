@@ -221,7 +221,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../../install-watcher/launch-watcher/" class="md-tabs__link">
+        <a href="../../install-watcher/prerequisites/" class="md-tabs__link">
           
   
   Install Watcher
@@ -448,6 +448,33 @@
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install-watcher/prerequisites/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Prerequisites
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
               
                 
                   
@@ -1239,6 +1266,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../../update-watcher/moving-from-the-quick-trial-to-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Moving from the quick trial to deployment/
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../update-watcher/managing-breaking-changes-optional/" class="md-nav__link">
         
   
@@ -1352,14 +1406,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../developers/open-a-pull-request-pr-to-contribute-to-this-project/" class="md-nav__link">
+      <a href="../../developers/get-the-code/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-  Open a Pull Request (PR) to contribute to this project
+  Get the code
 
     
   </span>
@@ -1387,6 +1441,33 @@
     
   
   Setup Watcher environment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../developers/architecture-and-credits/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Architecture and credits
 
     
   </span>
@@ -1522,6 +1603,33 @@
     
   
   Build the documentation
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../developers/commit-push-and-open-a-pull-request/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Commit, push and open a Pull Request
 
     
   </span>
@@ -2083,8 +2191,13 @@
 <li>Give the <strong>domains</strong> and the <strong>keywords</strong> of your organisation (<strong>Monitored domains</strong> and <strong>Keywords</strong> tabs).</li>
 <li>Watcher tries the look-alikes of each domain (dnstwist permutations, every two hours) and listens to the <strong>Certificate Transparency</strong> stream for new certificates that contain one of your keywords.</li>
 <li>Each look-alike that exists is a <strong>threat</strong>: open it to see why it was found, its DNS records and its history, set its status, and send it to MISP or TheHive.</li>
-<li>A <strong>dangling DNS</strong> check and a <strong>subdomain takeover</strong> check report the names of your domains that point to a service nobody owns anymore.</li>
+<li>A <strong>dangling DNS</strong> check and a <strong>subdomain takeover</strong> check report the names of your domains that point to a service nobody owns anymore. Every name of the CNAME chain is matched against known providers. An alert is <strong>confirmed</strong> when the provider's 'not claimed' page is found, or when the target is gone where it can be claimed, and <strong>suspected</strong> on a weak sign. A probe that cannot tell changes nothing. The alert shows how exploitable the provider is. The re-check runs every 6 hours and can be tuned in <code>.env</code>:</li>
 </ul>
+<div class="highlight"><pre><span></span><code><span class="nv">DANGLING_PROBE_PROXY</span><span class="o">=</span>env<span class="w">              </span><span class="c1"># env, direct or a proxy URL</span>
+<span class="nv">DANGLING_DNS_RESOLVERS</span><span class="o">=</span><span class="w">               </span><span class="c1"># comma separated, empty for the system resolver</span>
+<span class="nv">DANGLING_PENDING_RECHECK_HOURS</span><span class="o">=</span><span class="m">24</span><span class="w">     </span><span class="c1"># hours before a pending name without CNAME is checked again</span>
+<span class="nv">DANGLING_RECHECK_MAX_MINUTES</span><span class="o">=</span><span class="m">300</span><span class="w">      </span><span class="c1"># a run stops after this many minutes</span>
+</code></pre></div>
 
 
 
@@ -2195,6 +2308,8 @@
     
       <script src="../../../assets/javascripts/bundle.9e76c64c.min.js"></script>
       
+      
+        <script src="../../../assets/external-links.js"></script>
       
     
   </body>

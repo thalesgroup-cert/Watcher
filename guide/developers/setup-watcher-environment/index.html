@@ -17,10 +17,10 @@
       
       
       
-        <link rel="prev" href="../open-a-pull-request-pr-to-contribute-to-this-project/">
+        <link rel="prev" href="../get-the-code/">
       
       
-        <link rel="next" href="../deploy-a-simple-smtp-server-to-test-the-email-notifications/">
+        <link rel="next" href="../architecture-and-credits/">
       
       
         
@@ -221,7 +221,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../../install-watcher/launch-watcher/" class="md-tabs__link">
+        <a href="../../install-watcher/prerequisites/" class="md-tabs__link">
           
   
   Install Watcher
@@ -448,6 +448,33 @@
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install-watcher/prerequisites/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Prerequisites
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
               
                 
                   
@@ -1222,6 +1249,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../../update-watcher/moving-from-the-quick-trial-to-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Moving from the quick trial to deployment/
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../update-watcher/managing-breaking-changes-optional/" class="md-nav__link">
         
   
@@ -1340,14 +1394,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../open-a-pull-request-pr-to-contribute-to-this-project/" class="md-nav__link">
+      <a href="../get-the-code/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-  Open a Pull Request (PR) to contribute to this project
+  Get the code
 
     
   </span>
@@ -1378,6 +1432,23 @@
         
       
       
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Setup Watcher environment
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
       <a href="././" class="md-nav__link md-nav__link--active">
         
   
@@ -1394,6 +1465,75 @@
 
       </a>
       
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#with-docker-make-dev" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        With Docker (make dev)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#without-docker-manual-installation" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Without Docker (manual installation)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture-and-credits/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Architecture and credits
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -1522,6 +1662,33 @@
     
   
   Build the documentation
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../commit-push-and-open-a-pull-request/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Commit, push and open a Pull Request
 
     
   </span>
@@ -2055,6 +2222,36 @@
     
   
   
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#with-docker-make-dev" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        With Docker (make dev)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#without-docker-manual-installation" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Without Docker (manual installation)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
 </nav>
                   </div>
                 </div>
@@ -2074,92 +2271,130 @@
 
 
 <h1 id="setup-watcher-environment">Setup Watcher environment<a class="headerlink" href="#setup-watcher-environment" title="Permanent link">&para;</a></h1>
-<p>Use a Linux server, we recommend the use of a Virtual Machine (Ubuntu 20.04 and Ubuntu 21.10 LTS in our case).</p>
+<p>Two ways to work on Watcher, pick one:</p>
+<ul>
+<li><strong><a href="#with-docker-make-dev">With Docker (<code>make dev</code>)</a></strong>: nothing to install but Docker; the code and the frontend are reloaded at each change.</li>
+<li><strong><a href="#without-docker-manual-installation">Without Docker (manual installation)</a></strong>: Python, Node.js and MySQL installed on your machine, Watcher started with <code>manage.py runserver</code>.</li>
+</ul>
+<p>The <a href="../../install-watcher/launch-watcher/#quick-trial-on-your-machine">quick trial</a> is not one of them: it runs the published images, to use Watcher, not to change it.</p>
+<h2 id="with-docker-make-dev">With Docker (make dev)<a class="headerlink" href="#with-docker-make-dev" title="Permanent link">&para;</a></h2>
+<p>Everything runs in Docker, like the production: you only need <a href="https://docs.docker.com/install/">Docker</a> with Docker Compose v2, <code>git</code> and <code>make</code>. Python, Node.js and MySQL are not installed on your machine.</p>
+<ul>
+<li>
+<p><strong>Initialize</strong>, from the clone of your fork (see <a href="../../developers/get-the-code/#get-the-code">Get the code</a>; <code>make init</code> creates the two <code>.env</code> files and their secrets, see <a href="../../install-watcher/launch-watcher/#configure">Configure</a>):</p>
+<div class="highlight"><pre><span></span><code><span class="nb">cd</span><span class="w"> </span>deployment
+make<span class="w"> </span>init
+</code></pre></div>
+</li>
+<li>
+<p><strong>Start Watcher in development mode:</strong></p>
+<div class="highlight"><pre><span></span><code>make<span class="w"> </span>dev
+</code></pre></div>
+<p>The <code>watcher</code> image is built from your local sources (the first build takes a few minutes), then the whole stack starts in the foreground, with the logs:</p>
+<ul>
+<li><strong>Python code</strong>: each change under <code>Watcher/Watcher/</code> is copied into the <code>watcher</code> container and Gunicorn restarts (a few seconds). A change of <code>requirements.txt</code> or of the <code>Dockerfile</code> rebuilds the image.</li>
+<li><strong>Frontend</strong>: the <code>frontend</code> container (Node.js 22) installs the npm dependencies, then runs <code>npm run dev</code>: Vite rebuilds the bundle at each change of <code>Watcher/Watcher/frontend/src</code>, and Watcher serves it at once. Reload the page of your browser.</li>
+<li><code>DJANGO_DEBUG</code> is <code>True</code>.</li>
+</ul>
+</li>
+<li>
+<p><strong>On first run</strong>, in another terminal, from <code>deployment/</code>: <a href="../../install-watcher/launch-watcher/#migrate">migrate</a>, <a href="../../install-watcher/launch-watcher/#create-admin-user">create an admin user</a> and <a href="../../install-watcher/launch-watcher/#populate-your-database">populate the database</a>:</p>
+<div class="highlight"><pre><span></span><code>make<span class="w"> </span>migrate
+make<span class="w"> </span>superuser
+make<span class="w"> </span>populate-db
+</code></pre></div>
+</li>
+<li>
+<p><strong>Open</strong> http://localhost:9020.</p>
+</li>
+<li><strong>Stop</strong> with <code>Ctrl+C</code>, then <code>make down</code>.</li>
+</ul>
+<p>Run a Django command in the running container, from <code>deployment/</code>:</p>
+<pre><code>  docker compose exec watcher python manage.py shell
+</code></pre>
+<p>A command that <strong>writes a file</strong> (<code>makemigrations</code>) writes it inside the container: <code>make dev</code> copies your sources into it, never back. See <a href="../../developers/migrations-change-the-database-schema/#change-a-model-adding-a-field-deleting-a-model">Change a model</a> to get the migration file into your sources.</p>
+<h2 id="without-docker-manual-installation">Without Docker (manual installation)<a class="headerlink" href="#without-docker-manual-installation" title="Permanent link">&para;</a></h2>
+<p>Use a Linux server, we recommend the use of a Virtual Machine with <strong>Ubuntu 24.04 LTS</strong>: its Python 3.12 is the one of the Docker image, and Django 6 needs Python 3.12 or later. Work in the clone of your fork (see <a href="../../developers/get-the-code/#get-the-code">Get the code</a>).</p>
 <p>Then, follow the steps below:</p>
 <ul>
-<li><strong>Update and upgrade your machine:</strong> </li>
-</ul>
-<p><div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>apt<span class="w"> </span>update<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>sudo<span class="w"> </span>apt<span class="w"> </span>upgrade<span class="w"> </span>-y
+<li>
+<p><strong>Update and upgrade your machine:</strong></p>
+<div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>apt<span class="w"> </span>update<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>sudo<span class="w"> </span>apt<span class="w"> </span>upgrade<span class="w"> </span>-y
 </code></pre></div>
-- <strong>Install Python and Node.js:</strong></p>
-<p><div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>apt<span class="w"> </span>install<span class="w"> </span>python3<span class="w"> </span>python3-pip<span class="w"> </span>-y<span class="w"> </span>
-sudo<span class="w"> </span>apt<span class="w"> </span>install<span class="w"> </span>nodejs<span class="w"> </span>-y
+</li>
+<li>
+<p><strong>Install Python and Node.js:</strong></p>
+<div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>apt<span class="w"> </span>install<span class="w"> </span>python3<span class="w"> </span>python3-pip<span class="w"> </span>python3-venv<span class="w"> </span>nodejs<span class="w"> </span>npm<span class="w"> </span>-y
 </code></pre></div>
-  Watcher is built with <strong>Node.js 22</strong> (the version of the Docker image): install it from NodeSource or nvm if your distribution ships an older one.
-- <strong>Create and activate a Python virtual environment:</strong></p>
-<p><div class="highlight"><pre><span></span><code>python3<span class="w"> </span>-m<span class="w"> </span>venv<span class="w"> </span>.venv<span class="w"> </span><span class="p">|</span><span class="nb">source</span><span class="w"> </span>.venv/bin/activate
+<p>Watcher is built with <strong>Node.js 22</strong> (the version of the Docker image): install it from NodeSource or nvm if your distribution ships an older one.</p>
+</li>
+<li>
+<p><strong>Install the system dependencies</strong> of <code>python-ldap</code>, of <code>mysqlclient</code> and of the tokenizers (Rust):</p>
+<div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>apt<span class="w"> </span>install<span class="w"> </span>-y<span class="w"> </span>libsasl2-dev<span class="w"> </span>python-dev-is-python3<span class="w"> </span>libldap2-dev<span class="w"> </span>libssl-dev<span class="w"> </span>default-libmysqlclient-dev
+curl<span class="w"> </span>https://sh.rustup.rs<span class="w"> </span>-sSf<span class="w"> </span><span class="p">|</span><span class="w"> </span>sh<span class="w"> </span>-s<span class="w"> </span>--<span class="w"> </span>-y<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">source</span><span class="w"> </span><span class="nv">$HOME</span>/.cargo/env
 </code></pre></div>
-- <strong>Pull Watcher code:</strong></p>
-<p><div class="highlight"><pre><span></span><code>git<span class="w"> </span>clone<span class="w"> </span>&lt;your_forked_repository.git&gt;
+</li>
+<li>
+<p><strong>Move to the <code>Watcher/</code> folder</strong> of the clone of your fork (the folder of <code>requirements.txt</code> and <code>package.json</code>), then <strong>create and activate a Python virtual environment:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="nb">cd</span><span class="w"> </span>Watcher
+python3<span class="w"> </span>-m<span class="w"> </span>venv<span class="w"> </span>.venv<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">source</span><span class="w"> </span>.venv/bin/activate
 </code></pre></div>
-- <strong>Move to the following directory:</strong></p>
-<p><div class="highlight"><pre><span></span><code><span class="nb">cd</span><span class="w"> </span>Watcher/Watcher
+</li>
+<li>
+<p><strong>Install the Python dependencies,</strong> then Torch (CPU version):</p>
+<div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>-r<span class="w"> </span>requirements.txt
+pip<span class="w"> </span>install<span class="w"> </span>--extra-index-url<span class="w"> </span>https://download.pytorch.org/whl/cpu<span class="w"> </span><span class="nv">torch</span><span class="o">==</span><span class="m">2</span>.13.0<span class="w"> </span><span class="nv">torchvision</span><span class="o">==</span><span class="m">0</span>.28.0<span class="w"> </span><span class="nv">torchaudio</span><span class="o">==</span><span class="m">2</span>.11.0
 </code></pre></div>
-- <strong>Install</strong> <code>python-ldap</code> <strong>dependencies:</strong></p>
-<p><div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>apt<span class="w"> </span>install<span class="w"> </span>-y<span class="w"> </span>libsasl2-dev<span class="w"> </span>python-dev-is-python3<span class="w"> </span>libldap2-dev<span class="w"> </span>libssl-dev
+</li>
+<li>
+<p><strong>Install the Node.js dependencies and build the frontend</strong> once (Django serves the bundle; see <a href="../../developers/modify-the-frontend/#modify-the-frontend">Modify the frontend</a> to rebuild it at each change):</p>
+<div class="highlight"><pre><span></span><code>npm<span class="w"> </span>install
+npm<span class="w"> </span>run<span class="w"> </span>build
 </code></pre></div>
-- <strong>Install</strong> <code>mysqlclient</code> <strong>dependency:</strong></p>
-<p><div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>apt<span class="w"> </span>install<span class="w"> </span>default-libmysqlclient-dev
-</code></pre></div>
-- <strong>Install Rust (for tokenizers, etc)</strong></p>
-<p><div class="highlight"><pre><span></span><code>curl<span class="w"> </span>https://sh.rustup.rs<span class="w"> </span>-sSf<span class="w"> </span><span class="p">|</span><span class="w"> </span>sh<span class="w"> </span>-s<span class="w"> </span>--<span class="w"> </span>-y<span class="w"> </span><span class="p">|</span><span class="nb">source</span><span class="w"> </span><span class="nv">$HOME</span>/.cargo/env<span class="w"> </span>
-</code></pre></div>
-- <strong>Install Python dependencies:</strong></p>
-<p><div class="highlight"><pre><span></span><code>pip3<span class="w"> </span>install<span class="w"> </span>-r<span class="w"> </span>requirements.txt
-</code></pre></div>
-- <strong>Install Torch and Torchvision dependencies:</strong></p>
-<p><div class="highlight"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span>--extra-index-url<span class="w"> </span>https://download.pytorch.org/whl/cpu<span class="w"> </span><span class="nv">torch</span><span class="o">==</span><span class="m">2</span>.13.0<span class="w"> </span><span class="nv">torchvision</span><span class="o">==</span><span class="m">0</span>.28.0<span class="w"> </span><span class="nv">torchaudio</span><span class="o">==</span><span class="m">2</span>.11.0
-</code></pre></div>
-- <strong>Install Node.js dependencies:</strong>
-    <div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>apt<span class="w"> </span>install<span class="w"> </span>npm<span class="w"> </span>-y
-npm<span class="w"> </span>install
-</code></pre></div>
-- <strong>Install MySQL:</strong></p>
-<p><div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>apt<span class="w"> </span>install<span class="w"> </span>mysql-server<span class="w"> </span>-y
+</li>
+<li>
+<p><strong>Install MySQL:</strong></p>
+<div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>apt<span class="w"> </span>install<span class="w"> </span>mysql-server<span class="w"> </span>-y
 sudo<span class="w"> </span>mysql_secure_installation
 </code></pre></div>
-    - Enter root password.
-    - You may now enter <code>Y</code> and <code>ENTER</code>. Accept all fields. This will remove some anonymous users and the test database,<br />
-    disable remote root logins, and load these new rules so that MySQL immediately respects any changes made.</p>
-<p><strong>Create &amp; Configure Watcher database:</strong>
-  <div class="highlight"><pre><span></span><code><span class="w">  </span><span class="n">sudo</span><span class="w"> </span><span class="n">mysql</span><span class="w"> </span>
-<span class="w">  </span><span class="k">CREATE</span><span class="w"> </span><span class="k">USER</span><span class="w"> </span><span class="s1">'watcher'</span><span class="o">@</span><span class="s1">'localhost'</span><span class="w"> </span><span class="n">IDENTIFIED</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="s1">'Ee5kZm4fWWAmE9hs!'</span><span class="p">;</span>
-<span class="w">  </span><span class="k">GRANT</span><span class="w"> </span><span class="k">ALL</span><span class="w"> </span><span class="k">PRIVILEGES</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="o">*</span><span class="p">.</span><span class="o">*</span><span class="w"> </span><span class="k">TO</span><span class="w"> </span><span class="s1">'watcher'</span><span class="o">@</span><span class="s1">'localhost'</span><span class="w"> </span><span class="k">WITH</span><span class="w"> </span><span class="k">GRANT</span><span class="w"> </span><span class="k">OPTION</span><span class="p">;</span>
-<span class="w">  </span><span class="k">CREATE</span><span class="w"> </span><span class="k">DATABASE</span><span class="w"> </span><span class="n">db_watcher</span><span class="p">;</span>
-<span class="w">  </span><span class="n">use</span><span class="w"> </span><span class="n">db_watcher</span><span class="p">;</span>
-<span class="w">  </span><span class="n">exit</span>
-</code></pre></div></p>
-<div class="highlight"><pre><span></span><code>systemctl<span class="w"> </span>status<span class="w"> </span>mysql.service
+<p>Enter the root password, then answer <code>Y</code> to every question: it removes the anonymous users and the test database, disables the remote root logins, and reloads the rules.</p>
+</li>
+<li>
+<p><strong>Create the Watcher database and its user:</strong> open the MySQL console with <code>sudo mysql</code>, then run:</p>
+<div class="highlight"><pre><span></span><code><span class="k">CREATE</span><span class="w"> </span><span class="k">USER</span><span class="w"> </span><span class="s1">'watcher'</span><span class="o">@</span><span class="s1">'localhost'</span><span class="w"> </span><span class="n">IDENTIFIED</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="s1">'Ee5kZm4fWWAmE9hs!'</span><span class="p">;</span>
+<span class="k">GRANT</span><span class="w"> </span><span class="k">ALL</span><span class="w"> </span><span class="k">PRIVILEGES</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="o">*</span><span class="p">.</span><span class="o">*</span><span class="w"> </span><span class="k">TO</span><span class="w"> </span><span class="s1">'watcher'</span><span class="o">@</span><span class="s1">'localhost'</span><span class="w"> </span><span class="k">WITH</span><span class="w"> </span><span class="k">GRANT</span><span class="w"> </span><span class="k">OPTION</span><span class="p">;</span>
+<span class="k">CREATE</span><span class="w"> </span><span class="k">DATABASE</span><span class="w"> </span><span class="n">db_watcher</span><span class="p">;</span>
+<span class="n">exit</span>
 </code></pre></div>
-<p><code>bash
-  cd Watcher/Watcher</code></p>
-<p>In <code>settings.py</code> change <code>HOST</code> variable to <code>localhost</code>:</p>
-<p><code>python
-    DATABASES = {
-      'default': {
-        'ENGINE': 'django.db.backends.mysql',
-        'CONN_MAX_AGE': 3600,
-        'NAME': 'db_watcher',
-        'USER': 'watcher',
-        'PASSWORD': 'Ee5kZm4fWWAmE9hs!',
-        'HOST': 'localhost',
-        'PORT': '3306',
-        'OPTIONS': {
-          'init_command': "SET sql_mode='STRICT_TRANS_TABLES'",
-        },
-      }
-    }</code></p>
+<p>Check that MySQL runs: <code>systemctl status mysql.service</code>.</p>
+</li>
+<li>
+<p><strong>Give Watcher its settings</strong> in the terminal that runs it. Without Docker, no <code>.env</code> file is read: <code>settings.py</code> only reads the environment variables. From the <code>Watcher/</code> folder where you are, create the root <code>.env</code>, one level up (<code>cp ../.env.example ../.env</code>), then in it:</p>
 <ul>
-<li><span style="color:red"><strong>[IMPORTANT]</strong> When <strong>commit</strong> put <code>HOST</code> variable back to <code>db_watcher</code></span>
- <code>bash
-    cd ..</code></li>
-<li><strong><a href="../../install-watcher/launch-watcher/#migrate">Migrate</a> the database:</strong> </li>
+<li>fill the two secret keys (see <a href="../../install-watcher/launch-watcher/#configure">Configure</a>), and keep them: the saved credentials of the connectors need the same <code>CONNECTORS_ENCRYPTION_KEY</code> at each start;</li>
+<li>uncomment <code>DB_HOST=localhost</code>, and set <code>DB_PASSWORD</code> to the password of the MySQL user above;</li>
+<li>replace the service names of the addresses (<code>searxng</code>, <code>certstream</code>, <code>screenshotter</code>) with <code>localhost</code>, or the machine that runs the service;</li>
+<li>behind a proxy, fill <code>HTTP_PROXY</code>, <code>HTTPS_PROXY</code> and <code>NO_PROXY</code> (add your internal instances reached directly).</li>
 </ul>
-<p><code>bash
-  python3 manage.py migrate</code>
-- <strong>Run Watcher:</strong></p>
-<p><code>bash
-  python3 manage.py runserver</code></p>
+<p>Then export its variables, in each terminal that runs Watcher. <code>source .env</code> does not work: some values hold spaces or parentheses.</p>
+<div class="highlight"><pre><span></span><code>openssl<span class="w"> </span>rand<span class="w"> </span>-base64<span class="w"> </span><span class="m">33</span><span class="w">                  </span><span class="c1"># value of DJANGO_SECRET_KEY</span>
+openssl<span class="w"> </span>rand<span class="w"> </span>-base64<span class="w"> </span><span class="m">32</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>tr<span class="w"> </span><span class="s1">'+/'</span><span class="w"> </span><span class="s1">'-_'</span><span class="w">   </span><span class="c1"># value of CONNECTORS_ENCRYPTION_KEY</span>
+<span class="k">while</span><span class="w"> </span><span class="nv">IFS</span><span class="o">=</span><span class="w"> </span><span class="nb">read</span><span class="w"> </span>-r<span class="w"> </span>l<span class="p">;</span><span class="w"> </span><span class="k">do</span><span class="w"> </span><span class="k">case</span><span class="w"> </span><span class="s2">"</span><span class="nv">$l</span><span class="s2">"</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="s1">''</span><span class="p">|</span><span class="s1">'#'</span>*<span class="o">)</span><span class="w"> </span><span class="p">;;</span><span class="w"> </span>*<span class="o">)</span><span class="w"> </span><span class="nb">export</span><span class="w"> </span><span class="s2">"</span><span class="nv">$l</span><span class="s2">"</span><span class="p">;;</span><span class="w"> </span><span class="k">esac</span><span class="p">;</span><span class="w"> </span><span class="k">done</span><span class="w"> </span>&lt;<span class="w"> </span>../.env
+</code></pre></div>
+</li>
+<li>
+<p><strong><a href="../../install-watcher/launch-watcher/#migrate">Migrate</a> the database,</strong> from the Django project (<code>Watcher/Watcher/</code>):</p>
+<div class="highlight"><pre><span></span><code><span class="nb">cd</span><span class="w"> </span>Watcher
+python3<span class="w"> </span>manage.py<span class="w"> </span>migrate
+</code></pre></div>
+</li>
+<li>
+<p><strong>Run Watcher:</strong></p>
+<div class="highlight"><pre><span></span><code>python3<span class="w"> </span>manage.py<span class="w"> </span>runserver
+</code></pre></div>
+<p>It answers on http://localhost:8000.</p>
+</li>
+</ul>
 
 
 
@@ -2197,7 +2432,7 @@ sudo<span class="w"> </span>mysql_secure_installation
       <nav class="md-footer__inner md-grid" aria-label="Footer" >
         
           
-          <a href="../open-a-pull-request-pr-to-contribute-to-this-project/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Open a Pull Request (PR) to contribute to this project">
+          <a href="../get-the-code/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Get the code">
             <div class="md-footer__button md-icon">
               
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
@@ -2207,20 +2442,20 @@ sudo<span class="w"> </span>mysql_secure_installation
                 Previous
               </span>
               <div class="md-ellipsis">
-                Open a Pull Request (PR) to contribute to this project
+                Get the code
               </div>
             </div>
           </a>
         
         
           
-          <a href="../deploy-a-simple-smtp-server-to-test-the-email-notifications/" class="md-footer__link md-footer__link--next" aria-label="Next: Deploy a simple SMTP server to test the email notifications">
+          <a href="../architecture-and-credits/" class="md-footer__link md-footer__link--next" aria-label="Next: Architecture and credits">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                Deploy a simple SMTP server to test the email notifications
+                Architecture and credits
               </div>
             </div>
             <div class="md-footer__button md-icon">
@@ -2270,6 +2505,8 @@ sudo<span class="w"> </span>mysql_secure_installation
     
       <script src="../../../assets/javascripts/bundle.9e76c64c.min.js"></script>
       
+      
+        <script src="../../../assets/external-links.js"></script>
       
     
   </body>

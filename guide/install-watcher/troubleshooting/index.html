@@ -223,7 +223,7 @@
     
     
       <li class="md-tabs__item md-tabs__item--active">
-        <a href="../launch-watcher/" class="md-tabs__link">
+        <a href="../prerequisites/" class="md-tabs__link">
           
   
   Install Watcher
@@ -461,6 +461,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../prerequisites/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Prerequisites
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../launch-watcher/" class="md-nav__link">
         
   
@@ -580,6 +607,39 @@
     <span class="md-ellipsis">
       <span class="md-typeset">
         Remove the database
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-database-is-unhealthy-after-a-password-change" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The database is unhealthy after a password change
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-port-is-already-in-use" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        A port is already in use
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#unknown-server-host-db_watcher" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Unknown server host 'db_watcher'
       </span>
     </span>
   </a>
@@ -1298,6 +1358,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../../update-watcher/moving-from-the-quick-trial-to-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Moving from the quick trial to deployment/
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../update-watcher/managing-breaking-changes-optional/" class="md-nav__link">
         
   
@@ -1411,14 +1498,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../developers/open-a-pull-request-pr-to-contribute-to-this-project/" class="md-nav__link">
+      <a href="../../developers/get-the-code/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-  Open a Pull Request (PR) to contribute to this project
+  Get the code
 
     
   </span>
@@ -1446,6 +1533,33 @@
     
   
   Setup Watcher environment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../developers/architecture-and-credits/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Architecture and credits
 
     
   </span>
@@ -1581,6 +1695,33 @@
     
   
   Build the documentation
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../developers/commit-push-and-open-a-pull-request/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Commit, push and open a Pull Request
 
     
   </span>
@@ -2132,6 +2273,39 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-database-is-unhealthy-after-a-password-change" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The database is unhealthy after a password change
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#a-port-is-already-in-use" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        A port is already in use
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#unknown-server-host-db_watcher" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Unknown server host 'db_watcher'
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#useful-commands" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2164,19 +2338,28 @@
 
 <h1 id="troubleshooting">Troubleshooting<a class="headerlink" href="#troubleshooting" title="Permanent link">&para;</a></h1>
 <h2 id="remove-the-database">Remove the database<a class="headerlink" href="#remove-the-database" title="Permanent link">&para;</a></h2>
-<p>You may want to <strong>reset</strong> your database entirely, in case of troubleshooting or other. To do this, you need to remove the database stored in your host system and restart the instance:</p>
-<pre><code>docker compose down
-docker volume rm watcher-project_db_data
-docker volume rm watcher-project_db_log
+<p>You may want to <strong>reset</strong> your database entirely, in case of troubleshooting or other. <strong>This deletes all your data</strong>: run <code>make backup</code> first if you may need it. The database is stored in the <code>db_watcher/</code> directory at the repository root:</p>
+<pre><code># from the deployment/ directory
+make down
+sudo rm -rf ../db_watcher
+make up
 </code></pre>
-<p>Now, you can rebuild the image and the parameters will be taken into account:</p>
-<pre><code>docker compose up
-</code></pre>
-<p>Don't forget to <a href="../../install-watcher/launch-watcher/#migrate">migrate</a>.</p>
+<p>The database is created again with the credentials of <code>deployment/.env</code>. Don't forget to <a href="../../install-watcher/launch-watcher/#migrate">migrate</a>, <a href="../../install-watcher/launch-watcher/#create-admin-user">create an admin user</a> and <a href="../../install-watcher/launch-watcher/#populate-your-database">populate the database</a>.</p>
+<h2 id="the-database-is-unhealthy-after-a-password-change">The database is unhealthy after a password change<a class="headerlink" href="#the-database-is-unhealthy-after-a-password-change" title="Permanent link">&para;</a></h2>
+<p><code>make up</code> stops with <code>dependency failed to start: container db_watcher is unhealthy</code>, and the health check of the database (<code>docker inspect db_watcher</code>) shows <code>Access denied for user 'watcher'</code>: <code>DB_USER</code>, <code>DB_PASSWORD</code> or <code>DB_ROOT_PASSWORD</code> changed in <code>deployment/.env</code> after the database was created, and MySQL keeps the credentials of its first start. Put the former values back in <code>deployment/.env</code>, or start from an empty database as described in <a href="#remove-the-database">Remove the database</a> (<strong>this deletes all your data</strong>).</p>
+<h2 id="a-port-is-already-in-use">A port is already in use<a class="headerlink" href="#a-port-is-already-in-use" title="Permanent link">&para;</a></h2>
+<p><code>make up</code> or <code>make dev</code> stops with <code>failed to bind host port 127.0.0.1:3306/tcp: address already in use</code> (or <code>9020</code>): another program of the host uses that port, often a MySQL installed for the manual setup. Stop it (<code>sudo service mysql stop</code>), or give the stack another port in <code>deployment/.env</code> (<code>DB_WATCHER_PORT=3307</code>, <code>WATCHER_PORT=9021</code>), then <code>make down</code> and start again: a container that failed to bind its port can stay without its network until it is created again.</p>
+<h2 id="unknown-server-host-db_watcher">Unknown server host 'db_watcher'<a class="headerlink" href="#unknown-server-host-db_watcher" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>With Docker:</strong> the <code>db_watcher</code> container is not on the network of the stack (after a failed start, see above). <code>make down</code>, then <code>make up</code> or <code>make dev</code>, creates the containers again.</li>
+<li><strong>Without Docker:</strong> <code>settings.py</code> looks for the database on <code>db_watcher</code> by default. Set <code>DB_HOST=localhost</code> (and <code>DB_PASSWORD</code>) in the root <code>.env</code>, then export its variables again in the terminal that runs Watcher, see <a href="../../developers/setup-watcher-environment/#without-docker-manual-installation">Without Docker</a>.</li>
+</ul>
 <h2 id="useful-commands">Useful commands<a class="headerlink" href="#useful-commands" title="Permanent link">&para;</a></h2>
-<p>Use <code>docker compose up -d</code> if you want to run it in background.</p>
-<p>Run interactive shell session on the Watcher container:</p>
-<pre><code>docker compose run watcher bash
+<p>From the <code>deployment/</code> directory:</p>
+<pre><code>docker compose ps                       # state of the containers
+docker compose logs -f watcher          # follow the logs of Watcher
+docker compose exec watcher bash        # interactive shell in the running Watcher container
+docker compose exec watcher python manage.py shell
 </code></pre>
 
 
@@ -2288,6 +2471,8 @@ docker volume rm watcher-project_db_log
     
       <script src="../../../assets/javascripts/bundle.9e76c64c.min.js"></script>
       
+      
+        <script src="../../../assets/external-links.js"></script>
       
     
   </body>

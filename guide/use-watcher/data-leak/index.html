@@ -221,7 +221,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../../install-watcher/launch-watcher/" class="md-tabs__link">
+        <a href="../../install-watcher/prerequisites/" class="md-tabs__link">
           
   
   Install Watcher
@@ -448,6 +448,33 @@
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install-watcher/prerequisites/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Prerequisites
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
               
                 
                   
@@ -1239,6 +1266,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../../update-watcher/moving-from-the-quick-trial-to-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Moving from the quick trial to deployment/
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../update-watcher/managing-breaking-changes-optional/" class="md-nav__link">
         
   
@@ -1352,14 +1406,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../developers/open-a-pull-request-pr-to-contribute-to-this-project/" class="md-nav__link">
+      <a href="../../developers/get-the-code/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-  Open a Pull Request (PR) to contribute to this project
+  Get the code
 
     
   </span>
@@ -1387,6 +1441,33 @@
     
   
   Setup Watcher environment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../developers/architecture-and-credits/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Architecture and credits
 
     
   </span>
@@ -1522,6 +1603,33 @@
     
   
   Build the documentation
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../developers/commit-push-and-open-a-pull-request/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Commit, push and open a Pull Request
 
     
   </span>
@@ -2078,9 +2186,10 @@
     <img alt="Data Leak" src="../../../../assets/gifs/data-leak-detection.gif" width="90%">
 </p>
 
-<p><strong>Data Leak</strong> searches the paste sites and the code registries (Pastebin, GitHub, GitLab, Bitbucket, npm, StackOverflow...) for the <strong>patterns</strong> you give it: a domain, an internal name, a regular expression.</p>
+<p><strong>Data Leak</strong> searches the paste sites and the code registries (Pastebin, StackOverflow, GitHub, GitLab, Bitbucket, APKMirror, npm...) for the <strong>patterns</strong> you give it: a domain, an internal name, a regular expression.</p>
 <ul>
 <li>Each page that matches becomes an <strong>alert</strong>: open it to read where it was found, take a <strong>screenshot</strong> of it (a leaked page is often deleted afterwards) and archive it once it is handled.</li>
+<li>To use the <strong>Pastebin</strong> scraping API you need a Pastebin pro account, and Watcher's public IP must be whitelisted (see <a href="https://pastebin.com/doc_scraping_api">Pastebin scraping API</a>).</li>
 <li>The search runs every five minutes through SearxNG; the alerts go to the channels set in <a href="../../use-watcher/connectors/#connectors">Notifications</a>.</li>
 </ul>
 
@@ -2193,6 +2302,8 @@
     
       <script src="../../../assets/javascripts/bundle.9e76c64c.min.js"></script>
       
+      
+        <script src="../../../assets/external-links.js"></script>
       
     
   </body>

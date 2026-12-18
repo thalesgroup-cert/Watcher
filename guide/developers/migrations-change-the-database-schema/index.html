@@ -221,7 +221,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../../install-watcher/launch-watcher/" class="md-tabs__link">
+        <a href="../../install-watcher/prerequisites/" class="md-tabs__link">
           
   
   Install Watcher
@@ -448,6 +448,33 @@
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install-watcher/prerequisites/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Prerequisites
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
               
                 
                   
@@ -1222,6 +1249,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../../update-watcher/moving-from-the-quick-trial-to-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Moving from the quick trial to deployment/
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../update-watcher/managing-breaking-changes-optional/" class="md-nav__link">
         
   
@@ -1340,14 +1394,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../open-a-pull-request-pr-to-contribute-to-this-project/" class="md-nav__link">
+      <a href="../get-the-code/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-  Open a Pull Request (PR) to contribute to this project
+  Get the code
 
     
   </span>
@@ -1375,6 +1429,33 @@
     
   
   Setup Watcher environment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture-and-credits/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Architecture and credits
 
     
   </span>
@@ -1581,6 +1662,33 @@
     
   
   Build the documentation
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../commit-push-and-open-a-pull-request/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Commit, push and open a Pull Request
 
     
   </span>
@@ -2178,7 +2286,14 @@ but you’ll need to know when to make migrations, when to run them, and the com
 <p>When you are <strong>making a change to a model</strong>, for instance, adding a new field to: <strong>/Watcher/Watcher/data_leak/models.py</strong>
 Then, you need to create a new migration based on the changes you have made:</p>
 <ul>
-<li>Go to <strong>/Watcher/Watcher/</strong> and run this command: <code>python3 manage.py makemigrations</code></li>
+<li><strong>Without Docker</strong>: go to <strong>/Watcher/Watcher/</strong> and run this command: <code>python3 manage.py makemigrations</code></li>
+<li>
+<p><strong>With Docker</strong> (<code>make dev</code> running), from <code>deployment/</code>: run it in the container, then copy the new file into your sources (the container keeps it otherwise), here for <code>data_leak</code>:</p>
+<pre><code>docker compose exec watcher python manage.py makemigrations
+docker compose cp watcher:/app/Watcher/data_leak/migrations/. ../Watcher/Watcher/data_leak/migrations/
+</code></pre>
+<p>Then <code>git status</code> shows the new migration file, to commit with your change of the model.</p>
+</li>
 </ul>
 <p><span style="color:red"> <strong>[IMPORTANT]</strong> Run the <code>makemigrations</code> command <strong>only once</strong></span>, when you have made <strong>all the changes</strong>. 
 Otherwise, it will create <strong>several unnecessary migration files</strong>.</p>
@@ -2292,6 +2407,8 @@ Otherwise, it will create <strong>several unnecessary migration files</strong>.<
     
       <script src="../../../assets/javascripts/bundle.9e76c64c.min.js"></script>
       
+      
+        <script src="../../../assets/external-links.js"></script>
       
     
   </body>

@@ -20,7 +20,7 @@
         <link rel="prev" href="../">
       
       
-        <link rel="next" href="../managing-breaking-changes-optional/">
+        <link rel="next" href="../moving-from-the-quick-trial-to-deployment/">
       
       
         
@@ -221,7 +221,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../../install-watcher/launch-watcher/" class="md-tabs__link">
+        <a href="../../install-watcher/prerequisites/" class="md-tabs__link">
           
   
   Install Watcher
@@ -448,6 +448,33 @@
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install-watcher/prerequisites/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Prerequisites
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
               
                 
                   
@@ -1239,6 +1266,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../moving-from-the-quick-trial-to-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Moving from the quick trial to deployment/
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../managing-breaking-changes-optional/" class="md-nav__link">
         
   
@@ -1352,14 +1406,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../developers/open-a-pull-request-pr-to-contribute-to-this-project/" class="md-nav__link">
+      <a href="../../developers/get-the-code/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-  Open a Pull Request (PR) to contribute to this project
+  Get the code
 
     
   </span>
@@ -1387,6 +1441,33 @@
     
   
   Setup Watcher environment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../developers/architecture-and-credits/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Architecture and credits
 
     
   </span>
@@ -1522,6 +1603,33 @@
     
   
   Build the documentation
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../developers/commit-push-and-open-a-pull-request/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Commit, push and open a Pull Request
 
     
   </span>
@@ -2078,11 +2186,11 @@
 <ol>
 <li><code>make backup</code>: saves the database in <code>deployment/backups/</code>.</li>
 <li><code>cp ../.env ../.env.backup</code>: makes a safety copy of your settings file.</li>
-<li><code>git checkout -- ../.env</code>: drops your changes in the old <code>.env</code> of the repository (your copy is safe), so that the next step is not refused.</li>
+<li><code>git checkout -- ../.env</code>, <strong>only if</strong> <code>git status</code> lists <code>.env</code> (an older version kept it in the repository): drops your changes in it (your copy is safe), so that the next step is not refused.</li>
 <li><code>git pull</code>: downloads the new version of Watcher, with the new <a href="https://github.com/thalesgroup-cert/Watcher/blob/master/deployment/docker-compose.yml">docker-compose.yml</a>.</li>
 <li><code>cp ../.env.backup ../.env</code>: puts your settings back.</li>
 <li><code>diff ../.env.example ../.env</code>: shows the settings that differ: add by hand the ones your <code>.env</code> misses (none is required, each has a default).</li>
-<li><code>diff .env.example .env</code>: same for the deployment settings of <code>deployment/.env</code>.</li>
+<li><code>diff .env.example .env</code>: same for the deployment settings of <code>deployment/.env</code>. If it still defines <code>DJANGO_SECRET_KEY</code> or <code>DATA_LEAK_SEARX_URL</code>, move the secret key to the root <code>.env</code> and delete both lines: <code>deployment/.env</code> would override the root <code>.env</code>.</li>
 <li><code>make down</code>: stops Watcher.</li>
 <li><code>make pull</code>: downloads the new images: Watcher, the screenshot service and the local AI.</li>
 <li><code>make migrate</code>: updates the database to the new version.</li>
@@ -2091,7 +2199,7 @@
 <li><code>docker compose logs -f llm</code>: follows the local AI while it downloads its model: it is ready at the line <code>listening on</code>.</li>
 </ol>
 <p>The local AI container downloads a model of about 500 MB at its first start (a few minutes). Until then the summaries use a template and are written again afterwards. Nothing downloads? Set <code>HTTPS_PROXY</code> in <code>deployment/.env</code>, then <code>make up</code>. Stalled? <code>docker compose restart llm</code> resumes it.</p>
-<p>No <code>make</code>? Use <code>docker compose down</code>, <code>docker compose pull</code>, <code>docker compose run --rm watcher python manage.py migrate</code>, <code>docker compose run --rm watcher python manage.py populate_db</code> and <code>docker compose up -d</code>, with the <a href="https://github.com/thalesgroup-cert/Watcher/blob/master/docker-compose.yml">docker-compose.yml</a> of the repository. No <code>git</code>? Download the new <a href="https://github.com/thalesgroup-cert/Watcher/blob/master/deployment/docker-compose.yml">docker-compose.yml</a> and replace yours.</p>
+<p><strong>Quick trial</strong> (the <code>docker-compose.yml</code> of the repository root): from the repository root, <code>git pull</code>, <code>docker compose pull</code>, <code>docker compose up -d</code>, then <code>docker compose exec watcher python manage.py migrate</code> and <code>docker compose exec watcher python manage.py populate_db</code>. To keep using it on a server, move it to <code>deployment/</code> first: see <a href="../../update-watcher/moving-from-the-quick-trial-to-deployment/#moving-from-the-quick-trial-to-deployment">Moving from the quick trial to deployment/</a>.</p>
 
 
 
@@ -2146,13 +2254,13 @@
         
         
           
-          <a href="../managing-breaking-changes-optional/" class="md-footer__link md-footer__link--next" aria-label="Next: Managing Breaking Changes (optional)">
+          <a href="../moving-from-the-quick-trial-to-deployment/" class="md-footer__link md-footer__link--next" aria-label="Next: Moving from the quick trial to deployment&#x2f;">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                Managing Breaking Changes (optional)
+                Moving from the quick trial to deployment/
               </div>
             </div>
             <div class="md-footer__button md-icon">
@@ -2202,6 +2310,8 @@
     
       <script src="../../../assets/javascripts/bundle.9e76c64c.min.js"></script>
       
+      
+        <script src="../../../assets/external-links.js"></script>
       
     
   </body>

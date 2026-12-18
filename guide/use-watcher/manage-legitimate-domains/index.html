@@ -221,7 +221,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../../install-watcher/launch-watcher/" class="md-tabs__link">
+        <a href="../../install-watcher/prerequisites/" class="md-tabs__link">
           
   
   Install Watcher
@@ -448,6 +448,33 @@
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install-watcher/prerequisites/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Prerequisites
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
               
                 
                   
@@ -1331,6 +1358,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../../update-watcher/moving-from-the-quick-trial-to-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Moving from the quick trial to deployment/
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../update-watcher/managing-breaking-changes-optional/" class="md-nav__link">
         
   
@@ -1444,14 +1498,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../developers/open-a-pull-request-pr-to-contribute-to-this-project/" class="md-nav__link">
+      <a href="../../developers/get-the-code/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-  Open a Pull Request (PR) to contribute to this project
+  Get the code
 
     
   </span>
@@ -1479,6 +1533,33 @@
     
   
   Setup Watcher environment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../developers/architecture-and-credits/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Architecture and credits
 
     
   </span>
@@ -1614,6 +1695,33 @@
     
   
   Build the documentation
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../developers/commit-push-and-open-a-pull-request/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Commit, push and open a Pull Request
 
     
   </span>
@@ -2271,13 +2379,15 @@
 <p>Watcher automatically monitors RDAP changes for legitimate domains:</p>
 <ul>
 <li><strong>Registrar changes</strong>: Alerts when domain ownership transfers</li>
-<li><strong>Expiry date updates</strong>: Notifications 30/15/7 days before expiration</li>
+<li><strong>Expiry date updates</strong>: one notification per expiry date, when it is 30 days away or less (a date the registry gave lately); a renewal re-arms it</li>
+<li><strong>Several domains at once</strong>: when more than one domain is close to expiry in the same pass, one grouped message lists them (the three nearest, then a count) instead of one message each.</li>
+<li><strong>Expired domains</strong> (<code>legitimate_domain_expired</code>, off by default, on Slack, Citadel, e-mail and TheHive): from the day after the expiry date and for 30 days, each pass of the registry check (every 30 minutes) decides: a new date means no alert; a domain still registered in a grace, redemption or pending-delete status is <em>Expired, not renewed</em> (severity 2); a domain the registry no longer knows, twice in a row, is <em>Domain available, can be registered by anyone</em> (severity 3); a date passed for 7 days or more with the registry saying only <code>active</code> is <em>Expiry date passed, renewal not confirmed</em> (severity 1). An unreachable or unsure registry sends nothing and is asked again. Each level goes out once per expiry date (so at most three alerts, in rising order), at most 5 per pass, and a domain expired for more than 30 days is not alerted</li>
 <li><strong>Status changes</strong>: Tracks available/disabled/registered transitions</li>
 </ul>
 <p>Expiring domains and certificates are counted at the top of <code>/#/legitimate_domains</code> (a click filters the list) and on the Overview.</p>
 <h2 id="domains-the-registry-does-not-know">Domains the Registry Does Not Know<a class="headerlink" href="#domains-the-registry-does-not-know" title="Permanent link">&para;</a></h2>
 <p>A legitimate domain that the registry says does not exist is not yours (any more). After two answers in a row it goes to <strong>Pending actions</strong> ("Domain lost"): approving moves it to Website Monitoring, rejecting keeps it and it is not asked again. A name with a part before its registrable domain (<code>en.wordpress.com</code>) is never called lost.</p>
-<p>After updating from 3.x, list the domains found before this release, then queue them with <code>--apply</code>:</p>
+<p>After updating from 3.x, list the domains found before this release, then queue them with <code>--apply</code> (from the <code>deployment/</code> directory):</p>
 <pre><code>docker compose exec watcher python manage.py queue_lost_domains
 </code></pre>
 <p>To compare a stored expiry date with what the registries say now (nothing is written):</p>
@@ -2393,6 +2503,8 @@
     
       <script src="../../../assets/javascripts/bundle.9e76c64c.min.js"></script>
       
+      
+        <script src="../../../assets/external-links.js"></script>
       
     
   </body>

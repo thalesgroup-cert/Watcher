@@ -221,7 +221,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../../install-watcher/launch-watcher/" class="md-tabs__link">
+        <a href="../../install-watcher/prerequisites/" class="md-tabs__link">
           
   
   Install Watcher
@@ -448,6 +448,33 @@
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install-watcher/prerequisites/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Prerequisites
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
               
                 
                   
@@ -768,6 +795,17 @@
       On this page
     </label>
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#bulk-add-and-bulk-actions" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Bulk add and bulk actions
+      </span>
+    </span>
+  </a>
+  
+</li>
       
         <li class="md-nav__item">
   <a href="#browser-sessions-and-scripts" class="md-nav__link">
@@ -1320,6 +1358,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../../update-watcher/moving-from-the-quick-trial-to-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Moving from the quick trial to deployment/
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../update-watcher/managing-breaking-changes-optional/" class="md-nav__link">
         
   
@@ -1433,14 +1498,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../../developers/open-a-pull-request-pr-to-contribute-to-this-project/" class="md-nav__link">
+      <a href="../../developers/get-the-code/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-  Open a Pull Request (PR) to contribute to this project
+  Get the code
 
     
   </span>
@@ -1468,6 +1533,33 @@
     
   
   Setup Watcher environment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../developers/architecture-and-credits/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Architecture and credits
 
     
   </span>
@@ -1603,6 +1695,33 @@
     
   
   Build the documentation
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../developers/commit-push-and-open-a-pull-request/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Commit, push and open a Pull Request
 
     
   </span>
@@ -2143,6 +2262,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#bulk-add-and-bulk-actions" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Bulk add and bulk actions
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#browser-sessions-and-scripts" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2207,6 +2337,11 @@
 
 
 <h1 id="api-key-creation--management">API Key Creation &amp; Management<a class="headerlink" href="#api-key-creation--management" title="Permanent link">&para;</a></h1>
+<h2 id="bulk-add-and-bulk-actions">Bulk add and bulk actions<a class="headerlink" href="#bulk-add-and-bulk-actions" title="Permanent link">&para;</a></h2>
+<ul>
+<li><strong>Add many items at once.</strong> The add windows have a <em>One item per line</em> toggle, and accept a <code>.txt</code> or <code>.csv</code> file. A <strong>Preview</strong> shows what would happen without writing anything, then the summary lists each item as created, skipped or in error. <strong>Undo this import</strong> removes what the import created.</li>
+<li><strong>Act on several rows.</strong> Tick rows in any table to edit, delete or export them in one go: to Legitimate Domains (the exported sites leave Website Monitoring and appear in the legitimate list), or to MISP.</li>
+</ul>
 <p>Connect to the <code>/admin</code> page:</p>
 <ul>
 <li>Click on <strong>API Keys</strong> in <strong>Accounts</strong> part.</li>
@@ -2577,19 +2712,27 @@ GET<span class="w"> </span>/api/data_leak/keyword/?page<span class="o">=</span><
 
 <summary>Connectors</summary> <br>
 
-`^api/connectors/<connector_id>/set-default-ai/`
+`^api/connectors/<connector_id>/set-default-llm/`
 
 - **HTTP Method:** POST
 - **Pagination:** No
 - **Description:**
-    - **POST:** Sets (`{"is_default_llm": true}`) or unsets (`{"is_default_llm": false}`) the connector as the Default AI. Superusers only.
-- **Usage:** Used by the **Use as the default AI** switch of the Connectors page.
+    - **POST:** Sets (`{"is_default_llm": true}`) or unsets (`{"is_default_llm": false}`) the connector as the Default AI. The former Default AI takes rank 1 of the AI fallback order when it works. Superusers only.
+- **Usage:** Used by the **Use as the default AI** switch and by the arrows of the AI fallback order on the Connectors page.
+
+`^api/connectors/llm-fallback-order/`
+
+- **HTTP Method:** POST
+- **Pagination:** No
+- **Description:**
+    - **POST:** `{"order": ["anthropic", "gemini"]}` puts the AIs already ranked in a new order and returns every connector. An AI joins the order once its test succeeds and leaves it when it is paused, changed or fails a test: adding or removing one here is refused (400). Superusers only.
+- **Usage:** Used by the arrows of the AI fallback order on the Connectors page.
 
 </details>
 <p><br></p>
 <h2 id="specific-details">Specific Details<a class="headerlink" href="#specific-details" title="Permanent link">&para;</a></h2>
 <p>To obtain detailed information about a specific item, such as an alert, a monitored site, or any other entity in the system, you can access its details by appending <code>/(?P&lt;pk&gt;[^/.]+)/$</code> to the end of the corresponding API URL.</p>
-<p>For instance, let's say you want to retrieve information about an alert with the ID "1". You would construct the URL as follows: <code>http://0.0.0.0:9002/api/site_monitoring/alert/1</code></p>
+<p>For instance, let's say you want to retrieve information about an alert with the ID "1". You would construct the URL as follows: <code>http://localhost:9020/api/site_monitoring/alert/1</code></p>
 <p>By making a GET request to this URL using your web browser, CURL, or any HTTP client, you will receive comprehensive details about the alert with the ID "1".</p>
 <p>Following this pattern, you can easily navigate and retrieve specific information for any item in the system, ensuring efficient use of the available API endpoints.</p>
 
@@ -2702,6 +2845,8 @@ GET<span class="w"> </span>/api/data_leak/keyword/?page<span class="o">=</span><
     
       <script src="../../../assets/javascripts/bundle.9e76c64c.min.js"></script>
       
+      
+        <script src="../../../assets/external-links.js"></script>
       
     
   </body>

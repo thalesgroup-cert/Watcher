@@ -221,7 +221,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../../install-watcher/launch-watcher/" class="md-tabs__link">
+        <a href="../../install-watcher/prerequisites/" class="md-tabs__link">
           
   
   Install Watcher
@@ -448,6 +448,33 @@
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../install-watcher/prerequisites/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Prerequisites
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
               
                 
                   
@@ -1222,6 +1249,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../../update-watcher/moving-from-the-quick-trial-to-deployment/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Moving from the quick trial to deployment/
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../update-watcher/managing-breaking-changes-optional/" class="md-nav__link">
         
   
@@ -1340,14 +1394,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../open-a-pull-request-pr-to-contribute-to-this-project/" class="md-nav__link">
+      <a href="../get-the-code/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-  Open a Pull Request (PR) to contribute to this project
+  Get the code
 
     
   </span>
@@ -1375,6 +1429,33 @@
     
   
   Setup Watcher environment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture-and-credits/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Architecture and credits
 
     
   </span>
@@ -1522,6 +1603,33 @@
     
   
   Build the documentation
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../commit-push-and-open-a-pull-request/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Commit, push and open a Pull Request
 
     
   </span>
@@ -2075,16 +2183,19 @@
 
 <h1 id="modify-the-frontend">Modify the frontend<a class="headerlink" href="#modify-the-frontend" title="Permanent link">&para;</a></h1>
 <p>If you need to modify the frontend <code>/Watcher/Watcher/frontend</code>:</p>
-<p>From <code>/Watcher/Watcher/</code>, run the command below:</p>
-<pre><code>npm run dev
+<ul>
+<li><strong>With Docker</strong>: start Watcher with <code>make dev</code> (see <a href="../../developers/setup-watcher-environment/#with-docker-make-dev">With Docker (make dev)</a>): its <code>frontend</code> container runs <code>npm run dev</code> for you.</li>
+<li><strong>Without Docker</strong>: from <code>/Watcher/</code> (the folder of <code>package.json</code>), run the command below and let it run in background:<pre><code>npm run dev
 </code></pre>
-<p>Let this command run in background.
-Now, when modifying the frontend (React 19 + TypeScript + MUI, in <code>/Watcher/Watcher/frontend/src</code>), Vite rebuilds it into one file (<code>/Watcher/Watcher/frontend/static/frontend/main.js</code>, with <code>main.css</code>) that Django serves.</p>
+</li>
+</ul>
+<p>Now, when modifying the frontend (React 19 + TypeScript + MUI, in <code>/Watcher/Watcher/frontend/src</code>), Vite rebuilds it into one file (<code>/Watcher/Watcher/frontend/static/frontend/main.js</code>, with <code>main.css</code>) that Django serves.</p>
 <p>The code is organised by page: <code>features/&lt;module&gt;/</code> holds the API calls, the TanStack Query hooks and the components of one page (<code>features/overview</code> is the home page), <code>ui/</code> the shared building blocks (page header, tables, inspector, world map, charts) and <code>layouts/AppShell.tsx</code> the sidebar.</p>
 <p><span style="color:red"><strong>[IMPORTANT]</strong> When <strong>commit</strong> you have to run <strong>1 time</strong> the commands below (type check + production build, then lint):</span></p>
 <pre><code>npm run build
 npm run lint
 </code></pre>
+<p>With Docker, from <code>deployment/</code>: <code>make front-build</code> and <code>make front-lint</code>, with or without <code>make dev</code> running (Node.js runs in a container). During <code>make dev</code>, the production bundle that <code>make front-build</code> writes is served until your next change of the frontend.</p>
 
 
 
@@ -2195,6 +2306,8 @@ npm run lint
     
       <script src="../../../assets/javascripts/bundle.9e76c64c.min.js"></script>
       
+      
+        <script src="../../../assets/external-links.js"></script>
       
     
   </body>
