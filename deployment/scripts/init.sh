@@ -4,7 +4,7 @@
 #   - generates, before the database exists, the secrets left empty (DJANGO_SECRET_KEY, CONNECTORS_ENCRYPTION_KEY in the
 #     root .env) and the database passwords still at their example value (deployment/.env)
 #   - writes DOMAIN_CORP into the Traefik rule, and generates the TLS certificates if missing
-set -eu
+set -euo pipefail
 
 echo "============================================"
 echo "      WATCHER – CHECKLIST"
@@ -15,13 +15,15 @@ env_value() {
     sed -n "s/^$2=//p" "$1" | tail -n 1 | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"
 }
 
-# Sets KEY=VALUE in an env file: replaces its line, or appends it (the generated values hold no "|" nor "&")
+# Sets KEY=VALUE in an env file: replaces its line, or appends it (the generated values hold no "|" nor "&").
+# The file holds secrets from then on: readable by its owner only.
 set_env_value() {
     if grep -q "^$2=" "$1"; then
         sed -i "s|^$2=.*|$2=$3|" "$1"
     else
         printf '%s=%s\n' "$2" "$3" >> "$1"
     fi
+    chmod 600 "$1"
 }
 
 # -------------------------------------------------
@@ -64,6 +66,7 @@ echo "[2/6] Checking the .env files..."
 if [ ! -f ".env" ]; then
     if [ -f ".env.example" ]; then
         cp .env.example .env
+        chmod 600 .env
         echo "→ deployment/.env created from deployment/.env.example"
     else
         echo "ERROR: Missing both deployment/.env and deployment/.env.example"
@@ -82,6 +85,7 @@ APP_ENV="${WATCHER_PATH}.env"
 if [ ! -f "$APP_ENV" ]; then
     if [ -f "${WATCHER_PATH}.env.example" ]; then
         cp "${WATCHER_PATH}.env.example" "$APP_ENV"
+        chmod 600 "$APP_ENV"
         echo "→ root .env created from .env.example"
     else
         echo "ERROR: Missing both the root .env and .env.example"
@@ -102,6 +106,12 @@ DB_DATA="${ROOT_PATH}db_watcher/data"
 DB_EXISTS=false
 if [ -d "$DB_DATA" ] && [ -n "$(ls -A "$DB_DATA" 2>/dev/null)" ]; then
     DB_EXISTS=true
+fi
+
+# deployment/.env is loaded last by Docker Compose: a DJANGO_SECRET_KEY left in it (older templates had one) replaces
+# the key of the root .env
+if [ -n "$(env_value .env DJANGO_SECRET_KEY)" ]; then
+    echo "→ WARNING: deployment/.env sets DJANGO_SECRET_KEY, which replaces the one of the root .env: remove that line"
 fi
 
 if [ -z "$(env_value "$APP_ENV" DJANGO_SECRET_KEY)" ]; then
@@ -153,7 +163,7 @@ DIRS=(
 
 for dir in "${DIRS[@]}"; do
     if [ -d "$dir" ]; then
-        perms=$(stat -c '%a' "$dir")
+        perms=$(stat -c '%a' "$dir" 2>/dev/null || stat -f '%Lp' "$dir")
         echo "→ Directory exists: $dir (permissions: $perms)"
     else
         echo "→ Directory missing: $dir (created at the first start)"
