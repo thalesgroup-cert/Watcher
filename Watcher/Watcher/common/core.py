@@ -6,7 +6,9 @@ from .utils.send_email_notifications import send_email_notifications
 from django.conf import settings
 from django.utils import timezone
 import re
+from collections import Counter
 from html import unescape
+from urllib.parse import urlsplit
 from site_monitoring.models import Site
 from common.models import LegitimateDomain
 from datetime import datetime  
@@ -24,16 +26,17 @@ from .mail_template.dns_finder_dangling_template import get_dns_finder_dangling_
 from .mail_template.cyber_watch_template import get_cyber_watch_template
 from .utils.send_thehive_alerts import send_thehive_alert
 from .utils import job_log
+from .utils.text import defang_url, shorten
 from .mail_template.base import dns_source
 from .utils.job_log import job_count, logged_job, note_channel, report_channel, reported_notification, run_channel
 from .utils import expiry_alerts, expiry_check, registration_actions
 from .utils.update_thehive import (
-    CASE_SKIPPED, CaseGate, search_thehive_for_ticket_id, update_existing_alert_case, create_new_alert,
-    search_thehive_for_observable,
+    CASE_SKIPPED, CaseGate, update_existing_alert_case, create_new_alert,
+    find_thehive_ticket, registrable_domain,
 )
 from connectors.core import get_thehive_config, get_slack_config, get_citadel_config
 from connectors.core import record_event
-from connectors.notifications import digest, email_subject, find_type, is_enabled, render_message, render_per_alert, render_thehive_title, thehive_meta
+from connectors.notifications import citadel_html, digest, email_subject, find_type, is_enabled, render_message, render_per_alert, render_thehive_title, thehive_meta
 import tldextract
 from apscheduler.schedulers.background import BackgroundScheduler
 import tzlocal
@@ -99,6 +102,7 @@ def start_scheduler():
         - Fire Legitimate Domains RDAP every 30 minutes (the sites have theirs, in site_monitoring, every 15 minutes)
         - Fire SSL certificate check every 6 hours
         - Fire Connectors health check every Monday at 06:00
+        - Check Watcher's own health (late jobs, failing connectors, AI) every 10 minutes
     """
     scheduler = BackgroundScheduler(timezone=str(tzlocal.get_localzone()))
     # Tells the Scheduled jobs page when each job runs next
@@ -128,6 +132,11 @@ def start_scheduler():
                       max_instances=1,
                       replace_existing=True)
 
+    from common.utils.health import run_health_checks
+    scheduler.add_job(run_health_checks, 'cron', minute='*/10', id='health_check_job',
+                      max_instances=1, coalesce=True, misfire_grace_time=300,
+                      replace_existing=True)
+
     scheduler.start()
 
 
@@ -141,9 +150,31 @@ def generate_ref():
 
 # Dangling DNS verdict wording shared by every channel
 DANGLING_STATUS_DETAILS = {
-    'Confirmed': "Confirmed - takeover verified (NXDOMAIN or provider signature found)",
-    'Suspected': "Suspected - vulnerable provider matched, HTTP verification inconclusive",
+    'Confirmed': "Confirmed - provider error page found, or the target does not exist and can be claimed.",
+    'Suspected': "Suspected - known provider, weak sign only: missing target or 404 page.",
 }
+
+_DANGLING_EXPLOITABILITY = {
+    'vulnerable': "vulnerable",
+    'edge_case': "edge case, a takeover needs special conditions",
+    'not_vulnerable': "not vulnerable, informational only",
+}
+
+
+def dangling_status_detail(takeover_status, provider=None):
+    """
+    Return the verdict wording, with the exploitability of the provider when known.
+
+    :param takeover_status: 'Confirmed' or 'Suspected' (Str).
+    :param provider: Provider name (Str) or None.
+    :rtype: str
+    """
+    from dns_finder.core import provider_fingerprint
+    detail = DANGLING_STATUS_DETAILS[takeover_status]
+    fingerprint = provider_fingerprint(provider)
+    if fingerprint and fingerprint.get('exploitability') in _DANGLING_EXPLOITABILITY:
+        detail += f" Exploitability: {_DANGLING_EXPLOITABILITY[fingerprint['exploitability']]}."
+    return detail
 
 def _join_records(value):
     """DNS records are stored as a list; a message or an observable shows them on one line."""
@@ -180,6 +211,25 @@ def watcher_object_url(app_name, context_data):
     """
     base = settings.WATCHER_URL.rstrip('/') + '/#/'
     try:
+        if app_name == 'threats_watcher':
+            kind = context_data.get('notification_type')
+            return f"{base}threats_watcher" + {'weeklysummary': '?read=weekly', 'breakingnews': '?read=breaking'}.get(kind, '')
+        if app_name == 'data_leak_group':
+            from data_leak.models import Keyword
+            keyword = Keyword.objects.filter(name=context_data.get('keyword')).first()
+            return f"{base}data_leak?keyword={keyword.pk}" if keyword else None
+        if app_name == 'dns_finder_group':
+            asset = context_data.get('dns_monitored')
+            return f"{base}dns_finder?tab=threats&asset=d:{asset.pk}" if asset else None
+        if app_name == 'article_rule_hit':
+            hit = context_data.get('hit')
+            return f"{base}threats_watcher?tab=keywords&keyword={hit.keyword.pk}" if hit else None
+        if app_name == 'page_change':
+            page = context_data.get('page')
+            return f"{base}website_monitoring?tab=pages&webpage={page.pk}" if page else None
+        if app_name == 'legitimate_domains':
+            domain = context_data.get('domain')
+            return f"{base}legitimate_domains?domain={domain.pk}" if domain else None
         if app_name == 'data_leak':
             alert = context_data.get('alert')
             return f"{base}data_leak?alert={alert.pk}" if alert else None
@@ -207,22 +257,65 @@ def watcher_object_url(app_name, context_data):
     return None
 
 
+def _status_breakdown(alerts):
+    """How many alerts of a group are in each status, the most first: "Pending 70, Suspected 8". Empty without alerts."""
+    counts = Counter(a.get_status_display() for a in alerts)
+    return ', '.join(f"{label} {n}" for label, n in counts.most_common())
+
+
+def _source_breakdown(alerts, shown=3):
+    """Where the alerts of a data leak group were found, the most first: "pastebin[.]com 40, github[.]com 20, +2 more"."""
+    counts = Counter((urlsplit(a.url).hostname or 'other') for a in alerts)
+    parts = [f"{defang_url(host)} {n}" for host, n in counts.most_common(shown)]
+    rest = len(counts) - shown
+    return ', '.join(parts + ([f"+{rest} more"] if rest > 0 else []))
+
+
+def _group_items(alerts, label, path, detail, limit=3):
+    """The first alerts of a group as lines of the message: their label, linking to their page in Watcher, and a detail."""
+    base = settings.WATCHER_URL.rstrip('/') + '/#/'
+    return [{'label': label(a), 'url': base + path(a), 'detail': detail(a)} for a in list(alerts)[:limit]]
+
+
+def watcher_word_url(word_id):
+    """Link to a trendy word in Watcher (the id, not the text: a word can come back on other days). None without an id."""
+    return f"{settings.WATCHER_URL.rstrip('/')}/#/threats_watcher?word={int(word_id)}" if word_id else None
+
+
+# What threats_watcher.core writes for each word of a notification: a link to the word, then how often it was seen
+_WORD_ITEM = re.compile(r"<a href=[\"']?([^\s\"'>]+)[\"']?>(.*?)</a>\s*:\s*<b>\s*(\d+)\s*</b>", re.DOTALL)
+
+
+def trendy_words(email_words):
+    """The words of a notification as {name, occurrences, url}; the link only when it leads to Watcher."""
+    base = settings.WATCHER_URL.rstrip('/')
+    words = []
+    for raw in email_words:
+        found = _WORD_ITEM.search(raw)
+        if not found:
+            words.append({'name': remove_html_tags(unescape(raw)), 'occurrences': '', 'url': None})
+            continue
+        url = found.group(1) if found.group(1).startswith(base) else None
+        words.append({'name': remove_html_tags(unescape(found.group(2))), 'occurrences': found.group(3), 'url': url})
+    return words
+
+
 def _defang(value):
     """A domain written so that no client turns it into a link: example[.]com. None when there is none."""
     text = _clean(value)
     return text.replace('.', '[.]') if text else None
 
 
-# The severity at a glance, in front of the title of a CVE message
-_SEVERITY_DOT = {'CRITICAL': '🔴', 'HIGH': '🟠', 'MEDIUM': '🟡', 'LOW': '🟢'}
+def _certificate_summary(dns_twisted):
+    """The certificate of a detected domain in one line for the TheHive alert (empty without one)."""
+    from dns_finder.certificate import summary
+    return summary(dns_twisted.cert_info, dns_twisted.domain_name, _defang)
 
 
 def _cve_title_parts(severity, cvss_score=None):
     """The pieces of a CVE title that exist: a severity or a score the source does not give is left out."""
     severity, cvss_score = _clean(severity), _clean(cvss_score)
-    dot = _SEVERITY_DOT.get(str(severity or '').upper())
     return {
-        'severity_dot': f"{dot} " if dot else '',
         'severity_suffix': f" ({severity})" if severity else '',
         'severity_bracket': f" [{severity}]" if severity else '',
         'severity_part': f" | Severity: {severity}" if severity else '',
@@ -432,8 +525,73 @@ def collect_observables(app_name, context_data):
     return observables
 
 
-def html_to_slack_attachments(html_text):
-    """Parses the summary's HTML to construct the Slack JSON blocks with their respective colors."""
+_CVE_ID = re.compile(r'CVE-\d{4}-\d{4,}', re.IGNORECASE)
+MAX_LINKED_CVES = 5  # Citadel adds a URL preview for a link: a few links, not a wall of them
+MAX_CLUSTER_LINES = 8
+
+
+def _short(text, limit=320):
+    """The start of a text, cut at the end of a sentence when there is one."""
+    text = ' '.join(text.split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    end = max(cut.rfind('. '), cut.rfind('! '), cut.rfind('? '))
+    return cut[:end + 1] if end > limit // 2 else cut.rsplit(' ', 1)[0] + '…'
+
+
+def link_known_cves(text, channel):
+    """Make the CVE ids of a message links to their page in Watcher: only those Watcher has, and only a few."""
+    ids = list(dict.fromkeys(c.upper() for c in _CVE_ID.findall(text)))
+    if not ids:
+        return text
+    from cyber_watch.models import CVEAlert
+    from connectors.notifications.catalogue import link
+    base = settings.WATCHER_URL.rstrip('/') + '/#/cyber_watch?tab=cves&cve='
+    known = {c.cve_id.upper(): c.pk for c in CVEAlert.objects.filter(cve_id__in=ids)}
+    linked = set()
+
+    def one(match):
+        cve = match.group().upper()
+        if cve not in known or (cve not in linked and len(linked) >= MAX_LINKED_CVES):
+            return match.group()
+        linked.add(cve)
+        return link(channel, base + str(known[cve]), match.group())
+    return _CVE_ID.sub(one, text)
+
+
+def _clusters(html_text):
+    """The clusters of a weekly report: (colour, title, severity, CVE ids)."""
+    found = []
+    for cluster in re.finditer(r"<details[^>]*border-left:\s*3px\s*solid\s*(#[0-9a-fA-F]{6})[^>]*>(.*?)</details>",
+                               html_text, re.DOTALL | re.IGNORECASE):
+        body = cluster.group(2)
+        title = re.search(r'<strong[^>]*>(.*?)</strong>', body, re.DOTALL | re.IGNORECASE)
+        badge = re.search(r'<span[^>]*badge[^>]*>(.*?)</span>', body, re.DOTALL | re.IGNORECASE)
+        if title:
+            strip = lambda value: re.sub(r'<.*?>', '', value).strip()
+            cves = list(dict.fromkeys(c.upper() for c in _CVE_ID.findall(strip(body))))[:3]
+            found.append((cluster.group(1), strip(title.group(1)), strip(badge.group(1)) if badge else '', cves))
+    return found
+
+
+def _compact_breaking(text, channel):
+    """A breaking news in short: the start of the analysis, the impact and the CVEs."""
+    if channel == 'slack':
+        paragraphs = [p for p in text.split('\n\n') if p.strip()]
+        extras = [line.strip() for line in text.split('\n') if re.match(r'\*(Impact Level|CVEs)', line.strip())]
+        return link_known_cves('\n'.join([_short(paragraphs[0] if paragraphs else text, 300)] + extras), channel)
+    segments = re.split(r'(?:<br>\s*)+', text)
+    extras = [seg for seg in segments if re.match(r'<strong>(Impact Level|CVEs):', seg.strip())]
+    first = re.sub(r'<.*?>', '', segments[0]) if segments else ''
+    return link_known_cves('<br>'.join([_short(first, 300)] + extras), channel)
+
+
+def html_to_slack_attachments(html_text, compact=False):
+    """
+    Parses the summary's HTML to construct the Slack JSON blocks with their respective colors. `compact`: the start of
+    the executive summary, then one line per cluster (title, severity, CVEs), the rest being in Watcher.
+    """
     attachments = []
 
     html_text = html_text.replace('\n', ' ')
@@ -470,6 +628,18 @@ def html_to_slack_attachments(html_text):
             ]
         })
 
+    if compact and len(attachments) > 1:
+        lines = []
+        for _, title, severity, cves in _clusters(html_text)[:MAX_CLUSTER_LINES]:
+            lines.append(f"▌ *{title}*" + ''.join(f" · {part}" for part in (severity, ', '.join(cves)) if part))
+        more = len(_clusters(html_text)) - MAX_CLUSTER_LINES
+        if more > 0:
+            lines.append(f"_+{more} more in Watcher_")
+        first = attachments[0]
+        first['blocks'][1]['text']['text'] = link_known_cves(_short(first['blocks'][1]['text']['text']), 'slack')
+        attachments = [first, {"color": attachments[1]['color'], "blocks": [
+            {"type": "section", "text": {"type": "mrkdwn", "text": link_known_cves('\n'.join(lines), 'slack')}}]}]
+
     if not attachments:
         clean_text = html_text
         
@@ -484,6 +654,8 @@ def html_to_slack_attachments(html_text):
         clean_text = re.sub(r'<.*?>', '', clean_text).strip()
         
         clean_text = re.sub(r'\n\s*\n\s*\n+', '\n\n', clean_text)
+        if compact:
+            clean_text = _compact_breaking(clean_text, 'slack')
         
         attachments.append({
             "color": "#ef4444",
@@ -494,7 +666,7 @@ def html_to_slack_attachments(html_text):
 
     return attachments
 
-def html_to_citadel_html(html_text):
+def html_to_citadel_html(html_text, compact=False):
     """
     Converts the web summary HTML (details/summary, Bootstrap classes, Material icons)
     into the HTML subset supported by Matrix/Citadel (strong, em, font data-mx-color, a, br).
@@ -549,6 +721,17 @@ def html_to_citadel_html(html_text):
             parts.append(f'<strong>CVEs:</strong> {cves}<br>')
         parts.append('<br>')
 
+    if parts and compact:
+        short = ''.join(parts[:1])
+        exec_part = f'{short.split("<br>")[0]}<br>{_short(strip_tags(short.split("<br>", 1)[1]))}<br><br>' if exec_match else ''
+        lines = []
+        for color, title, severity, cves in _clusters(html_text)[:MAX_CLUSTER_LINES]:
+            extra = ' · '.join(part for part in (severity, ', '.join(cves)) if part)
+            lines.append(f'<font data-mx-color="{color}"><strong>▌ {title}</strong></font>' + (f' <em>({extra})</em>' if extra else '') + '<br>')
+        more = len(_clusters(html_text)) - MAX_CLUSTER_LINES
+        if more > 0:
+            lines.append(f'<em>+{more} more in Watcher</em><br>')
+        return link_known_cves(exec_part + ''.join(lines), 'citadel')
     if parts:
         return ''.join(parts)
 
@@ -576,6 +759,8 @@ def html_to_citadel_html(html_text):
     clean = re.sub(r'</(p|div)>', '<br>', clean, flags=re.IGNORECASE)
     clean = re.sub(r'<(?!/?(strong|font|br)\b)[^>]*>', '', clean, flags=re.IGNORECASE)
     clean = re.sub(r'(<br\s*/?>\s*){3,}', '<br><br>', clean, flags=re.IGNORECASE)
+    if compact:
+        return _compact_breaking(clean.strip(), 'citadel')
     return clean.strip()
 
 
@@ -658,9 +843,7 @@ def citadel_content(type_id, ctx):
     A Citadel (Matrix) message: the HTML of the notification, and the same text without markup in `body`, which is what
     a client or a notification preview shows when it does not display HTML.
     """
-    # Keep the line breaks of a code block
-    parts = re.split(r'(<pre>.*?</pre>)', render_message(type_id, 'citadel', ctx), flags=re.DOTALL)
-    html = ''.join(p if p.startswith('<pre>') else p.replace('\n', '<br>') for p in parts)
+    html = citadel_html(render_message(type_id, 'citadel', ctx))
     text = re.sub(r'<pre><code[^>]*>', '\n```\n', html)
     text = (text.replace('</code></pre>', '\n```\n').replace('</td><td>', ': ').replace('</tr>', '\n')
             .replace('</h4>', '\n').replace('</p>', '\n').replace('<br>', '\n'))
@@ -748,6 +931,172 @@ def _parent_site_ticket(subdomain):
         return None
     parent_site = Site.objects.filter(domain_name=f"{extracted.domain}.{extracted.suffix}").first()
     return parent_site.ticket_id if parent_site else None
+
+
+# Who opened a TheHive alert, as its description says
+AUTOMATIC_CREATOR = 'Watcher (automatic detection)'
+NOTE_MAX_LENGTH = 500
+_MARKDOWN_SPECIAL = re.compile(r'([\\`*_\[\]()<>#|~!])')
+
+
+def escape_note(text):
+    """
+    An analyst's note as one line of a markdown table: spaces and line breaks folded, markup and table characters escaped,
+    so that the text is shown as typed and cannot add a link, an image or a column.
+
+    :param text: What the analyst typed (Str).
+    :return: The text to put in the cell, empty when there is none.
+    :rtype: str
+    """
+    text = ' '.join(str(text or '').split())[:NOTE_MAX_LENGTH]
+    return _MARKDOWN_SPECIAL.sub(r'\\\1', text.replace('&', '&amp;'))
+
+
+def dns_finder_thehive_content(alert, context_data, ticket_id, parent_domain, observables=None, created_by=AUTOMATIC_CREATOR,
+                               note=None):
+    """
+    What the TheHive alert of a suspicious domain (dnstwist or certstream) says.
+
+    The automatic alert and the one opened by hand share it.
+
+    :param alert: Alert Object.
+    :param context_data: The context of the notification (Dict).
+    :param ticket_id: The ticket the new alert carries (Str).
+    :param parent_domain: The registrable domain of the suspicious one (Str).
+    :param observables: The observables, collected when empty (List).
+    :param created_by: Who opens the alert, shown in its description (Str).
+    :param note: The analyst's note, shown in the description when there is one (Str).
+    :return: The arguments of create_new_alert, except the ticket and the connector.
+    :rtype: dict
+    """
+    ntype = find_type('dns_finder')
+    twisted = alert.dns_twisted
+    subdomain = twisted.domain_name
+    cfg = get_thehive_config()
+    meta = thehive_meta('dns_finder')
+    ctx = {
+        'subdomain': subdomain,
+        'subdomain_sanitized': subdomain.replace('.', '[.]'),
+        'parent_domain': parent_domain,
+        'parent_domain_sanitized': parent_domain.replace('.', '[.]'),
+        'keyword': twisted.keyword_monitored.name if twisted.keyword_monitored else None,
+        'corporate_dns_sanitized': _defang(getattr(twisted.dns_monitored, 'domain_name', None)),
+        'fuzzer': twisted.fuzzer or None,
+        'certificate_summary': _certificate_summary(twisted),
+        'source_label': dns_source(alert),
+        'created_by': created_by,
+        'analyst_note': escape_note(note),
+        'details_url': settings.WATCHER_URL + ntype.url_suffix,
+        'object_url': watcher_object_url('dns_finder', context_data) or settings.WATCHER_URL + ntype.url_suffix,
+    }
+    return {
+        'title': render_thehive_title('dns_finder', ctx),
+        'description': render_message('dns_finder', 'thehive', ctx),
+        'severity': meta['severity'],
+        'tlp': meta['tlp'],
+        'pap': meta['pap'],
+        'tags': thehive_alert_tags('dns_finder', context_data, cfg['tags']),
+        'app_name': 'dns_finder',
+        'observables': observables if observables is not None else collect_observables('dns_finder', context_data),
+        'customFields': {
+            cfg['custom_field']: {"string": ticket_id},
+            "email-sender": {"string": cfg['email_sender']},
+        },
+        # The description says it all; the comment is for the follow-ups of an existing alert
+        'comment': None,
+        'external_link': ctx['object_url'],
+    }
+
+
+def dangling_common_data(alert, ntype, created_by=AUTOMATIC_CREATOR, note=None):
+    """
+    The fields that every channel of a subdomain takeover notification shares.
+
+    :param alert: Alert Object.
+    :param ntype: The notification type.
+    :param created_by: Who opens the TheHive alert, shown in its description (Str).
+    :param note: The analyst's note, shown in the description when there is one (Str).
+    :return: The fields, or None when the alert is not suspected or confirmed.
+    :rtype: dict or None
+    """
+    dns_twisted = alert.dns_twisted
+    takeover_status = {'suspected': 'Suspected', 'confirmed': 'Confirmed'}.get(alert.status)
+    if takeover_status is None:
+        logger.warning(f"No dangling DNS notification for {dns_twisted.domain_name}: status '{alert.status}' is not suspected or confirmed.")
+        return None
+    return {
+        'alert': alert,
+        'subdomain': dns_twisted.domain_name,
+        'subdomain_sanitized': _defang(dns_twisted.domain_name),
+        'parent_domain': dns_twisted.dns_monitored.domain_name if dns_twisted.dns_monitored else 'N/A',
+        'parent_domain_sanitized': _defang(getattr(dns_twisted.dns_monitored, 'domain_name', None)),
+        'cname_target': dns_twisted.cname_target or 'N/A',
+        'cname_target_sanitized': _defang(dns_twisted.cname_target),
+        'provider': dns_twisted.provider or 'Unknown',
+        'certificate_summary': _certificate_summary(dns_twisted),
+        'takeover_status': takeover_status,
+        'takeover_verb': takeover_status.lower(),
+        'takeover_status_detail': dangling_status_detail(takeover_status, dns_twisted.provider),
+        'created_by': created_by,
+        'analyst_note': escape_note(note),
+        'details_url': settings.WATCHER_URL + ntype.url_suffix,
+        'app_name': 'dns_finder_dangling'
+    }
+
+
+def thehive_content(template_key, app_name, context_data, common_data, severity, base_tags):
+    """
+    What the TheHive alert of a notification says. An alert opened by hand shares it with the automatic one.
+
+    :return: The title, description, tags, severity, comment and link of the alert.
+    :rtype: dict
+    """
+    return {
+        'title': render_thehive_title(template_key, common_data),
+        'description': render_message(template_key, 'thehive', common_data),
+        'tags': thehive_alert_tags(app_name, context_data, base_tags),
+        'severity': thehive_severity_for(app_name, context_data, severity),
+        'comment': thehive_comment(app_name, context_data),
+        'external_link': common_data.get('object_url') or common_data.get('details_url'),
+    }
+
+
+def manual_thehive_alert(alert, parent_domain, username, note=None):
+    """
+    The TheHive alert an analyst opens by hand for a DNS Finder alert: the one the detection would have opened, with
+    "(manual)" in its title. It is built like the automatic one, source by source.
+
+    :param alert: Alert Object.
+    :param parent_domain: The registrable domain of a suspicious domain (Str).
+    :param username: The analyst who opens the alert (Str).
+    :param note: The analyst's note (Str).
+    :return: The arguments of create_new_alert, except the connector. None when the alert is not suspected or confirmed.
+    :rtype: dict or None
+    """
+    cfg = get_thehive_config()
+    created_by = f"{username} (manual, from Watcher)"
+    context = {'alert': alert, 'source': alert.source}
+    if alert.source == 'subdomain_takeover':
+        type_id = 'dns_finder_dangling'
+        ntype = find_type(type_id)
+        common_data = dangling_common_data(alert, ntype, created_by, note)
+        if common_data is None:
+            return None
+        common_data['object_url'] = watcher_object_url(type_id, context) or common_data['details_url']
+        # An unverified (suspected) takeover is filed below a proven one, as the automatic alert does
+        severity = 1 if common_data['takeover_status'] == 'Suspected' else ntype.thehive_meta.get('severity', 1)
+        content = thehive_content(type_id, type_id, context, common_data, severity, cfg['tags'])
+        content.update(
+            ticket_id=generate_ref(), tlp=ntype.thehive_meta['tlp'], pap=ntype.thehive_meta['pap'], app_name=type_id,
+            observables=collect_observables(type_id, context), customFields=None, parent_domain=None, subdomain=None,
+        )
+    else:
+        ticket_id = generate_ref()
+        content = dns_finder_thehive_content(alert, context, ticket_id, parent_domain, created_by=created_by, note=note)
+        content.update(ticket_id=ticket_id, parent_domain=parent_domain, subdomain=alert.dns_twisted.domain_name)
+    head, sep, tail = content['title'].partition(' - ')
+    content['title'] = f"{head} (manual){sep}{tail}"
+    return content
 
 
 def _send_digest(key, items):
@@ -851,6 +1200,7 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                 common_data = {
                     'keyword': keyword,
                     'occurrences': occurrences,
+                    'word_url': watcher_word_url(context_data.get('word_id')),
                     'summary_text': summary_text,
                     'details_url': settings.WATCHER_URL + ntype.url_suffix,
                     'app_name': 'threats_watcher'
@@ -864,6 +1214,7 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                 email_body = get_threats_watcher_template(settings.WORDS_OCCURRENCE, email_words)
                 common_data = {
                     'words_list': words_list,
+                    'words': trendy_words(email_words),
                     'details_url': settings.WATCHER_URL + ntype.url_suffix,
                     'app_name': 'threats_watcher'
                 }
@@ -876,6 +1227,7 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                 return
             common_data = {
                 'ticket_id': f" - #{site.ticket_id}" if site.ticket_id else '',
+                'ticket': site.ticket_id or '',
                 'alert_type': alert_data.get('type', None),
                 'domain_name': site.domain_name,
                 'domain_name_sanitized': site.domain_name.replace('.', '[.]'),
@@ -896,6 +1248,8 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                 'old_registrar': alert_data.get('old_registrar', None),
                 'new_expiry_date': str(alert_data['new_expiry_date']) if alert_data.get('new_expiry_date') else None,
                 'old_expiry_date': str(alert_data['old_expiry_date']) if alert_data.get('old_expiry_date') else None,
+                'new_ssl_expiry': str(alert_data['new_ssl_expiry']) if alert_data.get('new_ssl_expiry') else None,
+                'old_ssl_expiry': str(alert_data['old_ssl_expiry']) if alert_data.get('old_ssl_expiry') else None,
                 'details_url': settings.WATCHER_URL + ntype.url_suffix,
                 'app_name': 'website_monitoring'
             }
@@ -938,57 +1292,15 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
 
             # Its own closure: a failure here (or a domain without a valid suffix) must not cancel the other channels.
             def send_dns_finder_thehive():
-                extracted = tldextract.extract(subdomain)
-                domain_part = extracted.domain
-                suffix_part = extracted.suffix
-
-                if not suffix_part:
+                parent_domain = registrable_domain(subdomain)
+                if not parent_domain:
                     logger.warning(f"No valid suffix found for domain: {subdomain}")
                     return
 
-                parent_domain = f"{domain_part}.{suffix_part}"
-
                 observables_dns = collect_observables('dns_finder', context_data)
-                parent_site = Site.objects.filter(domain_name=parent_domain).first()
-                ticket_id = None
-                existing_item = None
-                item_type = None
-
-                # Step 1: Search for parent domain in Site model
-                if parent_site and parent_site.ticket_id:
-                    ticket_id = parent_site.ticket_id
-                    logger.info(f"Found parent domain {parent_domain} in Site model with ticket_id: {ticket_id}")
-
-                    alert_type, alert_item = search_thehive_for_ticket_id(
-                        ticket_id, thehive_url, api_key, "alert"
-                    )
-                    if isinstance(alert_item, list):
-                        alert_item = alert_item[0] if alert_item else None
-                    case_type, case_item = search_thehive_for_ticket_id(
-                        ticket_id, thehive_url, api_key, "case"
-                    )
-                    if isinstance(case_item, list):
-                        case_item = case_item[0] if case_item else None
-
-                    if case_item:
-                        existing_item = case_item
-                        item_type = "case"
-                    elif alert_item:
-                        existing_item = alert_item
-                        item_type = "alert"
-
-                # Step 2: Search by observables in TheHive
-                if not existing_item:
-                    item_type, item_obj = search_thehive_for_observable(
-                        parent_domain, thehive_url, api_key
-                    )
-                    if item_obj:
-                        existing_item = item_obj
-                        item_type = item_type
-
-                # Step 3: If still not found, use generated ticket_id
-                if not ticket_id:
-                    ticket_id = generate_ref()
+                lookup = find_thehive_ticket(alert, thehive_url, api_key)
+                existing_item, item_type = lookup.item, lookup.item_type
+                ticket_id = lookup.ticket_id or generate_ref()
 
                 twisted = alert.dns_twisted
                 comment_lines = [
@@ -1018,40 +1330,10 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                     )
                 else:
                     logger.info(f"Creating new alert for parent domain {parent_domain}")
-                    meta = thehive_meta('dns_finder')
-                    thehive_ctx = {
-                        'subdomain': subdomain,
-                        'subdomain_sanitized': subdomain.replace('.', '[.]'),
-                        'parent_domain': parent_domain,
-                        'parent_domain_sanitized': parent_domain.replace('.', '[.]'),
-                        'keyword': alert.dns_twisted.keyword_monitored.name if alert.dns_twisted.keyword_monitored else None,
-                        'corporate_dns_sanitized': _defang(getattr(alert.dns_twisted.dns_monitored, 'domain_name', None)),
-                        'fuzzer': alert.dns_twisted.fuzzer or None,
-                        'source_label': dns_source(alert),
-                        'details_url': settings.WATCHER_URL + ntype.url_suffix,
-                        'object_url': watcher_object_url('dns_finder', context_data) or settings.WATCHER_URL + ntype.url_suffix,
-                    }
+                    content = dns_finder_thehive_content(alert, context_data, ticket_id, parent_domain, observables_dns)
                     create_new_alert(
-                        ticket_id=ticket_id,
-                        title=render_thehive_title('dns_finder', thehive_ctx),
-                        description=render_message('dns_finder', 'thehive', thehive_ctx),
-                        severity=meta['severity'],
-                        tlp=meta['tlp'],
-                        pap=meta['pap'],
-                        tags=thehive_alert_tags('dns_finder', context_data, _thehive_cfg['tags']),
-                        app_name='dns_finder',
-                        observables=observables_dns,
-                        customFields={
-                            _thehive_cfg['custom_field']: {"string": ticket_id},
-                            "email-sender": {"string": _thehive_cfg['email_sender']},
-                        },
-                        # The description says it all; the comment is for the follow-ups of an existing alert
-                        comment=None,
-                        external_link=thehive_ctx['object_url'],
-                        thehive_url=thehive_url,
-                        api_key=api_key,
-                        parent_domain=parent_domain,
-                        subdomain=subdomain
+                        ticket_id=ticket_id, **content, thehive_url=thehive_url, api_key=api_key,
+                        parent_domain=parent_domain, subdomain=subdomain,
                     )
 
             _send_channel('dns_finder', 'thehive', app_name, send_dns_finder_thehive)
@@ -1086,7 +1368,7 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                 cve_id = context_data.get('cve_id', 'N/A')
                 severity = context_data.get('severity', 'N/A')
                 cvss_score = context_data.get('cvss_score', 'N/A')
-                description = context_data.get('description', '')[:300]
+                description = shorten(context_data.get('description'))
                 event_summary = f"CVE {cve_id} - {severity}"
                 common_data = {
                     'cve_id': cve_id,
@@ -1109,6 +1391,7 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                     'cve_id': cve_id,
                     'rule_name': rule_name,
                     'keyword': keyword,
+                    'found_in': context_data.get('found_in', ''),
                     'severity': severity,
                     'notification_type': notification_type,
                     'event_summary': event_summary,
@@ -1128,7 +1411,7 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                     'epss': context_data.get('epss', 'N/A'),
                     'fix_by': context_data.get('fix_by', 'N/A'),
                     'ransomware': context_data.get('ransomware', 'N/A'),
-                    'description': context_data.get('description', '')[:300],
+                    'description': shorten(context_data.get('description')),
                     'notification_type': notification_type,
                     'event_summary': event_summary,
                     'details_url': details_url,
@@ -1164,6 +1447,7 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                     'group_name': group_name,
                     'rule_name': rule_name,
                     'keyword': keyword,
+                    'found_in': context_data.get('found_in', ''),
                     'sector': sector,
                     'country': country,
                     'notification_type': notification_type,
@@ -1182,22 +1466,10 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
                 logger.warning("No valid alert data found or DnsTwisted information missing.")
                 return
 
-            dns_twisted = alert.dns_twisted
-            takeover_status = 'Suspected' if alert.status == 'suspected' else 'Confirmed'
-            common_data = {
-                'alert': alert,
-                'subdomain': dns_twisted.domain_name,
-                'subdomain_sanitized': _defang(dns_twisted.domain_name),
-                'parent_domain': dns_twisted.dns_monitored.domain_name if dns_twisted.dns_monitored else 'N/A',
-                'parent_domain_sanitized': _defang(getattr(dns_twisted.dns_monitored, 'domain_name', None)),
-                'cname_target': dns_twisted.cname_target or 'N/A',
-                'cname_target_sanitized': _defang(dns_twisted.cname_target),
-                'provider': dns_twisted.provider or 'Unknown',
-                'takeover_status': takeover_status,
-                'takeover_status_detail': DANGLING_STATUS_DETAILS[takeover_status],
-                'details_url': settings.WATCHER_URL + ntype.url_suffix,
-                'app_name': 'dns_finder_dangling'
-            }
+            common_data = dangling_common_data(alert, ntype)
+            if common_data is None:
+                return
+            takeover_status = common_data['takeover_status']
             # An unverified (suspected) takeover is filed below a proven one
             if takeover_status == 'Suspected':
                 thehive_severity = 1
@@ -1213,9 +1485,9 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
     # HTML it understands, the e-mail a version without the parts that need the web page (the collapse button...).
     slack_data, citadel_data, slack_attachments = common_data, common_data, None
     if template_key in HTML_SUMMARY_TYPES and common_data.get('summary_text'):
-        slack_attachments = html_to_slack_attachments(common_data['summary_text'])
+        slack_attachments = html_to_slack_attachments(common_data['summary_text'], compact=True)
         slack_data = {**common_data, 'summary_text': ''}
-        citadel_data = {**common_data, 'summary_text': html_to_citadel_html(common_data['summary_text'])}
+        citadel_data = {**common_data, 'summary_text': html_to_citadel_html(common_data['summary_text'], compact=True)}
         if isinstance(email_body, str):
             email_body = clean_html_for_email(email_body)
 
@@ -1230,12 +1502,9 @@ def send_app_specific_notifications(app_name, context_data, subscribers):
     ), citadel_data, case_gate)
 
     def send_thehive():
-        formatted_title = render_thehive_title(template_key, common_data)
-        th_tags = thehive_alert_tags(app_name, context_data, _thehive_cfg['tags'])
-        th_severity = thehive_severity_for(app_name, context_data, thehive_severity)
-        th_comment = thehive_comment(app_name, context_data)
-        th_link = common_data.get('object_url') or common_data.get('details_url')
-        description = render_message(template_key, 'thehive', common_data)
+        content = thehive_content(template_key, app_name, context_data, common_data, thehive_severity, _thehive_cfg['tags'])
+        formatted_title, th_tags, th_severity = content['title'], content['tags'], content['severity']
+        th_comment, th_link, description = content['comment'], content['external_link'], content['description']
         domain_name = common_data.get('domain_name')
         if domain_name:
             site = Site.objects.filter(domain_name=domain_name).first()
@@ -1306,10 +1575,15 @@ def send_app_specific_notifications_group(app_name, context_data, subscribers):
             if not keyword:
                 return
 
+            alerts = context_data.get('alerts') or []
             common_data = {
                 'alerts_number': alerts_number,
                 'keyword': keyword,
+                'breakdown': _source_breakdown(alerts),
+                'items': _group_items(alerts, lambda a: f"#{a.pk}", lambda a: f"data_leak?alert={a.pk}",
+                                      lambda a: shorten(defang_url(a.url), 60)),
                 'details_url': settings.WATCHER_URL + ntype.url_suffix,
+                'object_url': watcher_object_url(app_name, context_data) or settings.WATCHER_URL + ntype.url_suffix,
                 'app_name': 'data_leak_group'
             }
 
@@ -1320,10 +1594,15 @@ def send_app_specific_notifications_group(app_name, context_data, subscribers):
             if not dns_monitored or not alerts_number or not dns_monitored.domain_name:
                 return
 
+            alerts = context_data.get('alerts') or []
             common_data = {
                 'alerts_number': alerts_number,
                 'dns_domain_name_sanitized_group': dns_monitored.domain_name.replace('.', '[.]'),
+                'breakdown': _status_breakdown(alerts),
+                'items': _group_items(alerts, lambda a: _defang(a.dns_twisted.domain_name),
+                                      lambda a: f"dns_finder?tab=threats&threat={a.pk}", lambda a: a.get_status_display()),
                 'details_url': settings.WATCHER_URL + ntype.url_suffix,
+                'object_url': watcher_object_url(app_name, context_data) or settings.WATCHER_URL + ntype.url_suffix,
                 'app_name': 'dns_finder_group',
             }
 
@@ -1400,6 +1679,7 @@ def send_only_thehive_notifications(app_name, context_data, subscribers):
                 'corporate_dns_sanitized': _defang(getattr(alert.dns_twisted.dns_monitored, 'domain_name', None)),
                 'details_url': settings.WATCHER_URL,
                 'object_url': watcher_object_url('dns_finder', context_data) or settings.WATCHER_URL,
+                'created_by': AUTOMATIC_CREATOR,
                 'app_name': 'dns_finder'
             }
             title, description = render_per_alert(app_name, common_data)
@@ -1453,6 +1733,10 @@ def _record_domain_not_registered(domain):
     if has_subdomain(domain.domain_name):
         job_count('subdomains')
         _record_expiry_check(domain, 'subdomain', answered=False)
+    elif before == 'vanished' and expiry_alerts.implausible_expiry(domain.expiry):
+        # "Not registered" with an expiry date no registration can have: the registry contradicts itself, ask again next pass
+        job_count('contradicted')
+        logger.warning(f"The registry says {domain.domain_name} is not registered, but its expiry date is {domain.expiry}: not announced")
     elif before == 'vanished':
         _record_expiry_check(domain, 'not_registered')
         job_count('lost')
@@ -1474,6 +1758,8 @@ def update_legitimate_domains_rdap_data():
     logger.info("CRON TASK: RDAP Lookup for Legitimate Domains")
 
     domains = LegitimateDomain.objects.all()
+    expired_budget = [expiry_alerts.EXPIRED_MAX_PER_PASS]  # "expired" alerts this run may still send
+    expiring = []  # the domains close to expiry found by this run, told together at its end
 
     for domain in domains:
         try:
@@ -1488,6 +1774,9 @@ def update_legitimate_domains_rdap_data():
                     job_count('not_registered')
                     logger.debug(f"{domain.domain_name} is not registered (RDAP)")
                     _record_domain_not_registered(domain)
+                    if expiry_alerts.notify_expired(domain, expiry_alerts.registry_level(domain, [], timezone.now().date()),
+                                                    budget=expired_budget):
+                        job_count('alerts_expired')
                     continue
                 # Nobody answered: no RDAP server for the extension, or the registry did not reply
                 if rdap.status == 'unsupported':
@@ -1588,15 +1877,28 @@ def update_legitimate_domains_rdap_data():
                 job_count('updated')
                 logger.info(f"Successfully updated {domain.domain_name}: {', '.join(updated_fields)}")
 
-            # Notifications (off until switched on in Connectors > Notifications): they never stop the job
-            if moved_earlier_from is not None and expiry_alerts.notify_regression(domain, moved_earlier_from):
+            # Off until switched on, and never stop the job. One message per domain and pass: expired, else an earlier
+            # date, else close to expiry (grouped).
+            statuses = rdap.get_statuses()
+            told = expiry_alerts.notify_expired(
+                domain, expiry_alerts.registry_level(domain, statuses, timezone.now().date()),
+                statuses=statuses, registrar=rdap.get_registrar(), budget=expired_budget)
+            if told:
+                job_count('alerts_expired')
+            elif moved_earlier_from is not None and expiry_alerts.notify_regression(domain, moved_earlier_from):
+                told = True
                 job_count('alerts_regression')
-            if expiry_alerts.notify_expiring(domain):
-                job_count('alerts_expiring')
+            if not told:
+                expiring.append(domain)
 
         except Exception as e:
             job_count('errors')
             logger.error(f"Error processing {domain.domain_name}: {str(e)}")
+
+    try:
+        job_count('alerts_expiring', expiry_alerts.notify_expiring_batch(expiring))
+    except Exception as e:
+        logger.error(f"Could not tell about the legitimate domains close to expiry: {e}")
 
 
 @logged_job("SSL certificate check for monitored sites", logger)

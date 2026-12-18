@@ -54,9 +54,9 @@ services:
     healthcheck:
       test: mysqladmin --user=${DB_USER} --password=${DB_PASSWORD} status
       interval: 2s
-      timeout: 1s
+      timeout: 5s
       retries: 10
-      start_period: 30s
+      start_period: 120s
 
   searxng:
     extends:

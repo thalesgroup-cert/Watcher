@@ -305,16 +305,18 @@ def check_keywords(keywords):
 
         if len(results):
             job_log.job_count('new_urls', len(results))
+            created = []
             for result in results:
                 logger.info(f"Create alert for: {keyword} url: {result}")
                 alert = Alert.objects.create(keyword=Keyword.objects.get(name=keyword), url=result)
+                created.append(alert)
                 job_log.job_count('alerts')
                 # limiting the number of specific email per alert
                 if len(results) < 6:
                     send_data_leak_notifications(alert)
             # if there is too many alerts, we send a group email
             if len(results) >= 6:
-                send_data_leak_notifications_group(keyword, len(results), results)
+                send_data_leak_notifications_group(keyword, len(results), created)
 
     if failures:
         logger.error(f"SearxNG failed for {len(failures)}/{len(keywords)} keywords: {failures[0]}")
@@ -360,6 +362,7 @@ def send_data_leak_notifications_group(keyword, alerts_number, alerts):
     context_data_group = {
         'keyword': keyword,
         'alerts_number': alerts_number,
+        'alerts': alerts,
     }
 
     send_app_specific_notifications_group('data_leak_group', context_data_group, subscribers)

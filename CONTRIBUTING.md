@@ -19,7 +19,8 @@
 ## Getting Started
 
 We welcome contributions to improve **Watcher**, whether through new features, bug fixes, documentation, or optimizations.
-This guide explains how to set up your development environment and submit changes via Pull Requests (PRs).
+This file holds the rules of the project. The step-by-step guide (fork, development environment, tests, Pull Request) is in the
+[Developers guide](https://thalesgroup-cert.github.io/Watcher/guide/developers/).
 
 **Documentation:** https://thalesgroup-cert.github.io/Watcher/
 
@@ -42,14 +43,21 @@ Use GitHub Security Advisories. Do not open public issues.
 
 ### Workflow
 
+Pull Requests go to the **`test`** branch: start your branch from it, and choose `test` as the base branch of the Pull Request.
+
 ```bash
-# Create branch
-git checkout -b feature/<short_feature_name>
+# Once: declare the official repository
+git remote add upstream https://github.com/thalesgroup-cert/Watcher.git
+
+# Create branch from test
+git fetch upstream
+git checkout -b feature/<short_feature_name> upstream/test
 
 # Make changes and commit
-git commit -m "Short title" -m "Optional longer description"
+git add <the files you changed>
+git commit -m "feat: short title" -m "Optional longer description"
 
-# Push and open PR
+# Push, then open the Pull Request towards test on GitHub
 git push origin feature/<short_feature_name>
 ```
 

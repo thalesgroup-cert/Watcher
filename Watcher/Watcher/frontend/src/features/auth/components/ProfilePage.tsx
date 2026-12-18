@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router';
-import { Box, Button, Card, CardContent, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Tab, Tabs, Typography } from '@mui/material';
+import { Box, Button, Card, CardContent, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Stack, Switch, Tab, Tabs, Typography } from '@mui/material';
 import AddCircleOutlineOutlined from '@mui/icons-material/AddCircleOutlineOutlined';
 import AdminPanelSettingsOutlined from '@mui/icons-material/AdminPanelSettingsOutlined';
 import DeleteOutlined from '@mui/icons-material/DeleteOutlined';
@@ -18,7 +18,7 @@ import { Page, PageHeader } from '../../../ui/Page';
 import { ActivityFeed, DEFAULT_FILTERS } from '../../timeline/components/ActivityFeed';
 import { useMyActivitySummary } from '../../timeline/hooks';
 import type { FeedFilters } from '../../timeline/types';
-import { useProfile } from '../hooks';
+import { useProfile, useUpdateProfile } from '../hooks';
 import { selectUser, useAuthStore } from '../store';
 import type { User } from '../types';
 import { AccessPanel } from './AccessPanel';
@@ -113,6 +113,31 @@ function AvatarDialog({ open, onClose }: { open: boolean; onClose: () => void })
     );
 }
 
+/** Superusers only: the e-mail of the problems Watcher finds in itself, kept on the account (profile.preferences.health). */
+function HealthSubscription({ user }: { user: User }) {
+    const { data: profile } = useProfile();
+    const update = useUpdateProfile();
+    const on = !!(profile?.preferences?.health as { email?: boolean } | undefined)?.email;
+    return (
+        <Box sx={{ px: 2.5, pb: 2 }}>
+            <FormControlLabel
+                control={
+                    <Switch
+                        checked={on}
+                        disabled={!profile || update.isPending}
+                        onChange={(e) => update.mutate({ preferences: { ...profile?.preferences, health: { email: e.target.checked } } })}
+                    />
+                }
+                label={<Typography variant="body2">E-mail me when Watcher itself has a problem</Typography>}
+            />
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                A job that stopped, a connector or the AI that keeps failing. Sent only if the "Watcher health problem" notification is on, in Connectors.
+                {!user.email && ' Your account has no e-mail address: add one in the admin, or you will only see these in the bell.'}
+            </Typography>
+        </Box>
+    );
+}
+
 function ProfileTab({ user, onAvatar, onPassword }: { user: User; onAvatar: () => void; onPassword: () => void }) {
     return (
         <Stack spacing={2.5}>
@@ -134,6 +159,7 @@ function ProfileTab({ user, onAvatar, onPassword }: { user: User; onAvatar: () =
                             Connectors
                         </Button>
                     </Stack>
+                    <HealthSubscription user={user} />
                 </Card>
             )}
         </Stack>

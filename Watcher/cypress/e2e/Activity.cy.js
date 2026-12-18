@@ -53,6 +53,33 @@ describe('Activity', () => {
     cy.location('hash').should('eq', '#/activity');
   });
 
+  it('says that a TheHive alert was created by hand', () => {
+    const byHand = event(40, {
+      content_type: 'dns_finder.alert', action: 'updated', action_label: 'Updated', object_repr: 'acrne-1.com',
+      diff: {
+        thehive: { old: null, new: 'TheHive alert created manually by analyst' },
+        thehive_link: { old: null, new: 'https://thehive.example/alerts/~42/details' },
+        thehive_note: { old: null, new: 'Seen on a kit.' },
+      },
+    });
+    cy.intercept('GET', '/api/timeline/events/feed/*', { statusCode: 200, body: { next: null, previous: null, results: [byHand] } });
+    cy.reload();
+    cy.get('[data-testid="event-feed"]', { timeout: 20000 }).should('contain', 'TheHive alert created manually by Ana Lyst').and('contain', 'acrne-1.com');
+    cy.contains('a', 'Alert #42').should('have.attr', 'href', 'https://thehive.example/alerts/~42/details').find('img').should('have.attr', 'src').and('include', 'images/connectors/thehive.png');
+    cy.get('[data-testid="thehive-note"]').should('have.text', 'Seen on a kit.').and('have.css', 'font-style', 'italic');
+    // Nothing to compare: no field button and no old/new values
+    cy.get('[data-testid="event-feed"]').should('not.contain', 'empty');
+  });
+
+  it('shows the Watcher logo for an action of the system, and the person for the others', () => {
+    const bySystem = event(41, { username: 'system', first_name: '', last_name: '', user: null, action: 'updated', action_label: 'Updated', object_repr: 'expired.example' });
+    cy.intercept('GET', '/api/timeline/events/feed/*', { statusCode: 200, body: { next: null, previous: null, results: [bySystem, event(42, { object_repr: 'by-hand.example' })] } });
+    cy.reload();
+    cy.get('[data-testid="event-feed"]', { timeout: 20000 }).should('contain', 'Watcher').and('contain', 'Ana Lyst');
+    cy.get('[data-testid="event-feed"] img[alt="Watcher"]').should('have.length', 1).and('have.attr', 'src', '/static/img/round-logo-fav.png');
+    cy.get('[data-testid="event-feed"] [data-testid="SmartToyOutlinedIcon"]').should('not.exist');
+  });
+
   it('shows the summary counters', () => {
     cy.contains('Changes today').parent().should('contain', '6');
     cy.contains('Contributors - 7 days').parent().should('contain', '3');
@@ -83,6 +110,19 @@ describe('Activity', () => {
     cy.contains('Ana Lyst removed 11 legitimate domains', { timeout: 20000 }).should('be.visible');
     cy.contains('removed 5 legitimate domains').should('not.exist');
     cy.contains('End of activity').should('be.visible');
+  });
+
+  it('reads a status change as "Status: pending → confirmed", with the colours of the table', () => {
+    const changed = event(41, {
+      content_type: 'dns_finder.alert', action: 'updated', action_label: 'Updated', object_repr: 'acrne-2.com',
+      diff: { status: { old: 'pending', new: 'confirmed' }, comments: { old: null, new: 'Seen on a kit.' } },
+    });
+    cy.intercept('GET', '/api/timeline/events/feed/*', { statusCode: 200, body: { next: null, previous: null, results: [changed] } });
+    cy.reload();
+    cy.get('[data-testid="event-feed"]', { timeout: 20000 }).contains('button', 'Status').click();
+    cy.get('[data-testid="event-diff"]').invoke('text').should('match', /Status: Pending → Confirmed/);
+    cy.get('[data-testid="event-diff"]').should('contain', 'Comments:').and('contain', 'Seen on a kit.');
+    cy.get('[data-testid="event-diff"] .MuiChip-root').should('have.length', 2).last().should('have.text', 'Confirmed');
   });
 
   it('expands the changes of an update', () => {

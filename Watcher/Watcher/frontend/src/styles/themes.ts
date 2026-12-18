@@ -1,7 +1,7 @@
 // The themes a user can pick, from thalesgroup-cert/suspicious (suspicious-ui/src/styles/themes.ts). The ids and
 // labels are the ones of accounts/core.py: change both together.
 
-export type ThemeName = 'light' | 'paper' | 'sunrise' | 'clay_light' | 'darkly' | 'clay' | 'graphite' | 'midnight' | 'slate' | 'high_contrast' | 'cyber' | 'the_one' | 'metal';
+export type ThemeName = 'light' | 'paper' | 'sunrise' | 'clay_light' | 'darkly' | 'clay' | 'christmas' |'graphite' | 'midnight' | 'slate' | 'high_contrast' | 'cyber' | 'the_one' | 'metal';
 
 export interface Palette {
     bgDefault: string;
@@ -24,6 +24,7 @@ export interface ThemeDef {
     badge?: string;
     /** Glass panels over an animated backdrop (see AmbientBackdrop): the theme asks for it, the account sets how much. */
     ambient?: boolean;
+    snow?: boolean;
     palette: Palette;
 }
 
@@ -76,6 +77,14 @@ export const THEMES: Record<ThemeName, ThemeDef> = {
         ambient: true,
         navbar: '#151412',
         palette: { bgDefault: '#1C1B19', bgPaper: '#242321', primary: '#D97757', secondary: '#8A877D', info: '#6FA9C2', success: '#82B386', warning: '#E0A83A', error: '#E0675A', text: '#E8E6DC' },
+    },
+    christmas: {
+        label: 'Christmas',
+        dark: true,
+        ambient: true,
+        snow: true,
+        navbar: '#7A1B27',
+        palette: { bgDefault: '#0C1722', bgPaper: '#12222F', primary: '#E5484D', secondary: '#4FA36B', info: '#7CC4E8', success: '#5BBE7B', warning: '#F2C14E', error: '#FF7A70', text: '#EAF2F7' },
     },
     graphite: {
         label: 'Graphite',
@@ -132,6 +141,7 @@ export const THEME_FAMILY: Record<ThemeName, ThemeFamily> = {
     clay_light: 'glass',
     darkly: 'standard',
     clay: 'glass',
+    christmas: 'glass',
     graphite: 'standard',
     midnight: 'standard',
     slate: 'standard',

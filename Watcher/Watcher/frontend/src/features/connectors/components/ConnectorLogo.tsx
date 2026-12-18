@@ -5,7 +5,7 @@ import type { Connector } from '../types';
 const LOGO_BASE = '/static/frontend/images/connectors/';
 
 // Brand image if available, emoji fallback otherwise.
-export function ConnectorLogo({ connector, size = 72 }: { connector: Connector; size?: number }) {
+export function ConnectorLogo({ connector, size = 72 }: { connector: Pick<Connector, 'id' | 'name' | 'logo'>; size?: number }) {
     const [failed, setFailed] = useState(false);
     if (!failed) {
         return (

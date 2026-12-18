@@ -14,8 +14,9 @@ class ConnectorOverrideForm(forms.ModelForm):
         
         if self.instance and self.instance.pk:
             if self.instance.connector_id not in LLM_FIELDS:
-                self.fields['is_default_llm'].disabled = True
-                self.fields['is_default_llm'].widget.attrs['style'] = 'display: none;'
+                for name in ('is_default_llm', 'llm_fallback_order'):
+                    self.fields[name].disabled = True
+                    self.fields[name].widget.attrs['style'] = 'display: none;'
 
 class NoAddModelAdmin(admin.ModelAdmin):
     """Rows are only ever created programmatically (via the /connectors API
@@ -29,8 +30,8 @@ class NoAddModelAdmin(admin.ModelAdmin):
 class ConnectorOverrideAdmin(NoAddModelAdmin):
     form = ConnectorOverrideForm
     
-    list_display = ('connector_id', 'is_default_llm')
-    list_editable = ('is_default_llm',)
+    list_display = ('connector_id', 'is_default_llm', 'llm_fallback_order')
+    list_editable = ('is_default_llm', 'llm_fallback_order')
     search_fields = ('connector_id',)
     
     def get_changelist_form(self, request, **kwargs):

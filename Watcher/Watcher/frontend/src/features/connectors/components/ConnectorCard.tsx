@@ -73,6 +73,9 @@ export function ConnectorCard({ connector, onOpen, onEditClick }: ConnectorCardP
                     v{connector.version}
                 </Typography>
                 {connector.is_default_llm && <Chip size="small" color="primary" icon={<StarRounded />} label="Default" data-testid="default-ai-badge" sx={{ mb: 1.5, mt: -0.75 }} />}
+                {!connector.is_default_llm && connector.llm_fallback_order != null && (
+                    <Chip size="small" variant="outlined" color="primary" label={`Fallback #${connector.llm_fallback_order}`} data-testid="fallback-ai-badge" sx={{ mb: 1.5, mt: -0.75 }} />
+                )}
                 <Tooltip title={`${meaning}${detail}`}>
                     <Box data-testid="connector-light" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                         <StateIcon light={light} />
@@ -87,7 +90,7 @@ export function ConnectorCard({ connector, onOpen, onEditClick }: ConnectorCardP
                 </Typography>
                 {connector.readonly && <Chip variant="outlined" color="warning" label="Read-only" sx={{ mt: 1 }} />}
                 {isAi && (
-                    <Tooltip title="The AI that writes the summaries. If it fails, the other configured AIs are tried.">
+                    <Tooltip title="The AI that writes the summaries. If it fails, the AIs of the fallback order take over, then the local AI.">
                         <FormControlLabel
                             sx={{ mt: 1, mr: 0 }}
                             control={

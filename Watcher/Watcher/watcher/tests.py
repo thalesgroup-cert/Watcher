@@ -328,3 +328,22 @@ class UnknownAddressTest(SimpleTestCase):
     def test_a_script_that_does_not_ask_for_html_gets_the_plain_404(self):
         self.assertEqual(self.client.get('/dededee', HTTP_ACCEPT='application/json').status_code, 404)
         self.assertEqual(self.client.post('/dededee', **self.HTML).status_code, 404)
+
+
+class DataLeakSearxUrlSettingTest(SimpleTestCase):
+    """DATA_LEAK_SEARX_URL: deployment/.env is loaded after the root .env, so an empty value there must not switch Data Leak off."""
+
+    def _settings_with(self, **env):
+        import importlib
+        import watcher.settings as settings_module
+        try:
+            with patch.dict(os.environ, env):
+                return importlib.reload(settings_module).DATA_LEAK_SEARX_URL
+        finally:
+            importlib.reload(settings_module)
+
+    def test_an_empty_value_falls_back_to_the_default(self):
+        self.assertEqual(self._settings_with(DATA_LEAK_SEARX_URL=''), 'http://searxng:8080/')
+
+    def test_a_configured_value_is_kept(self):
+        self.assertEqual(self._settings_with(DATA_LEAK_SEARX_URL='http://search.example:8080/'), 'http://search.example:8080/')

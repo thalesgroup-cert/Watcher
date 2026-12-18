@@ -16,6 +16,7 @@ THEME_CHOICES = [
     ('clay_light', 'Clay Light'),
     ('darkly', 'Darkly'),
     ('clay', 'Clay'),
+    ('christmas', 'Christmas'),
     ('graphite', 'Graphite'),
     ('midnight', 'Midnight'),
     ('slate', 'Slate'),

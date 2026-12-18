@@ -424,3 +424,149 @@ describe('Connectors - pause', () => {
         cy.contains('button', /^Test$/).should('not.be.disabled');
     });
 });
+
+// The AI fallback order: the default AI, then the ranked AIs one after the other, then the local AI (mocked).
+describe('Connectors - the AI fallback order', () => {
+    const USER = { id: 1, username: 'admin', first_name: 'Ada', last_name: 'Admin', email: '', is_superuser: true, is_staff: true, groups: [], permissions: [] };
+    const NAMES = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini', ollama: 'Ollama', local_llm: 'Local AI' };
+    const ai = (id, extra = {}) => ({ id, name: NAMES[id], category: 'Artificial Intelligence', description: '', version: '1.0', status: 'configured', health: { status: 'healthy', checked_at: new Date().toISOString(), message: 'ok' },
+        readonly: false, is_default_llm: id === defaultId, llm_fallback_order: null, paused: false, author: 'Thales CERT', fields: [], ...extra });
+    let order;
+    let defaultId;
+    let defaultExtra;
+    const rank = (id) => (order.includes(id) ? order.indexOf(id) + 1 : null);
+    const connectors = () => [
+        ai('anthropic', { llm_fallback_order: rank('anthropic') }),
+        ai('gemini', { llm_fallback_order: rank('gemini') }),
+        ai('local_llm'),
+        ai('ollama', { status: 'partial', llm_fallback_order: rank('ollama') }),
+        ai('openai', { llm_fallback_order: rank('openai'), ...defaultExtra }),
+    ];
+    const panel = () => cy.get('[data-testid="ai-fallback-order"]', { timeout: 20000 });
+    const steps = () => panel().find('ol > li');
+
+    beforeEach(() => {
+        cy.on('uncaught:exception', () => false);
+        order = ['anthropic'];
+        defaultId = 'openai';
+        defaultExtra = {},
+        cy.intercept('GET', '/api/auth/user', { statusCode: 200, body: USER });
+        cy.intercept('GET', '/api/auth/profile', { statusCode: 200, body: { theme: '', preferences: {}, avatar_color: null } });
+        cy.intercept('GET', '/api/connectors/', (req) => req.reply({ statusCode: 200, body: connectors() }));
+        cy.intercept('POST', '/api/connectors/llm-fallback-order/', (req) => {
+            order = req.body.order;
+            req.reply({ statusCode: 200, body: connectors() });
+        }).as('saveOrder');
+        cy.intercept('POST', '/api/connectors/*/set-default-llm/', (req) => {
+            const id = req.url.split('/').slice(-3)[0];
+            order = [defaultId, ...order.filter((c) => c !== id && c !== defaultId)];
+            defaultId = id;
+            req.reply({ statusCode: 200, body: connectors().find((c) => c.id === id) });
+        }).as('setDefault');
+        cy.visit('/#/connectors', { onBeforeLoad: (win) => win.document.cookie = 'session_active=1' });
+    });
+
+    it('shows the default AI first, the ranked ones, and the local AI last', () => {
+        steps().should('have.length', 3);
+        steps().eq(0).should('contain', 'OpenAI').and('contain', 'default AI');
+        steps().eq(1).should('contain', 'Anthropic');
+        steps().eq(2).should('contain', 'Local AI').and('contain', 'always last');
+        cy.get('[data-testid="fallback-ai-badge"]').should('have.length', 1).and('contain', 'Fallback #1');
+    });
+
+        it('offers no way to add or remove an AI by hand', () => {
+        steps().should('have.length', 3);
+        panel().find('[role="combobox"]').should('not.exist');
+        panel().find('button[aria-label^="Remove"]').should('not.exist');
+        panel().should('not.contain', 'Add as fallback');
+    });
+
+    it('moves an AI up, each change saving the whole order', () => {
+        order = ['anthropic', 'gemini'];
+        cy.reload();
+        cy.get('button[aria-label="Move Gemini up"]', { timeout: 20000 }).click();
+        cy.wait('@saveOrder').its('request.body').should('deep.equal', { order: ['gemini', 'anthropic'] });
+        steps().eq(1).should('contain', 'Gemini');
+        steps().eq(2).should('contain', 'Anthropic');
+        cy.get('button[aria-label="Move Anthropic down"]').should('not.be.visible');
+    });
+
+    it('moves rank 1 up to the default AI, the former default AI taking rank 1', () => {
+        order = ['anthropic', 'gemini'];
+        cy.reload();
+        cy.get('button[aria-label="Make Anthropic the default AI"]', { timeout: 20000 }).click();
+        cy.wait('@setDefault').its('request.body').should('deep.equal', { is_default_llm: true });
+        steps().eq(0).should('contain', 'Anthropic').and('contain', 'default AI');
+        steps().eq(1).should('contain', 'OpenAI');
+        steps().eq(2).should('contain', 'Gemini');
+    });
+
+    it('moves the default AI down to rank 1 the same way', () => {
+        cy.get('button[aria-label="Swap OpenAI with Anthropic"]', { timeout: 20000 }).click();
+        cy.wait('@setDefault').its('request.url').should('contain', '/api/connectors/anthropic/set-default-llm/');
+        steps().eq(0).should('contain', 'Anthropic');
+        steps().eq(1).should('contain', 'OpenAI');
+    });
+
+    it('says how an AI joins the list when none is ranked', () => {
+        order = [];
+        cy.reload();
+        panel().should('contain', 'an AI is added here once its test succeeds');
+    });
+
+    it('marks the default AI as skipped when it is not configured', () => {
+        defaultExtra = { status: 'partial' };
+        cy.reload();
+        steps().eq(0).should('contain', 'OpenAI').and('contain', 'Not configured: skipped');
+    });
+
+    it('sits in the Artificial Intelligence section and shows the logo of each AI next to its name', () => {
+        panel().parent().parent().should('contain', 'Artificial Intelligence');
+        steps().eq(0).find('img').should('have.attr', 'src').and('contain', '/connectors/openai.png');
+        steps().eq(1).find('img').should('have.attr', 'src').and('contain', '/connectors/anthropic.png');
+        steps().eq(2).find('img').should('have.attr', 'src').and('contain', '/connectors/local_llm.png');
+    });
+
+    it('folds and unfolds, with the chain on one line when folded', () => {
+        cy.get('[data-testid="ai-fallback-order-toggle"]', { timeout: 20000 }).should('have.attr', 'aria-expanded', 'true').click();
+        steps().should('not.be.visible');
+        panel().should('contain', 'OpenAI → Anthropic → Local AI');
+        cy.get('[data-testid="ai-fallback-order-toggle"]').should('have.attr', 'aria-expanded', 'false').click();
+        steps().should('be.visible');
+    });
+
+    it('marks a ranked AI that is not configured as skipped', () => {
+        order = ['ollama', 'anthropic'];
+        cy.reload();
+        steps().eq(1).should('contain', 'Ollama').and('contain', 'Not configured: skipped');
+        steps().eq(2).should('contain', 'Anthropic').and('not.contain', 'skipped');
+    });
+});
+
+// A secret typed in is shown as it is: asking the server would bring back the stored one, empty at the first setup
+describe('Connectors - a secret typed in', () => {
+    const USER = { id: 1, username: 'admin', first_name: 'Ada', last_name: 'Admin', email: '', is_superuser: true, is_staff: true, groups: [], permissions: [] };
+    const openai = { id: 'openai', name: 'OpenAI', category: 'Artificial Intelligence', description: '', version: '1.0', status: 'disabled', health: { status: 'unknown', checked_at: null, message: '' },
+        readonly: false, is_default_llm: false, llm_fallback_order: null, paused: false, author: 'Thales CERT',
+        fields: [{ name: 'OPENAI_API_KEY', label: 'OpenAI API Key', type: 'password', settings_key: 'OPENAI_API_KEY', sensitive: true, value: '', overridden: false, from_default: false }] };
+
+    beforeEach(() => {
+        cy.on('uncaught:exception', () => false);
+        cy.intercept('GET', '/api/auth/user', { statusCode: 200, body: USER });
+        cy.intercept('GET', '/api/auth/profile', { statusCode: 200, body: { theme: '', preferences: {}, avatar_color: null } });
+        cy.intercept('GET', '/api/connectors/', { statusCode: 200, body: [openai] });
+        cy.intercept({ method: 'GET', pathname: '/api/connectors/openai/', query: { reveal: 'true' } }, { statusCode: 200, body: openai }).as('reveal');
+        cy.visit('/#/connectors', { onBeforeLoad: (win) => win.document.cookie = 'session_active=1' });
+        cy.contains('[data-light]', 'OpenAI', { timeout: 20000 }).contains('button', 'Edit').click();
+        cy.contains('[role="tab"]', 'Configuration').click();
+    });
+
+    it('shows the key typed in without reading the stored one, and hides it again', () => {
+        cy.get('#field-OPENAI_API_KEY').type('sk-typed-key').should('have.attr', 'type', 'password');
+        cy.get('button[aria-label="Show value"]').click();
+        cy.get('#field-OPENAI_API_KEY').should('have.attr', 'type', 'text').and('have.value', 'sk-typed-key');
+        cy.get('@reveal.all').should('have.length', 0);
+        cy.get('button[aria-label="Hide value"]').click();
+        cy.get('#field-OPENAI_API_KEY').should('have.attr', 'type', 'password').and('have.value', 'sk-typed-key');
+    });
+});

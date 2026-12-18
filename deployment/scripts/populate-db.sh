@@ -10,7 +10,7 @@ log() {
 log "Using container name: $WEB_CONTAINER"
 
 # Ensure the container is running
-if ! docker compose ps --status running | grep -q "$WEB_CONTAINER"; then
+if [ "$(docker inspect -f '{{.State.Running}}' "$WEB_CONTAINER" 2>/dev/null)" != "true" ]; then
     log "Error: Watcher container '$WEB_CONTAINER' is not running."
     log "Start the stack first:"
     echo "  docker compose up -d"

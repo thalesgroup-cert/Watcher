@@ -62,6 +62,10 @@ plugins:
             show_source: false
             members_order: source
 
+# The links to another site open in a new tab
+extra_javascript:
+  - assets/external-links.js
+
 nav:
   - Home: index.md
 {{GUIDE_NAV}}

@@ -1166,6 +1166,22 @@ class ExtractTextTest(SimpleTestCase):
         patterns = core.compile_ignore_patterns('ABC-\\d+\nvisits: \\d{1,6}\n(?:cookies|tracking)\n\\d+ (views|likes)\n(ab){1,5}')
         self.assertEqual(len(patterns), 5)
 
+    def test_a_pattern_only_reads_the_start_of_a_very_long_line(self):
+        limit = core.PAGE_PATTERN_LINE_LIMIT
+        line = 'visits 12 ' + 'x' * (limit * 3) + ' visits 99'
+        text = core.extract_page_text(_html(line), ignore_patterns='visits \\d+')
+        self.assertEqual(text, 'x' * (limit * 3) + ' visits 99')
+
+    def test_a_pattern_never_sees_more_than_the_limit_of_a_line(self):
+        seen = []
+        pattern = MagicMock()
+        pattern.sub.side_effect = lambda repl, text: seen.append(len(text)) or text
+        line = 'a' * (core.PAGE_PATTERN_LINE_LIMIT * 4) + ' the end'
+        with patch.object(core, 'compile_patterns_quietly', return_value=[pattern]):
+            text = core.extract_page_text(_html(line).decode(), ignore_patterns='x')
+        self.assertEqual(max(seen), core.PAGE_PATTERN_LINE_LIMIT)
+        self.assertEqual(text, line)
+
     def test_an_old_slow_pattern_does_not_stop_the_check(self):
         self.assertEqual(core.extract_page_text(_html('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!'), ignore_patterns='(a+)+b'),
                          'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!')
@@ -1243,6 +1259,19 @@ class CheckPageTest(TestCase):
                 patch('site_monitoring.core.notify_page_change') as notify:
             version = core.check_page(MonitoredPage.objects.get(pk=self.page.pk))
         return version, notify
+
+    def test_an_inline_tag_does_not_cut_a_sentence_in_two(self):
+        text = core.extract_page_text(b'<html><body><p>One <b>bold</b> word and <a href="/x">a link</a>.</p><p>Next</p></body></html>')
+        self.assertEqual(text, 'One bold word and a link.\nNext')
+
+    def test_a_page_cut_differently_but_with_the_same_words_adds_no_version(self):
+        old = self._check(_html('Hello', 'world'))[0]
+        PageVersion.objects.filter(pk=old.pk).update(text='Hel\nlo\nwor\nld', content_hash='cut-another-way')
+        version, notify = self._check(_html('Hello', 'world'))
+        self.assertIsNone(version)
+        notify.assert_not_called()
+        self.assertEqual(PageVersion.objects.count(), 1)
+        self.assertEqual(PageVersion.objects.get().text, 'Hello\nworld')
 
     def test_the_first_check_keeps_a_version_and_notifies_nothing(self):
         version, notify = self._check(_html('Hello'))
@@ -1359,7 +1388,9 @@ class NotificationTest(TestCase):
         self.assertIn('<pre><code class="language-diff">- Old line\n+ New &lt;script&gt;', content['formatted_body'])
         # The plain text carries no markup
         self.assertIn('Changes:\n```\n- Old line\n+ New alert(1) & more', content['body'])
-        self.assertIn('```\n\nOpen the page in Watcher', content['body'])
+        # The title carries the link now: the message ends with the block
+        self.assertTrue(content['body'].endswith('```'))
+        self.assertNotIn('Open the page in Watcher', content['body'])
 
     def test_no_changed_line_leaves_the_block_out(self):
         from connectors.notifications import render_message
@@ -2001,6 +2032,13 @@ class SiteDomainAvailableNotificationTest(TestCase):
         site = Site.objects.create(domain_name='gone.com', registrar='Gandi', domain_expiry_check='not_registered')
         self.assertEqual(self._pass(site), [])
         self.assertEqual(site.domain_expiry_check, 'not_registered')
+
+    def test_a_not_registered_answer_with_an_expiry_no_registration_can_have_is_not_announced(self):
+        site = Site.objects.create(domain_name='odd.com', registrar='Gandi', domain_expiry_check='ok',
+                                   domain_expiry=date(2108, 6, 25))
+        for _ in range(3):
+            self.assertEqual(self._pass(site), [])
+        self.assertEqual(site.domain_expiry_check, 'vanished')
 
     def test_a_registry_that_answers_again_between_the_two_cancels_the_first(self):
         site = Site.objects.create(domain_name='flaky.com', registrar='Gandi', domain_expiry_check='ok')

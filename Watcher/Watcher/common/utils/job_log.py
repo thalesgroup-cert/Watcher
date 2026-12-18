@@ -3,8 +3,10 @@ A line of log that says what happened, not one per item:
 
 - `logged_job`: the end of a scheduled job, with what it counted and how long it took (each item is at DEBUG). The pass is
   kept in common.models.JobRun for the Scheduled jobs page.
+- `exclusive_run`: one run of a job at a time, across processes.
 - `reported_notification`: the outcome of one notification on every channel, in one line with the alert it is about.
 """
+import contextlib
 import functools
 import re
 import logging
@@ -79,6 +81,11 @@ def scheduled_jobs():
     return [job for scheduler in _schedulers for job in scheduler.get_jobs()]
 
 
+def schedulers_running():
+    """True when every scheduler that was registered is alive: the jobs of Watcher run in the web process."""
+    return bool(_schedulers) and all(scheduler.running for scheduler in _schedulers)
+
+
 def running_jobs():
     """{key: when it started} of the jobs running now."""
     with _running_lock:
@@ -96,6 +103,33 @@ def _record(key, name, started_at, duration, failed, counts, error):
             JobRun.objects.filter(pk__in=stale).delete()
     except Exception as exc:
         _logger.debug(f"The pass of {key} could not be kept: {exc}")
+
+
+@contextlib.contextmanager
+def exclusive_run(name):
+    """
+    Hold a named MySQL lock for the length of a run, so that a second run (another worker, a run still going when the next
+    one is due) finds it taken and stands aside. The lock is the connection's: the run must use this thread's connection,
+    and it is released if that connection closes. Without MySQL there is nothing to hold and the run goes on.
+
+    :param name: What is run (Str).
+    :return: True when the run may go on, False when another run holds the lock.
+    """
+    from django.db import connection
+    if connection.vendor != 'mysql':
+        yield True
+        return
+    # The lock names are server wide: the database name keeps two Watchers on one server apart
+    lock = f"watcher:{connection.settings_dict['NAME']}:{name}"
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT GET_LOCK(%s, 0)", [lock])
+        acquired = cursor.fetchone()[0] == 1
+    try:
+        yield acquired
+    finally:
+        if acquired:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT RELEASE_LOCK(%s)", [lock])
 
 
 def logged_job(name, logger):

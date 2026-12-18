@@ -49,6 +49,13 @@ class UserProfileSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('The preferences are too large.')
         if 'effects' in value and value['effects'] not in EFFECT_LEVELS:
             raise serializers.ValidationError({'effects': f'One of: {", ".join(EFFECT_LEVELS)}.'})
+        if 'health' in value:
+            health = value['health']
+            if not isinstance(health, dict) or not isinstance(health.get('email', False), bool):
+                raise serializers.ValidationError({'health': 'Expected {"email": true or false}.'})
+            # Only the superusers receive the health alerts: nobody else can subscribe
+            if not (self.instance and self.instance.user.is_superuser):
+                raise serializers.ValidationError({'health': 'Only a superuser can subscribe to the health alerts.'})
         return value
 
     def update(self, instance, validated_data):

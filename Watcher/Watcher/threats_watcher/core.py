@@ -35,6 +35,14 @@ import common.utils.job_log as job_log
 # Configure logger
 logger = logging.getLogger('watcher.threats_watcher')
 
+
+def _url_fits(url):
+    """Tell whether a URL fits the PostUrl column; an over-long one is logged and skipped."""
+    if len(url) <= PostUrl._meta.get_field('url').max_length:
+        return True
+    logger.warning(f"Skipping over-long article URL ({len(url)} characters): {url[:120]}...")
+    return False
+
 # Group of hackers
 ATTACKER_PATTERNS = [
     r"\bAPT\d+\b",
@@ -136,7 +144,7 @@ def start_scheduler():
     register_scheduler(scheduler)
 
     scheduler.add_job(main_watch, 'cron', day_of_week='mon-sun', minute='11-59/30', id='main_watch_job',
-                      max_instances=10, replace_existing=True)
+                      max_instances=1, coalesce=True, replace_existing=True)
 
     scheduler.add_job(cleanup, 'cron', day_of_week='mon-sun', hour=8, minute=0, id='day_clean', replace_existing=True)
 
@@ -192,6 +200,16 @@ def main_watch():
         
     """
     close_old_connections()
+    with job_log.exclusive_run("main_watch") as acquired:
+        if not acquired:
+            logger.info("CRON TASK : Main function skipped, another run is still going.")
+            job_log.job_count("skipped_already_running")
+            return
+        _main_watch_steps()
+
+
+def _main_watch_steps():
+    """The steps of main_watch, run by the one run that holds the lock."""
     logger.info("CRON TASK : Main function")
     job_log.job_count("feeds", Source.objects.count())
     load_feeds()
@@ -335,8 +353,8 @@ def fetch_last_posts(nb_max_post):
                             mk.update_level()
                             mk.save()
                             # Link the article PostUrl to this keyword for source tracking
-                            if link:
-                                post_obj, _ = PostUrl.objects.get_or_create(url=link, defaults={'created_at': dt if dt != "no-date" else timezone.now()})
+                            if link and _url_fits(link):
+                                post_obj, _ = PostUrl.for_url(link, dt if dt != "no-date" else timezone.now())
                                 mk.posturls.add(post_obj)
                                 mk_seen_urls[mk.id].add(link)  # update local cache
                             # One line per article and per keyword: DEBUG, the end of the job reports the total
@@ -565,19 +583,13 @@ def focus_on_top(words_occurrence):
                 try:
                     for posturl in wordurl[word + "_url"].split(', '):
                         for url_, date in posts_published.items():
-                            if posturl == url_:
-                                if not PostUrl.objects.filter(url=posturl):
+                            if posturl == url_ and _url_fits(posturl):
+                                post_url, is_new = PostUrl.for_url(posturl, date if date != "no-date" else None)
+                                if is_new:
                                     trendy_word = TrendyWord.objects.get(name=word)
                                     trendy_word.occurrences += 1
                                     trendy_word.save()
-                                    
-                                    if date != "no-date":
-                                        PostUrl.objects.create(url=posturl, created_at=date)
-                                    else:
-                                        PostUrl.objects.create(url=posturl)
-                                    post_url = PostUrl.objects.filter(url=posturl).first()
-                                    if post_url:
-                                        trendy_word.posturls.add(post_url)
+                                    trendy_word.posturls.add(post_url)
                                     new_posts[word] = new_posts.get(word, 0) + 1
                                     
                                     # Add to summary queue if it has enough posts and no recent summary
@@ -610,20 +622,22 @@ def focus_on_top(words_occurrence):
                 try:
                     for url in wordurl[word + "_url"].split(', '):
                         for url_, date in posts_published.items():
-                            if url == url_:
-                                if not PostUrl.objects.filter(url=url):
-                                    if date != "no-date":
-                                        PostUrl.objects.create(url=url, created_at=date)
-                                    else:
-                                        PostUrl.objects.create(url=url)
+                            if url == url_ and _url_fits(url):
+                                PostUrl.for_url(url, date if date != "no-date" else None)
 
-                    word_db = TrendyWord.objects.create(name=word, occurrences=occurrences)
+                    word_db, created = TrendyWord.objects.get_or_create(name=word, defaults={"occurrences": occurrences})
+                    if not created:
+                        # Another run created the word between the check and now: it notifies, not this one
+                        logger.info(f"Trendy word '{word}' was created by another run: no second notification.")
+                        continue
                     for url in wordurl[word + "_url"].split(', '):
-                        post_url, _ = PostUrl.objects.get_or_create(url=url)
+                        if not _url_fits(url):
+                            continue
+                        post_url, _ = PostUrl.for_url(url)
                         word_db.posturls.add(post_url)
 
                     email_words.append(
-                        "<a href=" + settings.WATCHER_URL + ">" + word + "</a> :<b> " + str(occurrences) + "</b>")
+                        "<a href=" + settings.WATCHER_URL.rstrip('/') + "/#/threats_watcher?word=" + str(word_db.id) + ">" + word + "</a> :<b> " + str(occurrences) + "</b>")
                     
                     # Add newly created word to summary queue if it has enough posts
                     if word_db.posturls.count() >= 3:
@@ -733,7 +747,8 @@ def send_threats_watcher_notifications(content):
             'notification_type': notification_type,
             'keyword': content.get('keyword', ''),
             'occurrences': content.get('occurrences', 0),
-            'summary_text': content.get('summary_text', '')
+            'summary_text': content.get('summary_text', ''),
+            'word_id': content.get('word_id'),
         }
     elif isinstance(content, str):
         context_data = {
@@ -842,16 +857,19 @@ RULE_NOTIFICATION = 'article_rule_hit'
 
 def _rule_context(hit, channel):
     from connectors.notifications import get_type
+    from common.utils.text import shorten
     from connectors.notifications.template import slack_escape
 
     escape = {'slack': slack_escape, 'citadel': html.escape}.get(channel, lambda text: text)
     one_line = lambda text: ' '.join(str(text).split())
     return {
         'rule_name': escape(one_line(hit.keyword.name)),
-        'article_title': escape(one_line(hit.title or hit.url)),
+        # A post of a social network is a whole text: the line keeps its start
+        'article_title': escape(shorten(hit.title or hit.url, 160)),
         'article_url': escape(hit.url),
         'matched_words': escape(', '.join(hit.matched)),
         'details_url': getattr(settings, 'WATCHER_URL', '') + get_type(RULE_NOTIFICATION).url_suffix,
+        'object_url': f"{settings.WATCHER_URL.rstrip('/')}/#/threats_watcher?tab=keywords&keyword={hit.keyword.pk}",
     }
 
 
@@ -868,13 +886,12 @@ def _send_rule_slack(hit):
 def _send_rule_citadel(hit):
     from common.utils.send_citadel_messages import send_citadel_message
     from connectors.core import get_citadel_config
-    from connectors.notifications import is_enabled, render_message
+    from connectors.notifications import is_enabled
 
     if is_enabled(RULE_NOTIFICATION, 'citadel'):
-        body = render_message(RULE_NOTIFICATION, 'citadel', _rule_context(hit, 'citadel'))
-        send_citadel_message(
-            content={'msgtype': 'm.text', 'body': body, 'format': 'org.matrix.custom.html', 'formatted_body': body},
-            room_id=get_citadel_config()['room_id'], app_name='keyword_rules')
+        from common.core import citadel_content
+        send_citadel_message(content=citadel_content(RULE_NOTIFICATION, _rule_context(hit, 'citadel')),
+                             room_id=get_citadel_config()['room_id'], app_name='keyword_rules')
 
 
 def _send_rule_email(hit):

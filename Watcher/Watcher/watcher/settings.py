@@ -7,6 +7,11 @@ import ldap
 from django_auth_ldap.config import LDAPSearch
 from datetime import timedelta
 
+# LiteLLM reads the price list it ships with, instead of downloading it at each start of Django (each
+# manage.py command): behind a proxy or offline, the download times out and fills the output with warnings.
+# LITELLM_LOCAL_MODEL_COST_MAP=False in .env downloads the latest one.
+os.environ.setdefault('LITELLM_LOCAL_MODEL_COST_MAP', 'True')
+
 # LDAP Setup
 AUTH_LDAP_SERVER_URI = os.environ.get('AUTH_LDAP_SERVER_URI', "")
 
@@ -148,8 +153,9 @@ if CA_PATH and os.path.exists(CA_PATH):
 # CertStream URL
 CERT_STREAM_URL = os.environ.get('CERT_STREAM_URL', 'wss://certstream.calidog.io')
 
-# Link to SearxNG Server API
-DATA_LEAK_SEARX_URL = os.environ.get('DATA_LEAK_SEARX_URL', 'http://searxng:8080/')
+# Link to SearxNG Server API. An empty value (left by older deployment/.env files, loaded after
+# the root .env) falls back to the default instead of switching Data Leak off.
+DATA_LEAK_SEARX_URL = os.environ.get('DATA_LEAK_SEARX_URL') or 'http://searxng:8080/'
 
 # Suspicious, the phishing analysis platform of the CERT (read only; an empty address switches it off)
 SUSPICIOUS_URL = os.environ.get('SUSPICIOUS_URL', '')
@@ -206,6 +212,15 @@ WEEKLY_SUMMARY_HOUR = os.environ.get('WEEKLY_SUMMARY_HOUR', '09:30')
 # Breaking News Configuration
 BREAKING_NEWS_THRESHOLD = int(os.environ.get('BREAKING_NEWS_THRESHOLD', 15))
 
+# Dangling DNS: proxy of the HTTP probe, 'env', 'direct' or a proxy URL
+DANGLING_PROBE_PROXY = os.environ.get('DANGLING_PROBE_PROXY', 'env').strip() or 'env'
+# Name servers of the DNS probes, empty for the system resolver
+DANGLING_DNS_RESOLVERS = [r.strip() for r in os.environ.get('DANGLING_DNS_RESOLVERS', '').split(',') if r.strip()]
+# Hours before a pending name without CNAME is checked again
+DANGLING_PENDING_RECHECK_HOURS = int(os.environ.get('DANGLING_PENDING_RECHECK_HOURS', 24))
+# A re-check run stops after these minutes and the next one goes on
+DANGLING_RECHECK_MAX_MINUTES = int(os.environ.get('DANGLING_RECHECK_MAX_MINUTES', 300))
+
 #Configuration LLM
 OPENAI_API_KEY = os.environ.get('OPENAI_API_KEY', '')
 OPENAI_MODEL = os.environ.get('OPENAI_MODEL', '')
@@ -235,6 +250,8 @@ GENERIC_LLM_MODEL = os.environ.get('GENERIC_LLM_MODEL', '')
 
 DEFAULT_LLM_PROVIDER = os.environ.get('DEFAULT_LLM_PROVIDER', '')
 FALLBACK_LLM_PROVIDER = os.environ.get('FALLBACK_LLM_PROVIDER', 'local_llm')
+# Seconds given to each fallback AI before trying the next one (the default AI and the local AI keep 120)
+LLM_FALLBACK_TIMEOUT = int(os.environ.get('LLM_FALLBACK_TIMEOUT', 60))
 
 # Context for IA to Threats Watcher
 THREATS_WATCHER_CONTEXT = os.environ.get('THREATS_WATCHER_CONTEXT', '')
@@ -596,6 +613,11 @@ LOGGING = {
         },
         'watcher.connectors': {
             'handlers': ['file_connectors', 'console'],
+            'level': TRACE_LEVEL,
+            'propagate': False,
+        },
+        'llm_gateway': {
+            'handlers': ['file_common', 'console'],
             'level': TRACE_LEVEL,
             'propagate': False,
         },

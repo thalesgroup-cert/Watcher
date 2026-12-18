@@ -11,6 +11,8 @@ from .core import (
     save_connector_overrides,
     reset_connector_field,
     set_paused,
+    reorder_llm_fallback,
+    set_default_llm as apply_default_llm,
     test_connector,
 )
 from .notifications import UNSET, describe, describe_all, get_type, preview, save_setting
@@ -173,25 +175,35 @@ class ConnectorViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['post'], url_path='set-default-llm')
     def set_default_llm(self, request, pk=None):
         """
-        POST /api/connectors/{id}/set-default-llm/ 
-        Set or unset this connector as the default AI.
+        POST /api/connectors/{id}/set-default-llm/ - {"is_default_llm": bool}: make this AI the default one, or stop it
+        being so. The former default AI takes rank 1 of the fallback order when it works, the others move down one.
         """
-        from .models import ConnectorOverride
-        
         is_default = request.data.get('is_default_llm', True)
-        
         try:
-            override, _ = ConnectorOverride.objects.get_or_create(connector_id=pk)
-            
-            override.is_default_llm = bool(is_default)
-            override.save()
-            
-            data = get_connector_by_id(pk)
-            return Response(data)
-            
+            apply_default_llm(pk, bool(is_default))
+            return Response(get_connector_by_id(pk))
+        except KeyError as exc:
+            return Response({'error': str(exc.args[0])}, status=status.HTTP_404_NOT_FOUND)
         except Exception as exc:
             logger.error("Error setting default AI for connector '%s': %s", pk, exc)
             return Response({'error': f"Failed to set default AI for '{pk}'"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+    @action(detail=False, methods=['post'], url_path='llm-fallback-order')
+    def llm_fallback_order(self, request):
+        """
+        POST /api/connectors/llm-fallback-order/ - {"order": ["anthropic", "gemini"]}: the ranked AIs in a new order.
+        An AI joins the order once its test succeeds and leaves it when it is paused, changed or fails its test:
+        only the order changes here. Returns every connector.
+        """
+        try:
+            reorder_llm_fallback(request.data.get('order'))
+            return Response(get_all_connectors())
+        except ValueError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as exc:
+            logger.error("Error saving the AI fallback order: %s", exc)
+            return Response({'error': 'Failed to save the AI fallback order'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 class NotificationListView(APIView):

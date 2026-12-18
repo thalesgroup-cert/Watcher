@@ -12,10 +12,6 @@ def _join(*parts):
     return ' '.join(str(p) for p in parts if p)
 
 
-def _dot(ctx):
-    return ctx.get('severity_dot') or ''
-
-
 def _dns(ctx):
     detail = ' - '.join(str(p) for p in (ctx.get('keyword') or ctx.get('alert_keyword'), ctx.get('fuzzer')) if p)
     return _join(ctx.get('dns_domain_name_sanitized') or ctx.get('subdomain_sanitized'), f'({detail})' if detail else '')
@@ -26,7 +22,7 @@ def _site(ctx):
 
 
 def _cve_hit(ctx):
-    return _join(_dot(ctx) + str(ctx.get('cve_id') or ''), f"- rule {ctx['rule_name']}" if ctx.get('rule_name') else '')
+    return _join(str(ctx.get('cve_id') or ''), f"- rule {ctx['rule_name']}" if ctx.get('rule_name') else '')
 
 
 def _victim_hit(ctx):
@@ -35,7 +31,7 @@ def _victim_hit(ctx):
 
 
 def _new_cve(ctx):
-    return _join(_dot(ctx) + str(ctx.get('cve_id') or ''), f"CVSS {ctx['cvss_score']}" if ctx.get('cvss_score') else '')
+    return _join(str(ctx.get('cve_id') or ''), f"CVSS {ctx['cvss_score']}" if ctx.get('cvss_score') else '')
 
 
 def _new_victim(ctx):

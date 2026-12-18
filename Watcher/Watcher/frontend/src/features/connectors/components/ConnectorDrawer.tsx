@@ -147,7 +147,7 @@ function OverviewTab({ connector }: { connector: Connector }) {
                             onChange={(e) => setDefault.mutate({ id: connector.id, isDefault: e.target.checked })}
                         />
                     }
-                    label={<Typography variant="body2">Use as the default AI (the others take over when it fails)</Typography>}
+                    label={<Typography variant="body2">Use as the default AI (the fallback order, then the local AI, take over when it fails)</Typography>}
                 />
             )}
 

@@ -49,6 +49,21 @@ def create_misp_tags(misp_api):
         raise
 
 
+def _add_certificate_attribute(attributes_map, dns_twisted):
+    """The certificate that revealed a domain, in one line (issuer, dates, previous issuer, other names), when it is known."""
+    from dns_finder.certificate import summary
+    text = summary(dns_twisted.cert_info, dns_twisted.domain_name)
+    if text:
+        attributes_map['certificate'] = {
+            'value': text,
+            'type': 'text',
+            'category': 'Other',
+            'to_ids': False,
+            'comment': "Certificate seen in Certificate Transparency",
+            'object_relation': 'text',
+        }
+
+
 def create_objects(obj, existing_values=None):
     """
     Create MISP Objects for any domain object (Site or DnsTwisted).
@@ -145,6 +160,9 @@ def create_objects(obj, existing_values=None):
                 'object_relation': 'text'
             }
     
+    if type(obj).__name__ == 'DnsTwisted':
+        _add_certificate_attribute(attributes_map, obj)
+
     # Add attributes to MISP object
     for attr_data in attributes_map.values():
         if not attr_data['value']:
@@ -225,6 +243,8 @@ def create_takeover_objects(dns_twisted, existing_values=None):
             'comment': "HTTP status observed during probe",
             'object_relation': 'text',
         }
+
+    _add_certificate_attribute(attributes_map, dns_twisted)
 
     for attr_data in attributes_map.values():
         if not attr_data['value']:

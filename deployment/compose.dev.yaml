@@ -1,0 +1,71 @@
+# Development: `make dev` (or the command below), on top of docker-compose.yml.
+#
+#   DEV_UID=$(id -u) DEV_GID=$(id -g) docker compose --env-file .env \
+#       -f docker-compose.yml -f compose.dev.yaml up --build --watch
+#
+# - watcher: built from the local sources instead of the published image. `--watch` copies every change of the Python
+#   code into the container and Gunicorn restarts (GUNICORN_RELOAD); requirements.txt or the Dockerfile rebuild it.
+# - frontend: Vite rebuilds the React bundle at each change of Watcher/frontend/src (no Node.js needed on the host);
+#   the new bundle is copied into watcher, which serves it at once (WHITENOISE_AUTOREFRESH).
+# Stop with Ctrl+C, then `make down`.
+
+services:
+
+  watcher:
+    image: watcher:dev
+    build:
+      context: ${ROOT_PATH}Watcher
+      args:
+        HTTP_PROXY: ${HTTP_PROXY:-}
+        HTTPS_PROXY: ${HTTPS_PROXY:-}
+        NO_PROXY: ${NO_PROXY:-}
+    environment:
+      DJANGO_DEBUG: "True"
+      GUNICORN_RELOAD: "1"
+      WHITENOISE_AUTOREFRESH: "1"
+    develop:
+      watch:
+        # The React bundle built by the frontend service (main.js, main.css, assets)
+        - action: sync
+          path: ${ROOT_PATH}Watcher/Watcher/frontend/static/frontend
+          target: /app/Watcher/frontend/static/frontend
+        # The Python code, templates and data files
+        - action: sync
+          path: ${ROOT_PATH}Watcher/Watcher
+          target: /app/Watcher
+          ignore:
+            - frontend/src/
+            - frontend/static/frontend/
+            - static/
+            - logs/
+            - "**/__pycache__/"
+        - action: rebuild
+          path: ${ROOT_PATH}Watcher/requirements.txt
+        - action: rebuild
+          path: ${ROOT_PATH}Watcher/Dockerfile
+
+  frontend:
+    image: node:22-bookworm-slim
+    container_name: watcher-frontend
+    # The host user: the bundle and node_modules it writes in the sources stay yours
+    user: "${DEV_UID:-1000}:${DEV_GID:-1000}"
+    working_dir: /src
+    # Clean install (npm ci) when package-lock.json changed or the last install was interrupted (the stamp is only
+    # written once it succeeded), then Vite in watch mode
+    command:
+      - sh
+      - -c
+      - >-
+        cmp -s package-lock.json node_modules/.watcher-dev-install
+        || { npm ci --no-audit --no-fund && cp package-lock.json node_modules/.watcher-dev-install; }
+        && npm run dev
+    environment:
+      HOME: /tmp
+      # Cypress downloads its test browser (250 MB) when it installs: not needed to build the bundle
+      CYPRESS_INSTALL_BINARY: "0"
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-}
+    volumes:
+      - ${ROOT_PATH}Watcher:/src
+    network_mode: bridge

@@ -41,8 +41,8 @@ export interface Connector {
     readonly?: boolean;
     /** Paused by hand: its settings stay, nothing goes through it until it is resumed. */
     paused?: boolean;
-    /** The AI connector that writes the summaries (one at most); the others are tried when it fails. */
     is_default_llm?: boolean;
+    llm_fallback_order?: number | null;
     fields: ConnectorField[];
 }
 

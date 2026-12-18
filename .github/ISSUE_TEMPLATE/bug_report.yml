@@ -49,9 +49,10 @@ body:
     attributes:
       label: How do you run Watcher?
       options:
-        - Docker Compose (docker-compose.yml at the root)
         - Docker Compose (deployment/ folder)
+        - Docker Compose, quick trial (docker-compose.yml at the root)
         - Kubernetes / Helm
+        - Docker Compose, development mode (make dev)
         - From the sources (manage.py runserver)
         - Other
     validations:

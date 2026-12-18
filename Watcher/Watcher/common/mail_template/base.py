@@ -79,23 +79,24 @@ body { background-color: #f5f7fa; color: #2d3748; font-size: 14px; }
 """
 
 
-def render_email(*, title, intro, rows=(), blocks='', link=None):
+def render_email(*, title, intro='', rows=(), blocks='', link=None):
     """
     HTML body of an email.
 
     :param title: heading of the header band.
-    :param intro: one sentence on what happened (plain text).
+    :param intro: one sentence on what happened (plain text); left out when empty.
     :param rows: (label, value) pairs of the table of facts.
     :param blocks: HTML shown after the table (a summary, a list of words…).
     :param link: where the button leads (the object in Watcher when it is known).
     """
+    intro_html = f'<p>{html.escape(intro)}</p>' if intro else ''
     button = f'<p><a class="button" href="{html.escape(link)}">Open in Watcher</a></p>' if link else ''
     return (
         '<html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8">'
         f'<style>{_STYLE}</style></head><body>'
         '<table class="container" align="center">'
         f'<tr><td class="header"><img src="{settings.WATCHER_LOGO}" alt="Watcher"><h1>{html.escape(title)}</h1></td></tr>'
-        f'<tr><td class="content"><p>{html.escape(intro)}</p>{facts_table(rows)}{blocks}{button}</td></tr>'
+        f'<tr><td class="content">{intro_html}{facts_table(rows)}{blocks}{button}</td></tr>'
         '<tr><td class="footer"><a href="https://github.com/thalesgroup-cert/Watcher">'
         f'<img src="{settings.GITHUB_LOGO}" alt="GitHub"></a></td></tr>'
         '</table>'

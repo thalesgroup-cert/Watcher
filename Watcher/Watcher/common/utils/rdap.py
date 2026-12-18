@@ -196,6 +196,16 @@ class RDAPDiscovery:
             logger.error(f"Error parsing RDAP registrar data: {str(e)}")
             return ""
     
+    def get_statuses(self):
+        """
+        The RDAP status values of the domain ("active", "redemption period", "pending delete"...).
+
+        :return: The statuses as the registry wrote them, empty when there are none.
+        :rtype: list
+        """
+        values = (self.rdap_data or {}).get('status')
+        return [str(v).strip() for v in values if str(v).strip()] if isinstance(values, list) else []
+
     def get_expiration_date(self):
         """
         Extract expiration date from RDAP response.
@@ -243,31 +253,3 @@ class RDAPDiscovery:
         except Exception as e:
             logger.error(f"Error parsing RDAP registration date: {str(e)}")
             return None
-
-
-# Configuration constants
-RDAP_SERVICE_CONFIG = {
-    'timeout': 30,
-    'rate_limit_delay': 1,
-    'max_retries': 3,
-    'user_agent': 'Watcher-RDAP-Client/1.0'
-}
-
-# Common RDAP endpoints for various TLDs
-RDAP_ENDPOINTS = {
-    'generic': [
-        'https://rdap.verisign.com/com/v1/domain/',
-        'https://rdap.verisign.com/net/v1/domain/',
-        'https://rdap.org.ua/domain/',
-        'https://rdap.centralnic.com/domain/',
-    ],
-    'tld_specific': {
-        'com': 'https://rdap.verisign.com/com/v1/domain/',
-        'net': 'https://rdap.verisign.com/net/v1/domain/',
-        'org': 'https://rdap.publicinterestregistry.org/rdap/domain/',
-        'fr': 'https://rdap.nic.fr/domain/',
-        'uk': 'https://rdap.nominet.uk/uk/domain/',
-        'de': 'https://rdap.denic.de/domain/',
-        'nl': 'https://rdap.sidn.nl/domain/',
-    }
-}

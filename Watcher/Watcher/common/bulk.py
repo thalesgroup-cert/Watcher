@@ -226,6 +226,14 @@ class BulkActionMixin:
         """Text shown for a row in the summary; viewsets override it when str(obj) is not meaningful."""
         return str(obj)
 
+    def bulk_row_extra(self, obj):
+        """More keys for the row of an object in the summary; viewsets override it."""
+        return {}
+
+    def bulk_update_message(self, obj):
+        """Reason shown for a row after a bulk update; viewsets override it to say more than "updated"."""
+        return None
+
     def _bulk_ids(self, request):
         """Return (ids, error_response)."""
         ids = request.data.get('ids')
@@ -260,7 +268,7 @@ class BulkActionMixin:
                 self.check_object_permissions(request, obj)
                 with transaction.atomic():
                     message = operation(obj)
-                results.append(_result(label, ok_status, message or '', pk))
+                results.append({**_result(label, ok_status, message or '', pk), **self.bulk_row_extra(obj)})
             except BulkSkip as exc:
                 results.append(_result(label, 'skipped', str(exc), pk))
             except (PermissionDenied, DjangoPermissionDenied):
@@ -299,5 +307,6 @@ class BulkActionMixin:
             serializer = self.get_serializer(obj, data=dict(changes), partial=True)
             serializer.is_valid(raise_exception=True)
             self.perform_update(serializer)
+            return self.bulk_update_message(obj)
 
         return self._bulk_each(request, ids, 'updated', update)

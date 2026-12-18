@@ -1342,6 +1342,13 @@ class NotificationTest(TestCase):
         self.hit = KeywordHit.objects.create(keyword=keyword, url='https://blog.example.org/a', url_hash='h',
                                              title='New <script>x</script> & more', matched=['Lazarus'])
 
+    def test_a_very_long_title_is_cut_on_a_whole_word(self):
+        from threats_watcher.core import _rule_context
+        self.hit.title = 'Ransomware alert ' * 30
+        title = _rule_context(self.hit, 'slack')['article_title']
+        self.assertLessEqual(len(title), 160)
+        self.assertTrue(title.endswith('alert…'))
+
     def test_the_title_is_escaped_for_each_channel(self):
         from threats_watcher.core import _rule_context
         self.assertIn('&lt;script&gt;', _rule_context(self.hit, 'slack')['article_title'])
@@ -1887,3 +1894,160 @@ class SourceHealthTest(TestCase):
         Source.objects.filter(pk=self.source.pk).update(failing_since=self.now - timedelta(days=46))
         self.health.execute_source_failing(action)
         self.assertFalse(Source.objects.filter(pk=self.source.pk).exists())
+
+class OneTrendyWordTest(TestCase):
+    """A word and an article URL exist once, even when two runs meet on them."""
+
+    def test_the_database_refuses_a_second_word_with_the_same_name(self):
+        from django.db import IntegrityError, transaction
+        TrendyWord.objects.create(name='cve-2026-99999')
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            TrendyWord.objects.create(name='cve-2026-99999')
+
+    def test_for_url_returns_the_same_row_and_says_when_it_is_new(self):
+        first, created = PostUrl.for_url('https://news.example/a')
+        again, created_again = PostUrl.for_url('https://news.example/a')
+        self.assertTrue(created)
+        self.assertFalse(created_again)
+        self.assertEqual(first.pk, again.pk)
+        self.assertEqual(PostUrl.objects.filter(url='https://news.example/a').count(), 1)
+
+    def test_for_url_keeps_the_publication_date(self):
+        date = timezone.now() - timedelta(days=3)
+        post, _ = PostUrl.for_url('https://news.example/b', date)
+        self.assertEqual(post.created_at, date)
+
+    def test_a_word_created_by_another_run_is_not_notified_twice(self):
+        core.wordurl = {'cve-2026-99999_url': 'https://news.example/c, https://news.example/d'}
+        core.posts_published = {'https://news.example/c': 'no-date', 'https://news.example/d': 'no-date'}
+        core.posts_five_letters = {'cve-2026-99999': 4}
+        core.email_words = []
+        # The word is created by the other run after this one looked and found nothing
+        TrendyWord.objects.create(name='cve-2026-99999', occurrences=4)
+        with patch.object(TrendyWord.objects, 'filter', return_value=[]):
+            core.focus_on_top(2)
+        self.assertEqual(core.email_words, [])
+        self.assertEqual(TrendyWord.objects.filter(name='cve-2026-99999').count(), 1)
+
+    def test_a_new_word_is_notified_once(self):
+        core.wordurl = {'cve-2026-99998_url': 'https://news.example/e, https://news.example/f'}
+        core.posts_published = {'https://news.example/e': 'no-date', 'https://news.example/f': 'no-date'}
+        core.posts_five_letters = {'cve-2026-99998': 4}
+        core.email_words = []
+        core.focus_on_top(2)
+        self.assertEqual(len(core.email_words), 1)
+        self.assertEqual(TrendyWord.objects.get(name='cve-2026-99998').posturls.count(), 2)
+
+
+class OneMainWatchAtATimeTest(TransactionTestCase):
+    """Two runs of main_watch at once (two workers, or a run still going when the next is due): one works, the other stands aside."""
+
+    def setUp(self):
+        from django.db import connection
+        if connection.vendor != 'mysql':
+            self.skipTest('The run lock is a MySQL lock')
+
+    def test_two_runs_at_once_do_the_work_once(self):
+        import threading
+        from django.db import connection
+        started, release, runs = threading.Event(), threading.Event(), []
+
+        def slow_steps():
+            runs.append(1)
+            started.set()
+            release.wait(10)
+
+        def run():
+            try:
+                core.main_watch()
+            finally:
+                connection.close()
+
+        with patch.object(core, '_main_watch_steps', slow_steps):
+            first = threading.Thread(target=run)
+            first.start()
+            self.assertTrue(started.wait(10))
+            second = threading.Thread(target=run)
+            second.start()
+            second.join(10)
+            release.set()
+            first.join(10)
+        self.assertEqual(len(runs), 1)
+
+    def test_the_lock_is_released_when_a_run_fails(self):
+        with patch.object(core, '_main_watch_steps', side_effect=RuntimeError('feed down')):
+            with self.assertRaises(RuntimeError):
+                core.main_watch()
+        with patch.object(core, '_main_watch_steps') as steps:
+            core.main_watch()
+        steps.assert_called_once()
+
+    def test_the_job_is_registered_for_one_instance(self):
+        with patch.object(core, 'BackgroundScheduler') as scheduler:
+            core.start_scheduler()
+        job = [c for c in scheduler.return_value.add_job.call_args_list if c.args[0] is core.main_watch][0]
+        self.assertEqual(job.kwargs['max_instances'], 1)
+        self.assertTrue(job.kwargs['coalesce'])
+
+
+class ExclusiveRunTest(SimpleTestCase):
+    def test_without_mysql_the_run_goes_on(self):
+        import common.utils.job_log as job_log
+        with patch('django.db.connection') as connection:
+            connection.vendor = 'sqlite'
+            with job_log.exclusive_run('anything') as acquired:
+                self.assertTrue(acquired)
+            connection.cursor.assert_not_called()
+
+
+class MergeDuplicatesMigrationTest(TransactionTestCase):
+    """The migration that makes words and URLs unique first merges the copies, keeping every link."""
+    BEFORE = [('threats_watcher', '0023_keyword_rules_and_source_health')]
+    AFTER = [('threats_watcher', '0024_unique_trendy_words_and_posturls')]
+
+    def setUp(self):
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+        self.executor = MigrationExecutor(connection)
+        self.executor.migrate(self.BEFORE)
+        self.old = MigrationExecutor(connection).loader.project_state(self.BEFORE).apps
+
+    def tearDown(self):
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def migrate(self):
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+        MigrationExecutor(connection).migrate(self.AFTER)
+
+    def test_copies_are_merged_without_losing_a_link_a_count_or_a_date(self):
+        Word, Post, Keyword = (self.old.get_model('threats_watcher', n) for n in ('TrendyWord', 'PostUrl', 'MonitoredKeyword'))
+        early, late = timezone.now() - timedelta(days=5), timezone.now()
+        a1 = Post.objects.create(url='https://news.example/a', created_at=late)
+        a2 = Post.objects.create(url='https://news.example/a', created_at=early)
+        b = Post.objects.create(url='https://news.example/b')
+        w1 = Word.objects.create(name='cve-2026-99999', occurrences=3)
+        w2 = Word.objects.create(name='cve-2026-99999', occurrences=7)
+        other = Word.objects.create(name='other-word')
+        w1.posturls.add(a1)
+        w2.posturls.add(a2, b)
+        other.posturls.add(a2)
+        keyword = Keyword.objects.create(name='kw')
+        keyword.posturls.add(a2)
+
+        self.migrate()
+
+        from threats_watcher.models import TrendyWord, PostUrl, MonitoredKeyword
+        self.assertEqual(TrendyWord.objects.filter(name='cve-2026-99999').count(), 1)
+        word = TrendyWord.objects.get(name='cve-2026-99999')
+        self.assertEqual(word.occurrences, 7)
+        self.assertEqual(sorted(word.posturls.values_list('url', flat=True)), ['https://news.example/a', 'https://news.example/b'])
+        self.assertEqual(PostUrl.objects.filter(url='https://news.example/a').count(), 1)
+        kept = PostUrl.objects.get(url='https://news.example/a')
+        self.assertEqual(kept.created_at, early)
+        self.assertEqual(list(TrendyWord.objects.get(name='other-word').posturls.all()), [kept])
+        self.assertEqual(list(MonitoredKeyword.objects.get(name='kw').posturls.all()), [kept])
+        self.assertEqual(PostUrl.objects.count(), 2)

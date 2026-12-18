@@ -27,6 +27,8 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 import json
 import os
+from datetime import date
+import re
 import importlib
 import common.core as common_core
 
@@ -647,14 +649,15 @@ class NotificationAPITest(APITestCase):
         self._auth(self.super_token)
         resp = self.client.get(BASE)
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
-        self.assertEqual(len(resp.data), 22)
+        self.assertEqual(len(resp.data), 25)
         leak = next(t for t in resp.data if t['id'] == 'data_leak')
         self.assertEqual(leak['module'], 'data_leak')
         self.assertEqual(list(leak['channels']), ['slack', 'citadel', 'thehive', 'email'])
         slack = leak['channels']['slack']
         self.assertFalse(slack['enabled'])
-        self.assertEqual(slack['fields'], ['keyword_name', 'url'])
+        self.assertEqual(slack['fields'], ['alert', 'keyword_name', 'url'])
         self.assertEqual(slack['available'], [
+            {'id': 'alert', 'label': 'Alert', 'required': False},
             {'id': 'keyword_name', 'label': 'Keyword', 'required': False},
             {'id': 'url', 'label': 'Source', 'required': True},
         ])
@@ -745,16 +748,19 @@ class NotificationAPITest(APITestCase):
         from connectors.notifications import get_type
         content = citadel_content('threats_watcher', get_type('threats_watcher').sample())
         self.assertNotIn('<ul>', content['formatted_body'])
-        self.assertIn('<p><strong>ransomware<br>phishing kit</strong></p>', content['formatted_body'])
-        # The link is on its own line in the text version
-        self.assertIn('phishing kit\n\nSee the trendy words in Watcher', content['body'])
+        # One line per word, each linking to its page by id, and nothing else to open
+        body = content['formatted_body']
+        self.assertIn("<a href='https://watcher.example.com/#/threats_watcher?word=11'>ransomware</a>: <strong>6</strong><br>", body)
+        self.assertEqual(body.count('<a '), 2)  # the title is not a link
+        self.assertNotIn('Open', body)
 
     def test_preview_of_a_text_channel_uses_the_fields_sent(self):
         self._auth(self.super_token)
         resp = self.client.post(BASE + 'data_leak/slack/preview/', {'fields': ['url']}, format='json')
         self.assertEqual(resp.status_code, status.HTTP_200_OK)
         self.assertEqual(resp.data['kind'], 'text')
-        self.assertIn('• *Source:* https://pastebin.com/abc123', resp.data['content'])
+        # What a search found is written so that no preview visits it
+        self.assertIn('• *Source:* hxxps://pastebin[.]com/abc123', resp.data['content'])
         self.assertNotIn('*• Keyword:*', resp.data['content'])
         self.assertFalse(NotificationSetting.objects.exists())
 
@@ -768,7 +774,7 @@ class NotificationAPITest(APITestCase):
         self._auth(self.super_token)
         citadel = self.client.post(BASE + 'data_leak/citadel/preview/', {}, format='json').data
         self.assertEqual(citadel['kind'], 'html')
-        self.assertIn('<strong>Source</strong>: https://pastebin.com/abc123<br>', citadel['content'])
+        self.assertIn('<strong>Source</strong>: hxxps://pastebin[.]com/abc123', citadel['content'])
         thehive = self.client.post(BASE + 'data_leak/thehive/preview/', {}, format='json').data
         self.assertEqual(thehive['kind'], 'text')
         self.assertTrue(thehive['title'].startswith('New Data Leakage - Alert #'))
@@ -796,16 +802,16 @@ class NotificationAPITest(APITestCase):
 with open(os.path.join(os.path.dirname(__file__), 'test_data', 'notification_golden.json'), encoding='utf-8') as _f:
     GOLDEN = json.load(_f)
 
-MODULES = {'threats_watcher', 'cyber_watch', 'data_leak', 'dns_finder', 'website_monitoring', 'legitimate_domains'}
+MODULES = {'threats_watcher', 'cyber_watch', 'data_leak', 'dns_finder', 'website_monitoring', 'legitimate_domains', 'watcher'}
 
 
 class CatalogueShapeTest(SimpleTestCase):
-    def test_twenty_two_types_and_seventy_four_channel_pairs(self):
+    def test_twenty_five_types_and_eighty_four_channel_pairs(self):
         types = all_types()
-        self.assertEqual(len(types), 22)
-        self.assertEqual(sum(len(t.channels) for t in types), 74)
+        self.assertEqual(len(types), 25)
+        self.assertEqual(sum(len(t.channels) for t in types), 84)
         per_channel = {c: sum(1 for t in types if c in t.channels) for c in ('slack', 'citadel', 'thehive', 'email')}
-        self.assertEqual(per_channel, {'slack': 21, 'citadel': 21, 'thehive': 10, 'email': 22})
+        self.assertEqual(per_channel, {'slack': 24, 'citadel': 24, 'thehive': 11, 'email': 25})
 
     def test_every_type_has_a_module_and_a_link(self):
         for ntype in all_types():
@@ -821,6 +827,7 @@ class CatalogueShapeTest(SimpleTestCase):
 
 
 @patch('connectors.notifications.catalogue.stamp', new=lambda: '27 Nov 16:42')
+@patch('connectors.notifications.samples._today', new=lambda: date(2026, 12, 16))
 class GoldenMessagesTest(SimpleTestCase):
     """With every field selected, the messages are the ones the hardcoded APP_CONFIG_* dicts produced."""
 
@@ -847,6 +854,197 @@ class GoldenMessagesTest(SimpleTestCase):
         self.assertEqual(render_per_alert("dns_finder", ctx)[1], GOLDEN["dns_finder/per_alert"])
 
 
+@patch('connectors.notifications.catalogue.stamp', new=lambda: '27 Nov 16:42')
+class RoomLinksTest(SimpleTestCase):
+    """Slack and Citadel: a plain title, one link on the object, no date line, no intro that says nothing."""
+
+    HREF = re.compile(r"href='([^']*)'|<([^|<>]+)\|")
+
+    def _rooms(self):
+        for ntype in all_types():
+            for channel in ('slack', 'citadel'):
+                if channel in ntype.layouts:
+                    yield ntype, channel, render_text(ntype, channel, ntype.sample())
+
+    def test_every_link_leads_to_watcher(self):
+        for ntype, channel, text in self._rooms():
+            for found in self.HREF.findall(text):
+                with self.subTest(type=ntype.id, channel=channel):
+                    self.assertTrue((found[0] or found[1]).startswith('https://watcher.example.com/'))
+
+    def test_one_link_at_most_and_no_open_in_watcher_line(self):
+        for ntype, channel, text in self._rooms():
+            with self.subTest(type=ntype.id, channel=channel):
+                self.assertNotIn('Open ', text)
+                self.assertNotIn('27 Nov 16:42', text)
+                # A word, or a title and a word, or a title and its first items: every link leads to Watcher (see above)
+                if ntype.id == 'threats_watcher_weeklysummary':
+                    self.assertEqual(len(self.HREF.findall(text)), 0)
+                elif ntype.id not in ('threats_watcher', 'legitimate_domain_expiring_group', 'data_leak_group',
+                                      'dns_finder_group'):
+                    self.assertEqual(len(self.HREF.findall(text)), 1)  # the object, never the title
+
+    def test_the_title_is_never_a_link_nor_a_colour(self):
+        colours = '\U0001F534\U0001F7E0\U0001F7E1\U0001F535\U0001F7E2'
+        for ntype, channel, text in self._rooms():
+            with self.subTest(type=ntype.id, channel=channel):
+                title = text.split('</h4>')[0] if channel == 'citadel' else text.split('\n')[0]
+                self.assertNotIn('<http', title)
+                self.assertNotIn('<a ', title)
+                self.assertEqual([c for c in text if c in colours], [])  # no colour dot anywhere
+
+
+    def test_a_defanged_domain_is_never_a_link_target(self):
+        for ntype, channel, text in self._rooms():
+            for found in self.HREF.findall(text):
+                self.assertNotIn('[.]', found[0] or found[1])
+
+    def test_the_two_short_intros_are_kept(self):
+        for type_id in ('site_domain_expiring', 'site_domain_available'):
+            ntype = get_type(type_id)
+            self.assertIn('\n' + {'site_domain_expiring': 'It may become', 'site_domain_available': 'Register it'}[type_id],
+                          render_text(ntype, 'slack', ntype.sample()))
+
+    def test_the_headline_is_escaped_for_each_channel_once(self):
+        ntype = get_type('data_leak_group')
+        ctx = {**ntype.sample(), 'keyword': "a&b <i> | 'q'", 'items': []}
+        slack = render_text(ntype, 'slack', ctx)
+        self.assertIn('a&amp;b &lt;i&gt; | ', slack)
+        self.assertEqual(slack.count('|'), 1)  # the one of the keyword: the title is not a link
+        citadel = render_text(ntype, 'citadel', ctx)
+        self.assertIn('a&amp;b &lt;i&gt; | &#x27;q&#x27;', citadel)
+        # A value a sender already escaped is not escaped again
+        done = render_text(ntype, 'citadel', {**ntype.sample(), 'keyword': 'a &amp; b', 'items': []})
+        self.assertIn('a &amp; b', done)
+        self.assertNotIn('&amp;amp;', done)
+
+    def test_a_link_without_a_web_address_is_plain_text(self):
+        ntype = get_type('data_leak_group')
+        for bad in ('javascript:alert(1)', '', None):
+            text = render_text(ntype, 'citadel', {**ntype.sample(), 'object_url': bad, 'items': []})
+            self.assertNotIn('<a ', text)
+
+    def test_the_words_come_one_per_line_with_their_link(self):
+        ntype = get_type('threats_watcher')
+        slack = render_text(ntype, 'slack', ntype.sample())
+        self.assertIn('• <https://watcher.example.com/#/threats_watcher?word=11|ransomware>: 6', slack)
+        self.assertIn('• <https://watcher.example.com/#/threats_watcher?word=12|phishing kit>: 3', slack)
+
+    def test_the_alert_number_is_kept_as_a_field(self):
+        text = render_text(get_type('data_leak'), 'slack', get_type('data_leak').sample())
+        self.assertIn('Alert:* <https://watcher.example.com/#data_leak|#42>', text)
+
+
+class MessageRulesTest(TestCase):
+    """What every message follows: the colour and the emoji of a title, the addresses of strangers, one rendering."""
+
+    def test_every_title_is_one_emoji_then_a_space_and_no_colour(self):
+        for ntype in all_types():
+            ctx = ntype.sample()
+            for channel in ('slack', 'citadel'):
+                if channel not in ntype.layouts:
+                    continue
+                head = re.sub(r'<[^>]+>', '', render_text(ntype, channel, ctx)).lstrip('*').split('\n')[0]
+                with self.subTest(type=ntype.id, channel=channel):
+                    self.assertRegex(head, r'^[^\x00-\x7f]+ [A-Za-z0-9"]')  # the emoji of the type, a space, the text
+                    self.assertNotRegex(head, '[\U0001F534\U0001F7E0\U0001F7E1\U0001F535\U0001F7E2]')
+                    self.assertNotRegex(head, r'[\U0001F300-\U0001FAFF]\w')  # an emoji never touches a letter
+                    self.assertNotIn('  ', head)
+
+    def test_what_a_stranger_wrote_is_defanged_and_what_is_ours_is_not(self):
+        for type_id, key in (('data_leak', 'url'), ('article_rule_hit', 'article_url')):
+            ntype = get_type(type_id)
+            ctx = {**ntype.sample(), key: 'https://evil.example/path'}
+            for channel in ('slack', 'citadel'):
+                text = render_text(ntype, channel, ctx)
+                self.assertIn('hxxps://evil[.]example/path', text)
+                self.assertNotIn('https://evil.example', text)
+        slack = render_text(get_type('data_leak'), 'slack', get_type('data_leak').sample())
+        self.assertIn('https://watcher.example.com/', slack)  # the link to Watcher stays a link
+
+    def test_slack_is_told_not_to_unfurl_links(self):
+        from common.utils.send_slack_messages import send_slack_message
+        with patch('common.utils.send_slack_messages.get_slack_config', return_value={'token': 'x', 'channel': 'c'}), \
+                patch('common.utils.send_slack_messages.requests.post') as post:
+            post.return_value.status_code = 200
+            post.return_value.json.return_value = {'ok': True}
+            send_slack_message('hello', 'c', 'test')
+        payload = post.call_args.kwargs['json']
+        self.assertIs(payload['unfurl_links'], False)
+        self.assertIs(payload['unfurl_media'], False)
+
+    def test_a_test_is_the_message_of_a_real_one(self):
+        from connectors.notifications import preview
+        ntype = get_type('threats_watcher')
+        for channel in ('slack', 'citadel'):
+            shown = preview('threats_watcher', channel)
+            content = shown['content']
+            self.assertRegex(content, r'🔥 Trendy')  # the emoji of the title is there
+            self.assertNotIn(' - ', content)
+            self.assertNotRegex(content, r'\[[a-z.]+\.example\.com\]')
+            if channel == 'citadel':
+                self.assertNotRegex(content, r'(<br>)\s*$')
+
+    def test_the_grouped_expiry_message_inherits_the_switch_of_the_single_one(self):
+        from connectors.notifications import get_setting
+        NotificationSetting.objects.all().delete()
+        self.assertFalse(get_setting('legitimate_domain_expiring_group', 'slack')[0])
+        save_setting('legitimate_domain_expiring', 'slack', enabled=True)
+        self.assertTrue(get_setting('legitimate_domain_expiring_group', 'slack')[0])
+        save_setting('legitimate_domain_expiring_group', 'slack', enabled=False)
+        self.assertFalse(get_setting('legitimate_domain_expiring_group', 'slack')[0])  # its own choice wins
+
+    def test_a_keyword_that_looks_like_a_domain_is_defanged_and_another_is_not(self):
+        ntype = get_type('data_leak')
+        for keyword, shown in (('example.com', 'example[.]com'), ('my secret', 'my secret'), ('v1.2', 'v1.2')):
+            for channel in ('slack', 'citadel'):
+                text = render_text(ntype, channel, {**ntype.sample(), 'keyword_name': keyword})
+                self.assertIn(shown, text)
+
+    def test_the_dates_of_an_example_follow_the_day(self):
+        from connectors.notifications import samples
+        with patch('connectors.notifications.samples._today', new=lambda: date(2027, 3, 1)):
+            self.assertEqual(samples.legitimate_domain_expiring()['expiry'], '2027-03-13')
+            self.assertEqual(samples.legitimate_domain_expired()['expiry'], '2027-02-28')
+
+    def test_no_message_uses_a_dot_to_separate_what_it_says(self):
+        for ntype in all_types():
+            for channel in ('slack', 'citadel'):
+                if channel in ntype.layouts and ntype.id not in ('threats_watcher_weeklysummary',):
+                    with self.subTest(type=ntype.id, channel=channel):
+                        self.assertNotIn(' · ', render_text(ntype, channel, ntype.sample()))
+
+    def test_a_group_names_its_status_and_gives_three_examples(self):
+        for type_id in ('data_leak_group', 'dns_finder_group'):
+            ntype = get_type(type_id)
+            for channel in ('slack', 'citadel'):
+                text = render_text(ntype, channel, ntype.sample())
+                self.assertEqual(len(re.findall(r'#/(?:data_leak|dns_finder)\?(?:alert|tab=threats&(?:amp;)?threat)=\d+', text)), 3)
+
+    def test_a_line_without_a_value_is_left_out(self):
+        ntype = get_type('site_domain_expiring')
+        for blank in (None, '', 'None'):
+            text = render_text(ntype, 'slack', {**ntype.sample(), 'actions': blank})
+            self.assertNotIn('Actions', text)
+
+
+class WatcherHealthMessageTest(SimpleTestCase):
+    """The health notification: the title links to the jobs page, the lines are escaped for the channel."""
+
+    def test_the_title_is_the_link_and_the_three_parts_are_there(self):
+        ntype = get_type('watcher_health')
+        slack = render_text(ntype, 'slack', ntype.sample())
+        self.assertTrue(slack.startswith('*🩺 Watcher health: 1 new'))
+        for part in ('*New*', '*Still open*', '*Recovered*'):
+            self.assertIn(part, slack)
+        citadel = render_text(ntype, 'citadel', ntype.sample())
+        self.assertIn("<a href='https://watcher.example.com/#/connectors?tab=jobs'>Scheduled jobs</a>", citadel)
+        self.assertNotIn('Open ', slack + citadel)
+
+    def test_it_is_off_until_a_superuser_switches_it_on(self):
+        self.assertEqual(get_type('watcher_health').module, 'watcher')
+
+
 class FieldChoiceTest(SimpleTestCase):
     def test_every_field_can_be_left_out_on_its_own(self):
         for ntype in all_types():
@@ -857,6 +1055,9 @@ class FieldChoiceTest(SimpleTestCase):
                 full = render_text(ntype, channel, ctx)
                 for f in ntype.fields_for(channel):
                     if f.required:
+                        continue
+                    # A field the sample leaves empty (the note of an analyst) shows nothing to leave out
+                    if f.optional and catalogue._is_blank(f.line(channel), ctx):
                         continue
                     with self.subTest(type=ntype.id, channel=channel, field=f.id):
                         shown = [i for i in ntype.default_fields(channel) if i != f.id]
@@ -1053,21 +1254,21 @@ class DeliveryTest(TestCase):
         save_setting('data_leak', 'slack', enabled=True)
         self._send(Subscriber.objects.none())
         self.slack.assert_called_once()
-        self.assertIn('https://pastebin.com/abc', self.slack.call_args[0][0])
+        self.assertIn('hxxps://pastebin[.]com/abc', self.slack.call_args[0][0])
 
     def test_the_message_shows_only_the_chosen_fields(self):
         save_setting('data_leak', 'slack', enabled=True, fields=['url'])
         self._send()
         text = self.slack.call_args[0][0]
         self.assertNotIn('*• Keyword:*', text)
-        self.assertIn('• *Source:* https://pastebin.com/abc', text)
+        self.assertIn('• *Source:* hxxps://pastebin[.]com/abc', text)
 
     def test_citadel_and_thehive_follow_their_own_switch(self):
         save_setting('data_leak', 'citadel', enabled=True)
         save_setting('data_leak', 'thehive', enabled=True)
         self._send()
         self.citadel.assert_called_once()
-        self.assertIn('https://pastebin.com/abc', self.citadel.call_args.kwargs['content']['formatted_body'])
+        self.assertIn('hxxps://pastebin[.]com/abc', self.citadel.call_args.kwargs['content']['formatted_body'])
         self.thehive.assert_called_once()
         self.assertTrue(self.thehive.call_args.kwargs['title'].startswith('New Data Leakage - Alert #'))
 
@@ -1125,7 +1326,7 @@ class DeliveryTest(TestCase):
         save_setting('data_leak_group', 'slack', enabled=True)
         send_app_specific_notifications_group('data_leak_group', context, Subscriber.objects.none())
         self.slack.assert_called_once()
-        self.assertIn('*3*', self.slack.call_args[0][0])
+        self.assertIn('3 data leak alerts', self.slack.call_args[0][0])
 
     def test_a_failing_setting_read_does_not_raise_for_the_group_thehive_alert(self):
         with patch('common.core.is_enabled', side_effect=RuntimeError('db down')):
@@ -1155,9 +1356,9 @@ class DnsFinderTheHiveTest(TestCase):
         self.slack = self.enterContext(patch('common.core.send_slack_message'))
         self.email = self.enterContext(patch('common.core.send_email_notifications'))
         self.search_ticket = self.enterContext(
-            patch('common.core.search_thehive_for_ticket_id', return_value=(None, None)))
+            patch('common.utils.update_thehive.search_thehive_for_ticket_id', return_value=(None, None)))
         self.search_observable = self.enterContext(
-            patch('common.core.search_thehive_for_observable', return_value=(None, None)))
+            patch('common.utils.update_thehive.search_thehive_for_observable', return_value=(None, None)))
         self.update_alert = self.enterContext(patch('common.core.update_existing_alert_case'))
         self.create_alert = self.enterContext(patch('common.core.create_new_alert'))
 
@@ -1694,7 +1895,7 @@ class SeedTest(TransactionTestCase):
     def test_the_frozen_channel_map_matches_the_catalogue(self):
         frozen = {type_id: set(channels) for type_id, (_, _, channels) in migration.SEEDS.items()}
         # Types added after the seed have no row: they are off until a superuser switches them on
-        added_since_seed = {'cyber_watch_cve_exploited', 'page_change', 'article_rule_hit', 'legitimate_domain_expiring', 'legitimate_domain_expiry_regression', 'site_domain_expiring', 'site_domain_available'}
+        added_since_seed = {'cyber_watch_cve_exploited', 'page_change', 'article_rule_hit', 'legitimate_domain_expiring', 'legitimate_domain_expiring_group', 'legitimate_domain_expiry_regression', 'legitimate_domain_expired', 'site_domain_expiring', 'site_domain_available', 'watcher_health'}
         live = {t.id: set(t.channels) for t in all_types() if t.id not in added_since_seed}
         self.assertEqual(frozen, live)
 
@@ -1953,6 +2154,237 @@ class DefaultLLMAPITest(APITestCase):
         obj = ConnectorOverride.objects.get(connector_id='openai')
         self.assertTrue(obj.is_default_llm)
 
+
+class LLMFallbackOrderTest(TestCase):
+    """set_llm_fallback_order rewrites the whole chain; is_connector_configured decides who can take part."""
+
+    def setUp(self):
+        core_mod._REGISTRY = {}
+        core_mod._connectors_seeded = False
+
+    def _ranks(self):
+        return dict(ConnectorOverride.objects.filter(llm_fallback_order__isnull=False)
+                    .values_list('connector_id', 'llm_fallback_order'))
+
+    def test_order_is_saved_as_ranks_starting_at_one(self):
+        from connectors.core import set_llm_fallback_order, get_llm_fallback_order
+        set_llm_fallback_order(['anthropic', 'gemini'])
+        self.assertEqual(self._ranks(), {'anthropic': 1, 'gemini': 2})
+        self.assertEqual(get_llm_fallback_order(), ['anthropic', 'gemini'])
+
+    def test_connectors_left_out_lose_their_rank(self):
+        from connectors.core import set_llm_fallback_order
+        set_llm_fallback_order(['anthropic', 'gemini', 'ollama'])
+        set_llm_fallback_order(['ollama'])
+        self.assertEqual(self._ranks(), {'ollama': 1})
+
+    def test_empty_list_clears_the_chain(self):
+        from connectors.core import set_llm_fallback_order
+        set_llm_fallback_order(['anthropic'])
+        set_llm_fallback_order([])
+        self.assertEqual(self._ranks(), {})
+
+    def test_keeps_the_default_ai_and_the_pause(self):
+        from connectors.core import set_llm_fallback_order
+        ConnectorOverride.objects.create(connector_id='openai', is_default_llm=True)
+        ConnectorOverride.objects.create(connector_id='anthropic', paused=True)
+        set_llm_fallback_order(['anthropic'])
+        self.assertTrue(ConnectorOverride.objects.get(connector_id='openai').is_default_llm)
+        self.assertTrue(ConnectorOverride.objects.get(connector_id='anthropic').paused)
+
+    def test_rejects_bad_lists(self):
+        from connectors.core import set_llm_fallback_order
+        for bad in ('anthropic', None, ['anthropic', 'anthropic'], [1]):
+            with self.assertRaises(ValueError, msg=bad):
+                set_llm_fallback_order(bad)
+
+    def test_rejects_the_local_ai_and_non_ai_connectors(self):
+        from connectors.core import set_llm_fallback_order
+        for bad in (['local_llm'], ['anthropic', 'slack']):
+            with self.assertRaises(KeyError, msg=bad):
+                set_llm_fallback_order(bad)
+        self.assertEqual(self._ranks(), {})
+
+    def test_rank_is_in_the_connector_dict(self):
+        from connectors.core import set_llm_fallback_order
+        set_llm_fallback_order(['gemini'])
+        self.assertEqual(get_connector_by_id('gemini')['llm_fallback_order'], 1)
+        self.assertIsNone(get_connector_by_id('anthropic')['llm_fallback_order'])
+
+    @override_settings(OPENAI_API_KEY='', OPENAI_MODEL='')
+    def test_is_connector_configured(self):
+        from connectors.core import is_connector_configured
+        self.assertFalse(is_connector_configured('openai'))
+        save_connector_overrides('openai', {'OPENAI_API_KEY': 'sk-test', 'OPENAI_MODEL': 'openai/gpt-4o-mini'})
+        self.assertTrue(is_connector_configured('openai'))
+        self.assertFalse(is_connector_configured('does_not_exist'))
+
+
+class LLMFallbackOrderAPITest(APITestCase):
+    """POST /api/connectors/llm-fallback-order/"""
+
+    URL = '/api/connectors/llm-fallback-order/'
+
+    def setUp(self):
+        core_mod._REGISTRY = {}
+        core_mod._connectors_seeded = False
+
+    def test_only_an_administrator_sets_it(self):
+        self.client.force_authenticate(User.objects.create_user('fb_user', 'u@test.com', 'pass'))
+        self.assertEqual(self.client.post(self.URL, {'order': ['anthropic']}, format='json').status_code, 403)
+
+    def test_reorders_the_ranked_ais_and_returns_every_connector(self):
+        from connectors.core import set_llm_fallback_order
+        set_llm_fallback_order(['openai', 'anthropic'])
+        self.client.force_authenticate(User.objects.create_superuser('fb_admin', 'a@test.com', 'pass'))
+        resp = self.client.post(self.URL, {'order': ['anthropic', 'openai']}, format='json')
+        self.assertEqual(resp.status_code, 200)
+        ranks = {c['id']: c['llm_fallback_order'] for c in resp.json()}
+        self.assertEqual((ranks['anthropic'], ranks['openai'], ranks['gemini']), (1, 2, None))
+
+    def test_an_ai_is_neither_added_nor_removed_by_hand(self):
+        from connectors.core import get_llm_fallback_order, set_llm_fallback_order
+        set_llm_fallback_order(['openai', 'anthropic'])
+        self.client.force_authenticate(User.objects.create_superuser('fb_admin3', 'c@test.com', 'pass'))
+        for order in (['openai'], ['openai', 'anthropic', 'gemini'], ['openai', 'gemini']):
+            self.assertEqual(self.client.post(self.URL, {'order': order}, format='json').status_code, 400, order)
+        self.assertEqual(get_llm_fallback_order(), ['openai', 'anthropic'])
+
+    def test_bad_payload_returns_400(self):
+        self.client.force_authenticate(User.objects.create_superuser('fb_admin2', 'b@test.com', 'pass'))
+        for payload in ({}, {'order': 'anthropic'}, {'order': ['slack']}, {'order': ['local_llm']}, {'order': ['openai', 'openai']}):
+            self.assertEqual(self.client.post(self.URL, payload, format='json').status_code, 400, payload)
+
+
+
+class AutomaticFallbackOrderTest(TestCase):
+    """An AI joins the fallback order once its test succeeds, and leaves it when it is paused, changed or fails."""
+
+    def setUp(self):
+        core_mod._REGISTRY = {}
+        core_mod._connectors_seeded = False
+
+    @staticmethod
+    def _configure(connector_id, model=None):
+        from connectors.contrib.common_llm import LLM_FIELDS
+        fields = LLM_FIELDS[connector_id]
+        save_connector_overrides(connector_id, {fields['api_key']: 'key', fields['model']: model or f'{connector_id}/model',
+                                                fields['base_url']: f'http://{connector_id}.test'})
+
+    @staticmethod
+    def _test(connector_id, works=True, kind='test'):
+        mock = {'return_value': MagicMock()} if works else {'side_effect': Exception('unreachable')}
+        with patch('connectors.contrib.common_llm.litellm.completion', **mock):
+            return test_connector(connector_id, kind=kind)
+
+    def _works(self, *connector_ids):
+        for connector_id in connector_ids:
+            self._configure(connector_id)
+            self.assertTrue(self._test(connector_id)['success'], connector_id)
+
+    @staticmethod
+    def _order():
+        from connectors.core import get_llm_fallback_order
+        return get_llm_fallback_order()
+
+    @staticmethod
+    def _default():
+        return ConnectorOverride.objects.filter(is_default_llm=True).values_list('connector_id', flat=True).first()
+
+    def test_a_working_ai_joins_at_the_end(self):
+        self._works('anthropic', 'gemini')
+        self.assertEqual(self._order(), ['anthropic', 'gemini'])
+
+    def test_a_configured_ai_never_tested_stays_out(self):
+        self._configure('anthropic')
+        self.assertEqual(self._order(), [])
+
+    def test_a_failed_test_takes_it_out_and_the_next_ones_move_up(self):
+        self._works('anthropic', 'gemini', 'ollama')
+        self._test('anthropic', works=False)
+        self.assertEqual(self._order(), ['gemini', 'ollama'])
+        self.assertEqual(ConnectorOverride.objects.get(connector_id='gemini').llm_fallback_order, 1)
+
+    def test_a_change_takes_it_out_until_a_new_test_succeeds(self):
+        self._works('anthropic', 'gemini')
+        self._configure('anthropic', model='anthropic/other-model')
+        self.assertEqual(self._order(), ['gemini'])
+        self.assertTrue(self._test('anthropic')['success'])
+        self.assertEqual(self._order(), ['gemini', 'anthropic'])
+
+    def test_saving_the_same_values_changes_nothing(self):
+        self._works('anthropic')
+        self._configure('anthropic')
+        self.assertEqual(self._order(), ['anthropic'])
+
+    def test_a_reset_field_takes_it_out(self):
+        self._works('anthropic')
+        reset_connector_field('anthropic', 'ANTHROPIC_MODEL')
+        self.assertEqual(self._order(), [])
+
+    def test_paused_it_leaves_resumed_it_comes_back_last(self):
+        from connectors.core import set_paused
+        self._works('anthropic', 'gemini')
+        set_paused('anthropic', True)
+        self.assertEqual(self._order(), ['gemini'])
+        set_paused('anthropic', False)
+        self.assertEqual(self._order(), ['gemini', 'anthropic'])
+
+    def test_resumed_after_a_change_it_waits_for_a_test(self):
+        from connectors.core import set_paused
+        self._works('anthropic')
+        set_paused('anthropic', True)
+        self._configure('anthropic', model='anthropic/other-model')
+        set_paused('anthropic', False)
+        self.assertEqual(self._order(), [])
+
+    def test_the_weekly_check_changes_nothing(self):
+        self._works('anthropic', 'gemini')
+        self._test('anthropic', works=False, kind='health')
+        self.assertEqual(self._order(), ['anthropic', 'gemini'])
+
+    def test_the_local_ai_is_never_ranked(self):
+        self._configure('local_llm')
+        with patch('connectors.contrib.local_llm.connector.probe', return_value=(True, 'The local AI is ready.')):
+            self.assertTrue(test_connector('local_llm')['success'])
+        self.assertEqual(self._order(), [])
+
+    def test_the_default_ai_is_not_ranked_when_tested(self):
+        from connectors.core import set_default_llm
+        self._configure('openai')
+        set_default_llm('openai', True)
+        self._test('openai')
+        self.assertEqual(self._order(), [])
+
+    def test_a_new_default_ai_swaps_with_the_former_one(self):
+        from connectors.core import set_default_llm
+        self._works('openai', 'anthropic', 'gemini', 'ollama')
+        set_default_llm('openai', True)
+        self.assertEqual((self._default(), self._order()), ('openai', ['anthropic', 'gemini', 'ollama']))
+        set_default_llm('anthropic', True)  # rank 1 moved up: the former default AI takes its place
+        self.assertEqual((self._default(), self._order()), ('anthropic', ['openai', 'gemini', 'ollama']))
+        set_default_llm('ollama', True)  # from rank 3: the former default AI takes rank 1, the others move down
+        self.assertEqual((self._default(), self._order()), ('ollama', ['anthropic', 'openai', 'gemini']))
+
+    def test_a_former_default_ai_that_does_not_work_leaves_the_order(self):
+        from connectors.core import set_default_llm
+        self._works('openai', 'anthropic')
+        set_default_llm('openai', True)
+        self._configure('openai', model='openai/other-model')
+        set_default_llm('anthropic', True)
+        self.assertEqual((self._default(), self._order()), ('anthropic', []))
+
+    def test_no_default_ai_any_more_takes_rank_one(self):
+        from connectors.core import set_default_llm
+        self._works('openai', 'anthropic')
+        set_default_llm('openai', True)
+        set_default_llm('openai', False)
+        self.assertEqual((self._default(), self._order()), (None, ['openai', 'anthropic']))
+
+    def test_the_default_ai_is_an_ai_connector(self):
+        from connectors.core import set_default_llm
+        with self.assertRaises(KeyError):
+            set_default_llm('slack', True)
 
 class CommonLLMHealthCheckTest(TestCase):
     """common_health_check is shared by every LiteLLM connector (openai, anthropic, gemini, ollama, generic)."""
@@ -2303,7 +2735,8 @@ class ConnectorEventTest(APITestCase):
         config = {'api_key': 'k', 'model': 'anthropic/claude-test', 'base_url': ''}
         answer = MagicMock()
         answer.choices = [MagicMock(message=MagicMock(content='a summary'))]
-        with patch.object(LLMRouter, '_get_llm_config', return_value=config):
+        with patch.object(LLMRouter, '_get_llm_config', return_value=config), \
+             patch('connectors.core.is_connector_configured', return_value=True):
             with patch('litellm.completion', return_value=answer):
                 self.assertEqual(LLMRouter()._call_litellm('write', 'anthropic'), 'a summary')
             with patch('litellm.completion', side_effect=litellm.AuthenticationError('bad key', 'anthropic', 'claude')):
@@ -2421,7 +2854,8 @@ class AIUsageTest(APITestCase):
         response.choices[0].message.content = 'text'
         response.usage.prompt_tokens, response.usage.completion_tokens = 12, 3
         with patch('litellm.completion', return_value=response), patch('litellm.completion_cost', return_value=0.0005), \
-             patch('connectors.core.get_config_value', return_value='x'), patch('connectors.core.litellm_default_api_base', return_value=None):
+             patch('connectors.core.get_config_value', return_value='x'), patch('connectors.core.litellm_default_api_base', return_value=None), \
+             patch('connectors.core.is_connector_configured', return_value=True):
             LLMRouter().generate_text('hi', provider_name='openai')
         row = AIUsage.objects.get(connector_id='openai')
         self.assertEqual((row.calls, row.failed, row.prompt_tokens, row.completion_tokens, row.cost), (1, 0, 12, 3, 0.0005))

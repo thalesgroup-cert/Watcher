@@ -15,10 +15,12 @@ export function useConnectors(enabled: boolean) {
 
 function useReplaceInCache() {
     const queryClient = useQueryClient();
-    return (updated: Connector) =>
+    return (updated: Connector) => {
         queryClient.setQueryData<Connector[]>(CONNECTORS_KEY, (current) =>
             current?.map((c) => (c.id === updated.id ? updated : c)),
         );
+        if (updated.category === 'Artificial Intelligence') void queryClient.invalidateQueries({ queryKey: CONNECTORS_KEY, exact: true });
+    };
 }
 
 export function useUpdateConnector() {
@@ -59,6 +61,18 @@ export function useSetDefaultLlm() {
         onSuccess: (connector) => {
             void queryClient.invalidateQueries({ queryKey: CONNECTORS_KEY });
             notifySuccess(connector.is_default_llm ? `${connector.name} is now the default AI` : `${connector.name} is no longer the default AI`);
+        },
+        onError: notifyError,
+    });
+}
+
+export function useSetLlmFallbackOrder() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (order: string[]) => api.setLlmFallbackOrder(order),
+        onSuccess: (connectors) => {
+            queryClient.setQueryData<Connector[]>(CONNECTORS_KEY, connectors);
+            notifySuccess('AI fallback order saved');
         },
         onError: notifyError,
     });

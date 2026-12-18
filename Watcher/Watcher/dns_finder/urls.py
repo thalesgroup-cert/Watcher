@@ -3,6 +3,7 @@ from rest_framework import routers
 from .api import DnsMonitoredViewSet, DnsTwistedViewSet, AlertViewSet, MISPViewSet, KeywordMonitoredViewSet, \
     ThreatsMonitoredView, ThreatDetailView
 
+from common.utils.schedulers import schedulers_enabled
 from .core import start_scheduler
 
 router = routers.DefaultRouter()
@@ -17,4 +18,5 @@ urlpatterns = router.urls + [
     path('api/dns_finder/threats_monitored/<int:pk>/', ThreatDetailView.as_view(), name='threat_detail'),
 ]
 
-start_scheduler()
+if schedulers_enabled():
+    start_scheduler()
