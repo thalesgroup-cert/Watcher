@@ -1342,6 +1342,13 @@ class NotificationTest(TestCase):
         self.hit = KeywordHit.objects.create(keyword=keyword, url='https://blog.example.org/a', url_hash='h',
                                              title='New <script>x</script> & more', matched=['Lazarus'])
 
+    def test_a_very_long_title_is_cut_on_a_whole_word(self):
+        from threats_watcher.core import _rule_context
+        self.hit.title = 'Ransomware alert ' * 30
+        title = _rule_context(self.hit, 'slack')['article_title']
+        self.assertLessEqual(len(title), 160)
+        self.assertTrue(title.endswith('alert…'))
+
     def test_the_title_is_escaped_for_each_channel(self):
         from threats_watcher.core import _rule_context
         self.assertIn('&lt;script&gt;', _rule_context(self.hit, 'slack')['article_title'])

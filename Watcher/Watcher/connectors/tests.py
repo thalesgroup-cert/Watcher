@@ -27,6 +27,7 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 import json
 import os
+from datetime import date
 import re
 import importlib
 import common.core as common_core
@@ -749,8 +750,8 @@ class NotificationAPITest(APITestCase):
         self.assertNotIn('<ul>', content['formatted_body'])
         # One line per word, each linking to its page by id, and nothing else to open
         body = content['formatted_body']
-        self.assertIn("<a href='https://watcher.example.com/#/threats_watcher?word=11'>ransomware</a> : <strong>6</strong><br>", body)
-        self.assertEqual(body.count('<a '), 3)
+        self.assertIn("<a href='https://watcher.example.com/#/threats_watcher?word=11'>ransomware</a>: <strong>6</strong><br>", body)
+        self.assertEqual(body.count('<a '), 2)  # the title is not a link
         self.assertNotIn('Open', body)
 
     def test_preview_of_a_text_channel_uses_the_fields_sent(self):
@@ -826,6 +827,7 @@ class CatalogueShapeTest(SimpleTestCase):
 
 
 @patch('connectors.notifications.catalogue.stamp', new=lambda: '27 Nov 16:42')
+@patch('connectors.notifications.samples._today', new=lambda: date(2026, 12, 16))
 class GoldenMessagesTest(SimpleTestCase):
     """With every field selected, the messages are the ones the hardcoded APP_CONFIG_* dicts produced."""
 
@@ -854,7 +856,7 @@ class GoldenMessagesTest(SimpleTestCase):
 
 @patch('connectors.notifications.catalogue.stamp', new=lambda: '27 Nov 16:42')
 class RoomLinksTest(SimpleTestCase):
-    """Slack and Citadel: the title is the only link, no date line, no intro that says nothing."""
+    """Slack and Citadel: a plain title, one link on the object, no date line, no intro that says nothing."""
 
     HREF = re.compile(r"href='([^']*)'|<([^|<>]+)\|")
 
@@ -876,9 +878,21 @@ class RoomLinksTest(SimpleTestCase):
                 self.assertNotIn('Open ', text)
                 self.assertNotIn('27 Nov 16:42', text)
                 # A word, or a title and a word, or a title and its first items: every link leads to Watcher (see above)
-                if ntype.id not in ('threats_watcher', 'threats_watcher_breakingnews', 'legitimate_domain_expiring_group',
-                                    'data_leak_group', 'dns_finder_group'):
-                    self.assertEqual(len(self.HREF.findall(text)), 1)
+                if ntype.id == 'threats_watcher_weeklysummary':
+                    self.assertEqual(len(self.HREF.findall(text)), 0)
+                elif ntype.id not in ('threats_watcher', 'legitimate_domain_expiring_group', 'data_leak_group',
+                                      'dns_finder_group'):
+                    self.assertEqual(len(self.HREF.findall(text)), 1)  # the object, never the title
+
+    def test_the_title_is_never_a_link_nor_a_colour(self):
+        colours = '\U0001F534\U0001F7E0\U0001F7E1\U0001F535\U0001F7E2'
+        for ntype, channel, text in self._rooms():
+            with self.subTest(type=ntype.id, channel=channel):
+                title = text.split('</h4>')[0] if channel == 'citadel' else text.split('\n')[0]
+                self.assertNotIn('<http', title)
+                self.assertNotIn('<a ', title)
+                self.assertEqual([c for c in text if c in colours], [])  # no colour dot anywhere
+
 
     def test_a_defanged_domain_is_never_a_link_target(self):
         for ntype, channel, text in self._rooms():
@@ -896,7 +910,7 @@ class RoomLinksTest(SimpleTestCase):
         ctx = {**ntype.sample(), 'keyword': "a&b <i> | 'q'", 'items': []}
         slack = render_text(ntype, 'slack', ctx)
         self.assertIn('a&amp;b &lt;i&gt; | ', slack)
-        self.assertEqual(slack.count('|'), 2)  # the separator of the link, and the one of the keyword
+        self.assertEqual(slack.count('|'), 1)  # the one of the keyword: the title is not a link
         citadel = render_text(ntype, 'citadel', ctx)
         self.assertIn('a&amp;b &lt;i&gt; | &#x27;q&#x27;', citadel)
         # A value a sender already escaped is not escaped again
@@ -913,28 +927,27 @@ class RoomLinksTest(SimpleTestCase):
     def test_the_words_come_one_per_line_with_their_link(self):
         ntype = get_type('threats_watcher')
         slack = render_text(ntype, 'slack', ntype.sample())
-        self.assertIn('• <https://watcher.example.com/#/threats_watcher?word=11|ransomware> : 6', slack)
-        self.assertIn('• <https://watcher.example.com/#/threats_watcher?word=12|phishing kit> : 3', slack)
+        self.assertIn('• <https://watcher.example.com/#/threats_watcher?word=11|ransomware>: 6', slack)
+        self.assertIn('• <https://watcher.example.com/#/threats_watcher?word=12|phishing kit>: 3', slack)
 
     def test_the_alert_number_is_kept_as_a_field(self):
         text = render_text(get_type('data_leak'), 'slack', get_type('data_leak').sample())
-        self.assertIn('Alert:* #42', text)
+        self.assertIn('Alert:* <https://watcher.example.com/#data_leak|#42>', text)
 
 
 class MessageRulesTest(TestCase):
     """What every message follows: the colour and the emoji of a title, the addresses of strangers, one rendering."""
 
-    def test_every_title_is_a_colour_then_one_emoji_then_a_space(self):
-        colour = re.compile(r'^[\U0001F534\U0001F7E0\U0001F7E1\U0001F535\U0001F7E2] ')
+    def test_every_title_is_one_emoji_then_a_space_and_no_colour(self):
         for ntype in all_types():
             ctx = ntype.sample()
             for channel in ('slack', 'citadel'):
                 if channel not in ntype.layouts:
                     continue
-                head = re.sub(r'<https?://[^|>]*\|([^>]*)>', r'\1', render_text(ntype, channel, ctx))  # a Slack link
-                head = re.sub(r'<[^>]+>', '', head).lstrip('*').split('\n')[0]
+                head = re.sub(r'<[^>]+>', '', render_text(ntype, channel, ctx)).lstrip('*').split('\n')[0]
                 with self.subTest(type=ntype.id, channel=channel):
-                    self.assertRegex(head, colour)
+                    self.assertRegex(head, r'^[^\x00-\x7f]+ [A-Za-z0-9"]')  # the emoji of the type, a space, the text
+                    self.assertNotRegex(head, '[\U0001F534\U0001F7E0\U0001F7E1\U0001F535\U0001F7E2]')
                     self.assertNotRegex(head, r'[\U0001F300-\U0001FAFF]\w')  # an emoji never touches a letter
                     self.assertNotIn('  ', head)
 
@@ -966,7 +979,7 @@ class MessageRulesTest(TestCase):
         for channel in ('slack', 'citadel'):
             shown = preview('threats_watcher', channel)
             content = shown['content']
-            self.assertRegex(content, r'🟡 🔥')  # the emoji of the title is there
+            self.assertRegex(content, r'🔥 Trendy')  # the emoji of the title is there
             self.assertNotIn(' - ', content)
             self.assertNotRegex(content, r'\[[a-z.]+\.example\.com\]')
             if channel == 'citadel':
@@ -980,6 +993,26 @@ class MessageRulesTest(TestCase):
         self.assertTrue(get_setting('legitimate_domain_expiring_group', 'slack')[0])
         save_setting('legitimate_domain_expiring_group', 'slack', enabled=False)
         self.assertFalse(get_setting('legitimate_domain_expiring_group', 'slack')[0])  # its own choice wins
+
+    def test_a_keyword_that_looks_like_a_domain_is_defanged_and_another_is_not(self):
+        ntype = get_type('data_leak')
+        for keyword, shown in (('example.com', 'example[.]com'), ('my secret', 'my secret'), ('v1.2', 'v1.2')):
+            for channel in ('slack', 'citadel'):
+                text = render_text(ntype, channel, {**ntype.sample(), 'keyword_name': keyword})
+                self.assertIn(shown, text)
+
+    def test_the_dates_of_an_example_follow_the_day(self):
+        from connectors.notifications import samples
+        with patch('connectors.notifications.samples._today', new=lambda: date(2027, 3, 1)):
+            self.assertEqual(samples.legitimate_domain_expiring()['expiry'], '2027-03-13')
+            self.assertEqual(samples.legitimate_domain_expired()['expiry'], '2027-02-28')
+
+    def test_no_message_uses_a_dot_to_separate_what_it_says(self):
+        for ntype in all_types():
+            for channel in ('slack', 'citadel'):
+                if channel in ntype.layouts and ntype.id not in ('threats_watcher_weeklysummary',):
+                    with self.subTest(type=ntype.id, channel=channel):
+                        self.assertNotIn(' · ', render_text(ntype, channel, ntype.sample()))
 
     def test_a_group_names_its_status_and_gives_three_examples(self):
         for type_id in ('data_leak_group', 'dns_finder_group'):
@@ -1001,11 +1034,11 @@ class WatcherHealthMessageTest(SimpleTestCase):
     def test_the_title_is_the_link_and_the_three_parts_are_there(self):
         ntype = get_type('watcher_health')
         slack = render_text(ntype, 'slack', ntype.sample())
-        self.assertTrue(slack.startswith('*<https://watcher.example.com/#/connectors?tab=jobs|🟠 🩺 Watcher health: 1 new'))
+        self.assertTrue(slack.startswith('*🩺 Watcher health: 1 new'))
         for part in ('*New*', '*Still open*', '*Recovered*'):
             self.assertIn(part, slack)
         citadel = render_text(ntype, 'citadel', ntype.sample())
-        self.assertIn("<h4><a href='https://watcher.example.com/#/connectors?tab=jobs'>", citadel)
+        self.assertIn("<a href='https://watcher.example.com/#/connectors?tab=jobs'>Scheduled jobs</a>", citadel)
         self.assertNotIn('Open ', slack + citadel)
 
     def test_it_is_off_until_a_superuser_switches_it_on(self):

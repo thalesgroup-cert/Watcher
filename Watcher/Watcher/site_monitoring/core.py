@@ -1155,8 +1155,7 @@ def fetch_page(url):
 
 
 # A pattern runs in the only worker, which also runs the scheduler: one that backtracks without end (ReDoS) would freeze
-# Watcher. The shape that does it is a repeat without limit inside another one, as in (a+)+ ; those are refused, and
-# the patterns of a page only look at the first characters of a line.
+# Watcher. Nested unlimited repeats, as in (a+)+, are refused, and patterns only read the first characters of a line.
 PAGE_PATTERN_LINE_LIMIT = 5000
 _UNBOUNDED = 1000
 
@@ -1242,9 +1241,10 @@ def extract_page_text(body, css_selector='', ignore_patterns=''):
     lines = []
     for raw in root.get_text().splitlines():
         line = ' '.join(raw.split())
+        head, tail = line[:PAGE_PATTERN_LINE_LIMIT], line[PAGE_PATTERN_LINE_LIMIT:]
         for pattern in patterns:
-            line = pattern.sub('', line)
-        line = ' '.join(line.split())
+            head = pattern.sub('', head)
+        line = ' '.join((head + tail).split())
         if line:
             lines.append(line)
     return '\n'.join(lines)[:PAGE_MAX_TEXT]

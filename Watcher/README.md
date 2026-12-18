@@ -391,6 +391,8 @@ Now, you can restart your instance and the parameters will be taken into account
 
 Threats Watcher reads the title of every article with a small entity model (`dslim/bert-base-NER`) every 30 minutes, and the `llm` container (llama.cpp with Qwen2.5-0.5B) writes the summaries when no AI connector answers. The entity model is in the Watcher image. The `llm` container downloads its model (about 500 MB) from Hugging Face at its first start, with nothing to set. Until it is ready, the breaking news and the weekly report use a template, and Watcher writes them again afterwards. In the `.env` file:
 
+`main_watch` runs under a MySQL lock, one run at a time, and words and articles are unique, so a word is notified once.
+
     # 1: never reach Hugging Face (an instance without Internet access). Commented: a model that is not in the image is downloaded
     # HF_HUB_OFFLINE=1
     # Computing threads the entity model may use while it reads the titles (0: no limit, every core)
@@ -722,6 +724,7 @@ From the **Website Monitoring** module:
 Watcher automatically monitors RDAP changes for legitimate domains:
 - **Registrar changes**: Alerts when domain ownership transfers
 - **Expiry date updates**: one notification per expiry date, when it is 30 days away or less (a date the registry gave lately); a renewal re-arms it
+- **Several domains at once**: when more than one domain is close to expiry in the same pass, one grouped message lists them (the three nearest, then a count) instead of one message each.
 - **Expired domains** (`legitimate_domain_expired`, off by default, on Slack, Citadel, e-mail and TheHive): from the day after the expiry date and for 30 days, each pass of the registry check (every 30 minutes) decides: a new date means no alert; a domain still registered in a grace, redemption or pending-delete status is *Expired, not renewed* (severity 2); a domain the registry no longer knows, twice in a row, is *Domain available, can be registered by anyone* (severity 3); a date passed for 7 days or more with the registry saying only `active` is *Expiry date passed, renewal not confirmed* (severity 1). An unreachable or unsure registry sends nothing and is asked again. Each level goes out once per expiry date (so at most three alerts, in rising order), at most 5 per pass, and a domain expired for more than 30 days is not alerted
 - **Status changes**: Tracks available/disabled/registered transitions
 

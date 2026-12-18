@@ -1166,6 +1166,22 @@ class ExtractTextTest(SimpleTestCase):
         patterns = core.compile_ignore_patterns('ABC-\\d+\nvisits: \\d{1,6}\n(?:cookies|tracking)\n\\d+ (views|likes)\n(ab){1,5}')
         self.assertEqual(len(patterns), 5)
 
+    def test_a_pattern_only_reads_the_start_of_a_very_long_line(self):
+        limit = core.PAGE_PATTERN_LINE_LIMIT
+        line = 'visits 12 ' + 'x' * (limit * 3) + ' visits 99'
+        text = core.extract_page_text(_html(line), ignore_patterns='visits \\d+')
+        self.assertEqual(text, 'x' * (limit * 3) + ' visits 99')
+
+    def test_a_pattern_never_sees_more_than_the_limit_of_a_line(self):
+        seen = []
+        pattern = MagicMock()
+        pattern.sub.side_effect = lambda repl, text: seen.append(len(text)) or text
+        line = 'a' * (core.PAGE_PATTERN_LINE_LIMIT * 4) + ' the end'
+        with patch.object(core, 'compile_patterns_quietly', return_value=[pattern]):
+            text = core.extract_page_text(_html(line).decode(), ignore_patterns='x')
+        self.assertEqual(max(seen), core.PAGE_PATTERN_LINE_LIMIT)
+        self.assertEqual(text, line)
+
     def test_an_old_slow_pattern_does_not_stop_the_check(self):
         self.assertEqual(core.extract_page_text(_html('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!'), ignore_patterns='(a+)+b'),
                          'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!')

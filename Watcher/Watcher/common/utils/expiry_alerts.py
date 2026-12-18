@@ -423,7 +423,6 @@ def expired_context(domain, level, today, statuses=(), registrar=''):
         'expiry': domain.expiry.isoformat(), 'days_since': str(_days_since_expiry(domain, today)),
         'rdap_status': status_text, 'registrar': registrar or '', 'source': domain.expiry_source or 'manual',
         'checked': _checked_text(domain), 'created_by': AUTOMATIC_CREATOR, 'details_url': _details_url(EXPIRED),
-        'gravity_dot': {'passed': '🟡 ', 'expired': '🟠 ', 'available': '🔴 '}[level],
         'object_url': _object_url(f'legitimate_domains?domain={domain.pk}'),
     }
 
