@@ -37,7 +37,7 @@ pymisp==2.5.34.1
 cryptography==50.0.2
 
 # NER-BERT model
-transformers==5.24.1
+transformers==5.25.0
 tokenizers==0.23.3
 
 # OIDC / SSO
