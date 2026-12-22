@@ -16,7 +16,7 @@ apscheduler==3.11.3
 # Parsing and Text Extraction
 feedparser==6.0.14
 beautifulsoup4==4.15.0
-docutils==0.23
+docutils==0.23.1
 
 # Natural Language Processing and Similarity Checking
 python-tlsh==4.5.0
